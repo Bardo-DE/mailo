@@ -10,6 +10,7 @@
 //! `codec`'s. No sqlx type leaves the crate.
 
 pub mod account;
+pub mod away;
 pub mod blob;
 mod codec;
 mod connect;
@@ -31,6 +32,7 @@ mod migrate;
 pub mod not_done;
 pub mod others;
 pub mod outbox;
+pub mod relisting;
 pub mod remote;
 pub mod rule;
 pub mod search;

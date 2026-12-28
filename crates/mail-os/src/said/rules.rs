@@ -50,9 +50,10 @@ pub fn said(address: &str, pushed: &Pushed) -> String {
              (`mailo sieve push`, or `vacation off`)\n",
         ),
         VacationPlaced::Outside => out.push_str(
-            "  the reply is outside its dates and the server cannot test them: it is left out, \
-             and a push during them puts it in\n",
+            "  the reply has yet to begin and the server cannot test dates: it is left out, \
+             and a push once it has begun puts it in\n",
         ),
+        VacationPlaced::Ended => out.push_str("  the reply has ended: it is left out\n"),
         VacationPlaced::Unsupported => {
             out.push_str("  the server's Sieve has no vacation extension: no reply is sent\n");
         }

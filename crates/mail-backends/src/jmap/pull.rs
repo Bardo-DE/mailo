@@ -12,7 +12,8 @@ use mail_proto::jmap::{
     self, CORE, Changes, EmailSummary, Filing, Ids, Limits, MAIL, Mailboxes, MethodError, More,
     QueryPage,
 };
-use mail_proto::{ProtoError, SizeLimit};
+use mail_proto::{ProtoError, Refusal, SizeLimit};
+use serde_json::json;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -20,8 +21,39 @@ use tokio_util::sync::CancellationToken;
 const CHANGES_PER_CALL: u64 = 256;
 /// Ids asked for per page of a full listing. The server may return fewer.
 const PAGE: u64 = 1024;
+/// How many times a listing starts over because its results changed between two pages.
+const RESTARTS: u32 = 3;
+
+/// Where a listing has got to, carried between its pages.
+#[derive(Debug)]
+struct Walk {
+    position: u64,
+    /// The email state as of just before the first page of the first try.
+    state: String,
+    /// `queryState` of the pages of this try, none before its first.
+    query: Option<String>,
+    restarts: u32,
+}
 
 /// What the server says of `email`, or `None` when it is in no mailbox this client follows.
+impl Walk {
+    /// As [`Next::Onward`] carries it.
+    fn note(&self) -> String {
+        json!([self.position, self.state, self.query, self.restarts]).to_string()
+    }
+
+    fn noted(note: &str) -> Result<Self, Error> {
+        let (position, state, query, restarts) = serde_json::from_str(note)
+            .map_err(|e| ProtoError::Malformed(format!("not a page: {note:?}: {e}")))?;
+        Ok(Self {
+            position,
+            state,
+            query,
+            restarts,
+        })
+    }
+}
+
 fn seen(email: &EmailSummary, mailboxes: &Mailboxes) -> Option<Seen> {
     match jmap::filing(&email.mailbox_ids, mailboxes) {
         // Only in Drafts or Junk now.
@@ -124,13 +156,10 @@ impl Jmap {
         let client = self.session().await?;
         let mailboxes = self.known_mailboxes(&client).await?;
         match start {
-            Start::Beginning => self.list(&client, &mailboxes, 0, None).await,
+            Start::Beginning => self.list(&client, &mailboxes, None).await,
             Start::Onward(walk) => {
-                let (position, state) = walk
-                    .split_once(' ')
-                    .and_then(|(at, state)| Some((at.parse().ok()?, state.to_owned()))) // not a number: refused below
-                    .ok_or_else(|| ProtoError::Malformed(format!("not a page: {walk:?}")))?;
-                self.list(&client, &mailboxes, position, Some(state)).await
+                let walk = Walk::noted(walk)?;
+                self.list(&client, &mailboxes, Some(walk)).await
             }
             Start::Since(SyncCursor::Jmap { email_state, .. }) => {
                 self.changes(&client, &mailboxes, email_state).await
@@ -213,16 +242,18 @@ impl Jmap {
     /// One page of every followed email's id, newest first. The cursor it ends in is the state
     /// as of just before the first page: what changes after it is reported by the next changes,
     /// even if the listing saw it too.
+    ///
+    /// Pages are by position, so results that change between two of them may pass one over: the
+    /// listing then starts again, from the same email state, a few times at most.
     async fn list(
         &self,
         client: &Client,
         mailboxes: &Mailboxes,
-        position: u64,
-        state: Option<String>,
+        walk: Option<Walk>,
     ) -> Result<Page, Error> {
         let account = &client.session.account;
         let mut calls = Vec::new();
-        if state.is_none() {
+        if walk.is_none() {
             calls.push(jmap::email_get(
                 account,
                 Ids::Listed(Vec::new()),
@@ -233,26 +264,58 @@ impl Jmap {
         calls.push(jmap::email_query(
             account,
             &mailboxes.unfollowed(),
-            position,
+            walk.as_ref().map_or(0, |walk| walk.position),
             PAGE,
             "q",
         ));
         let responses = client.call(&[CORE, MAIL], &calls).await?;
-        let state = match state {
-            Some(state) => state,
-            None => jmap::state_of(responses.answer("s", "Email/get")?)?,
+        let mut walk = match walk {
+            Some(walk) => walk,
+            None => Walk {
+                position: 0,
+                state: jmap::state_of(responses.answer("s", "Email/get")?)?,
+                query: None,
+                restarts: 0,
+            },
         };
         let page = QueryPage::parse(responses.answer("q", "Email/query")?)?;
+        if walk
+            .query
+            .as_ref()
+            .is_some_and(|then| *then != page.query_state)
+        {
+            if walk.restarts >= RESTARTS {
+                return Err(ProtoError::Refused {
+                    kind: Refusal::Transient,
+                    text: "the mail kept changing while it was listed".to_owned(),
+                }
+                .into());
+            }
+            walk = Walk {
+                position: 0,
+                query: None,
+                restarts: walk.restarts + 1,
+                ..walk
+            };
+            return Ok(Page::only(Next::Onward(walk.note())));
+        }
         let count = page.ids.len() as u64;
         let onward = page.position + count;
         let last = count == 0 || page.total.is_some_and(|total| onward >= total);
         Ok(Page {
             named: page.ids.iter().map(|id| at(id).into()).collect(),
             next: match last {
-                false => Next::Onward(format!("{onward} {state}")),
+                false => Next::Onward(
+                    Walk {
+                        position: onward,
+                        query: Some(page.query_state),
+                        ..walk
+                    }
+                    .note(),
+                ),
                 true => Next::End {
                     cursor: SyncCursor::Jmap {
-                        email_state: state,
+                        email_state: walk.state,
                         mailbox_state: mailboxes.state.clone(),
                     },
                     holds: None,

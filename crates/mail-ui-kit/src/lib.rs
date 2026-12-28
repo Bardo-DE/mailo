@@ -25,6 +25,7 @@ pub mod data;
 pub mod debounce;
 pub mod destroy;
 pub mod downloads;
+pub mod ending;
 pub mod escape;
 pub mod fetching;
 pub mod files;

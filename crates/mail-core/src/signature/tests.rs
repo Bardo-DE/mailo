@@ -66,7 +66,12 @@ async fn two_accounts() -> (TempDir, Store, MessageId, IdentityId, IdentityId) {
         put(&store, &signature).await;
     }
     let thread = testing::bare_thread(&store, &account()).await;
-    let record = testing::record(&account(), thread, 0);
+    let mut record = testing::record(&account(), thread, 0);
+    // Downloaded, as a message that is answered has to be.
+    record.body = mail_store::message::Body::Whole {
+        raw: testing::put_blob(&store, b"Subject: Subject 0\r\n\r\nhello\r\n").await,
+        text: Some("hello\r\n".to_owned()),
+    };
     let message = record.id;
     testing::put(&store, &[record]).await;
     (dir, store, message, here, there)

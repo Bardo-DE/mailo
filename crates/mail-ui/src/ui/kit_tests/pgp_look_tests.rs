@@ -81,6 +81,7 @@ async fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         &keys,
         message.id,
         body,
+        Some(ME),
     )
     .await
     else {
@@ -105,6 +106,7 @@ async fn a_key_arriving_by_any_road_opens_a_message_again_without_the_sheet() {
         &keys,
         message.id,
         body,
+        Some(ME),
     )
     .await
     else {

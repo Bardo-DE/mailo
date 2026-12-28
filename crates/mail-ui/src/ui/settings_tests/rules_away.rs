@@ -211,20 +211,16 @@ pub(super) fn answering(calls: Arc<AtomicUsize>) -> Push {
 }
 
 #[tokio::test]
-async fn putting_rules_on_the_server_says_what_the_server_did() {
+async fn putting_rules_on_the_server_says_what_the_server_did_not_take_up() {
     let (store, _dir) = crate::ui::fixtures::empty().await;
     let row = own_server(&store).await;
     let client = crate::ui::fixtures::client(&store);
     let calls = Arc::new(AtomicUsize::new(0));
-    let said = put(&client, &row, &answering(calls.clone()), now())
+    let ran = put(&client, &row, &answering(calls.clone()), now())
         .await
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        said,
-        "me@nowhere.example: the server now runs 1 rule(s) and the vacation reply\n  \
-         \"Tagged\" runs in this client only: a label exists only in this client\n"
-    );
+    assert_eq!(ran, None, "a push that installed everything says nothing");
 }
 
 #[tokio::test]

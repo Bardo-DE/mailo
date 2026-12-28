@@ -82,6 +82,14 @@ enum Sweep {
     Expunges,
 }
 
+/// Whether the folder was numbered afresh between `since` and `now`. A sweep that finds it so
+/// says nothing of the addresses held: every one would read as gone, and its message be removed
+/// with what is kept only here. The next survey drops the addresses and matches the messages
+/// again by their keys.
+fn renumbered(since: Option<&SyncCursor>, now: &SyncCursor) -> bool {
+    UidValidity::between(since, now) == UidValidity::Reset
+}
+
 /// Where `page` ends.
 fn end(page: &Page) -> Result<SyncCursor, RuntimeError> {
     match &page.next {
@@ -243,6 +251,9 @@ impl Courier {
             match server.states(path, since.as_ref(), cancel).await {
                 Ok(page) => {
                     let cursor = end(&page)?;
+                    if renumbered(since.as_ref(), &cursor) {
+                        return Ok(());
+                    }
                     self.write(page.seen, Vec::new(), Some(cursor), now).await?;
                     self.mark_swept(now, Sweep::Flags).await?;
                 }
@@ -257,6 +268,10 @@ impl Courier {
             let known = remote::known_in(&mut read, &self.mailbox).await?;
             drop(read);
             match server.gone(path, &known, since.as_ref(), cancel).await {
+                Ok(Gone {
+                    cursor: Some(cursor),
+                    ..
+                }) if renumbered(since.as_ref(), &cursor) => {}
                 Ok(Gone { gone, seen, cursor }) => {
                     self.write(seen, gone, cursor, now).await?;
                     self.mark_swept(now, Sweep::Expunges).await?;

@@ -247,6 +247,8 @@ pub mod replying {
     pub fn ended(when: &str) -> String {
         format!("Ended {when}")
     }
+    /// Switched off here, and the server not yet told.
+    pub const OFF_NOT_SENT: &str = "Off here, but the server may still be replying";
 }
 
 /// Under a rule's conditions: how many conversations here match them now.
@@ -399,6 +401,10 @@ pub mod protection {
         )
     }
     pub const NOT_FOR_EMAIL: &str = "Not for mail: its certificate wasn’t issued for signing mail";
+    pub fn key_for_someone_else(from: &str) -> String {
+        format!("Signed with a key for someone else’s address, not {from}")
+    }
+    pub const NO_SENDER_FOR_KEY: &str = "No sender to check the key against";
     pub const NO_SENDER: &str = "No sender to check the certificate against";
     pub fn for_someone_else(from: &str) -> String {
         format!("Signed with a certificate for someone else’s address, not {from}")
@@ -570,6 +576,9 @@ pub fn finish_in_browser(provider: &str) -> String {
 /// Over a message queued to leave at once, and over one on the wire.
 pub const WAITING_TO_LEAVE: &str = "Waiting in the outbox. Cancel sending to change it.";
 pub const BEING_SENT: &str = "This message is being sent.";
+/// A message on its way: the pill, and the question at quit while it waits.
+pub const SENDING: &str = "Sending…";
+
 /// The tip on a send held for later, where nothing checks for mail while mailo is quit.
 pub const SENDS_WHILE_OPEN: &str =
     "mailo must be open then. If it isn’t, this sends when you next open it.";

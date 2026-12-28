@@ -42,7 +42,9 @@ fn SettingsShell(slots: Slots) -> Element {
     use_context_provider(|| slots);
     let guard = crate::settings::unsaved::Guard::use_new();
     use_context_provider(|| guard);
-    crate::settings::unsaved::use_ask_before_closing(guard);
+    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, move |then| {
+        guard.may_close(move || then())
+    });
     let loaded =
         try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
     let icons = use_signal(|| loaded);
@@ -175,6 +177,7 @@ fn SettingsShell(slots: Slots) -> Element {
                 onkeydown: on_key,
                 SettingsView { shell }
                 crate::settings::unsaved::AskBeforeLeaving {}
+                mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
                 mail_ui_kit::motion::Toast { shell }
             }
         }

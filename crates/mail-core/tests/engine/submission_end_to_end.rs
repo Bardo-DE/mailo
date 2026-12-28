@@ -1193,6 +1193,16 @@ async fn a_message_whose_answer_is_lost_is_not_sent_again() {
         ["first", "second", "third"]
     );
     assert_eq!(still_queued(&it.store).await, 0);
+    let second = {
+        let mut read = it.store.read().await.unwrap();
+        mail_store::draft::list(&mut read, &it.draft.account)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|held| held.subject == "second")
+            .expect("the draft the server never answered for")
+    };
+    assert!(may_have_been_sent(&second.state), "{:?}", second.state);
 }
 
 /// Quitting while the server is deciding waits for its answer, so a message it took is a sent one.

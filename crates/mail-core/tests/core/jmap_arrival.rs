@@ -20,6 +20,7 @@ use mail_auth::ClientRegistry;
 use mail_auth::{Credential, SecretText};
 use mail_core::Store;
 use mail_core::fixtures::{in_write, seed};
+use mail_core::rules::server::{PushDone, VacationCmd, VacationDone, run_vacation};
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
 use mail_store::account::{self, NewAccount};
@@ -291,4 +292,76 @@ async fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_ma
     let submitted = s.fake.state.lock().unwrap().submitted.clone();
     assert_eq!(submitted.len(), 1);
     assert_eq!(submitted[0].rcpt_to, vec!["ada@example.test".to_owned()]);
+}
+
+/// A reply kept here and then switched off, the server not yet told of either.
+async fn switched_off(s: &Setup) {
+    let reply = Vacation {
+        account: account(),
+        subject: "Away".to_owned(),
+        body: "Back on Monday.".to_owned(),
+        days: 7,
+        addresses: vec![USER.to_owned()],
+        from: None,
+        during: DateRange::default(),
+    };
+    for vacation in [Some(&reply), None] {
+        in_write!(s.store, |write| mail_store::rule::put_vacation(
+            &mut write,
+            &account(),
+            vacation,
+            now()
+        )
+        .await
+        .unwrap());
+    }
+}
+
+#[tokio::test]
+async fn a_pass_tells_the_server_of_a_reply_switched_off_here() {
+    let s = setup().await;
+    switched_off(&s).await;
+    s.pass().await;
+    let set = s.fake.state.lock().unwrap().vacation.clone();
+    assert_eq!(
+        set.expect("the server was not told")["isEnabled"],
+        serde_json::json!(false)
+    );
+    let mut read = s.store.read().await.unwrap();
+    assert!(
+        !mail_store::away::off_unsent(&mut read, &account())
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn switching_off_again_tries_a_server_that_did_not_hear() {
+    let s = setup().await;
+    switched_off(&s).await;
+    let accounts = crate::support::accounts(&s.store).await;
+    let off = VacationCmd::Off { account: None };
+    for attempt in ["first", "second"] {
+        // No credential: the server cannot be told.
+        let done = run_vacation(
+            &s.store,
+            &accounts,
+            mail_auth::Vault::in_memory(),
+            &off,
+            &ClientRegistry::default(),
+            now(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(
+                done,
+                VacationDone::Off {
+                    pushed: Some(PushDone::NotPushed(_)),
+                    ..
+                }
+            ),
+            "{attempt}: {done:?}"
+        );
+    }
 }

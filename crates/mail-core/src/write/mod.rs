@@ -12,6 +12,7 @@ mod enqueue;
 mod import;
 mod ingest;
 mod refile;
+mod relisted;
 
 pub use apply::apply;
 pub use commit::{CommitError, commit};
@@ -19,3 +20,4 @@ pub use enqueue::enqueue;
 pub use import::import;
 pub use ingest::{Came, ChunkError, Ingested, ingest, ingest_as, ingest_chunk};
 pub use refile::refile;
+pub use relisted::{relisted, relisting};

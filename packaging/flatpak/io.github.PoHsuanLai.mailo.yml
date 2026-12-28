@@ -13,9 +13,9 @@
 #   xdg-download                Save, Save All and Save for printing write straight to the
 #                               Downloads folder, with no chooser
 # No other filesystem access: a folder or file picked elsewhere comes through the file chooser
-# portal, and printing goes through the print portal. A path typed by hand outside Downloads is
-# the sandbox's own, and what is written there is lost. mailo's own store is under
-# ~/.var/app/<id>/.
+# portal, and printing goes through the print portal. A path typed by hand outside what is
+# shared would be the sandbox's own and lost with it, so Export refuses it
+# (crates/mail-ui-kit/src/files/sandbox.rs). mailo's own store is under ~/.var/app/<id>/.
 app-id: io.github.PoHsuanLai.mailo
 runtime: org.freedesktop.Platform
 # The runtime's branch also chooses the Rust the sandbox builds with (rust-toolchain.toml's pin

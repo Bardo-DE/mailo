@@ -141,6 +141,8 @@ fn Opened(boot: Booted) -> Element {
     };
     // For what switches Space from elsewhere: ⌘K's Spaces.
     use_context_provider(|| handle);
+    // This window's part in ending the program, and the question about mail still to send.
+    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Main, |_| true);
     // What a running window is asked from outside: a notification's click, `mailo open`. A
     // conversation opens here, where the person reads, in a Space that shows its account, and
     // the window is raised with the click's token.
@@ -1102,6 +1104,7 @@ fn Opened(boot: Booted) -> Element {
                 super::no_account::NoAccountAlert { shell }
             }
             super::reauth::ReauthPrompt {}
+            mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
             // Once, at a launch with an account: make mailo the application email links open.
             super::default_mail::DefaultMailQuestion { shell }
         }

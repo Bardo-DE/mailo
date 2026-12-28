@@ -107,6 +107,19 @@ pub fn not_on_server(why: &str) -> String {
     format!("Kept on this computer, but the server refused it: {why}")
 }
 
+/// Rules and a reply a server took nothing of, running a script made elsewhere.
+pub fn other_script_runs(script: &str) -> String {
+    format!("Kept on this computer, but not running: the server runs another script, “{script}”.")
+}
+
+/// A vacation reply on a server that sends none.
+pub const NO_SERVER_REPLY: &str =
+    "Kept on this computer, but this server can’t send vacation replies.";
+
+/// A vacation reply yet to begin, on a server that cannot start one by date.
+pub const REPLY_NOT_STARTED: &str = "Kept on this computer, but this server can’t start a reply \
+    by date. Keep it again on the day it starts.";
+
 /// Under [`super::titles::use_graph`]: why it is asked.
 pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because its \
     organisation turned it off. Microsoft Graph still works.";
@@ -178,6 +191,8 @@ pub const ADD_AN_ADDRESS: &str = "Add an address to reply for.";
 pub const ACCOUNT_ALREADY_GONE: &str = "This account is already gone.";
 pub const LOCAL_NOT_REMOVABLE: &str = "Local mail can’t be removed like an account.";
 pub const KEYRING_WOULD_NOT_FORGET: &str = "The keyring wouldn’t forget the saved sign-in, so nothing was removed. Unlock the keyring and try again.";
+pub const STILL_SENDING: &str =
+    "A message is still being sent from this account. Remove it once that has finished.";
 pub fn nothing_removed(why: &str) -> String {
     format!(
         "Nothing was removed: {why}. The saved sign-in is already forgotten, so it will ask you to sign in again."
@@ -411,6 +426,9 @@ pub const STARTUP_UNUSABLE: &str =
 /// The window itself could not be opened; why follows.
 pub const STARTUP_NO_WINDOW: &str =
     "The window couldn’t open. Your mail on the server is untouched.";
+
+/// Under a typed path to a folder a Flatpak does not share, where what is saved would be lost.
+pub const NOT_SHARED_BY_SANDBOX: &str = "Use Folder… to save outside Downloads";
 
 #[cfg(test)]
 mod profile_tests {

@@ -51,6 +51,10 @@ pub const COPY_ALL: &str = "Copy All";
 pub const USE_DEFAULTS: &str = "Use Defaults";
 /// Ends mailo, leaving unreadable settings files as they are.
 pub const QUIT: &str = "Quit";
+/// Ends the Undo wait of what has not left, and quits once it has gone.
+pub const SEND_NOW: &str = "Send Now";
+/// Quits with mail still waiting to leave.
+pub const QUIT_ANYWAY: &str = "Quit Anyway";
 /// The update banner's button: mailo quits, the new one is put in place and opened.
 pub const RESTART_TO_UPDATE: &str = "Restart to Update";
 /// The find card's steps to the match before and the match after.

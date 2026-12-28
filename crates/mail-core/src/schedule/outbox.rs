@@ -93,12 +93,16 @@ async fn outbox_changed(changes: &mut broadcast::Receiver<Topics>) {
 
 impl Scheduler {
     /// Ask each account with something in its outbox that has come due for a pass, and settle
-    /// when to look next.
+    /// when to look next. First, what a process that ended mid-send left is settled, whichever
+    /// account it is of and whether or not that account is fetched now.
     ///
     /// What was due before an account was first seen goes with the pass every account begins with;
     /// one checked only by hand has no such pass, and is asked for one here.
     pub(super) async fn look_at_outbox(&mut self) {
         let now = self.host.clock().now();
+        crate::runtime::sending::recover(&self.store, now)
+            .await
+            .or_log("what an earlier run was sending could not be settled");
         let mut wake = now + AT_MOST;
         let known: Vec<AccountId> = self.links.keys().cloned().collect();
         for account in known {

@@ -51,6 +51,22 @@ pub fn tidy_more(count: usize) -> String {
 /// Under [`super::titles::SETTINGS_UNREADABLE`], over each file and why: what each button does.
 pub const SETTINGS_UNREADABLE_CHOICE: &str = "Use Defaults sets each file aside as “.bad” and starts from defaults. Quit leaves them as they are.";
 
+/// Asked when mailo is quit while `count` messages have not left.
+pub fn still_waiting(count: usize) -> String {
+    match count {
+        1 => "A message is still waiting to send".to_owned(),
+        count => format!("{count} messages are still waiting to send"),
+    }
+}
+
+/// Under [`still_waiting`]: what Quit Anyway does with them.
+pub fn still_waiting_goes_later(count: usize) -> &'static str {
+    match count {
+        1 => "If you quit, it’s sent when you next open mailo.",
+        _ => "If you quit, they’re sent when you next open mailo.",
+    }
+}
+
 /// Asked once at launch while another application opens email links; Settings › General's row
 /// asks the same later.
 pub const MAKE_DEFAULT_MAIL: &str = "Make mailo Your Default Mail App?";

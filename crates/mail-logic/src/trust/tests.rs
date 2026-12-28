@@ -219,6 +219,42 @@ fn a_link_is_checked_against_the_domain_its_text_names() {
             "https://eur01.safelinks.protection.outlook.com./?url=https%3A%2F%2Fevil.example%2F",
             lies("evil.example", "paypal.com"),
         ),
+        // Barracuda and Cisco, judged by the target their address names.
+        (
+            "www.rfc-editor.org",
+            "https://linkprotect.cudasvc.com/url?a=https%3a%2f%2fwww.rfc-editor.org%2f&c=E,1,x&typo=1",
+            web("linkprotect.", "cudasvc.com", "/url"),
+        ),
+        (
+            "paypal.com",
+            "https://linkprotect.cudasvc.com/url?a=https%3a%2f%2fevil.example%2f&c=E,1,x",
+            lies("evil.example", "paypal.com"),
+        ),
+        (
+            "www.rfc-editor.org",
+            "https://secure-web.cisco.com/1abc-DEF_g/https%3A%2F%2Fwww.rfc-editor.org%2Frfc",
+            web(
+                "secure-web.",
+                "cisco.com",
+                "/1abc-DEF_g/https%3A%2F%2Fwww.rfc-editor.org%2Frfc",
+            ),
+        ),
+        (
+            "paypal.com",
+            "https://protect-us.mimecast.com/s/F6rYCAW0?domain=paypal.com",
+            lies("mimecast.com", "paypal.com"),
+        ),
+        // A filter's address that names no target is judged as the filter's.
+        (
+            "paypal.com",
+            "https://protect-eu.mimecast.com/s/F6rYCAW0",
+            lies("mimecast.com", "paypal.com"),
+        ),
+        (
+            "paypal.com",
+            "https://secure-web.cisco.com/1abc-DEF_g",
+            lies("cisco.com", "paypal.com"),
+        ),
         (
             "mail me",
             "mailto:dana@example.org",

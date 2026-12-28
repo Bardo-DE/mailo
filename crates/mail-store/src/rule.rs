@@ -170,10 +170,13 @@ pub async fn put_vacation(
 ) -> Result<(), StoreError> {
     match vacation {
         None => {
-            sqlx::query(VACATION_REMOVE)
+            let removed = sqlx::query(VACATION_REMOVE)
                 .bind(account.as_str())
                 .execute(write.connection())
                 .await?;
+            if removed.rows_affected() > 0 {
+                crate::away::off_pending(write, account).await?;
+            }
         }
         Some(vacation) => {
             sqlx::query(VACATION_PUT)
@@ -182,6 +185,7 @@ pub async fn put_vacation(
                 .bind(codec::millis(now))
                 .execute(write.connection())
                 .await?;
+            crate::away::off_sent(write, account).await?;
         }
     }
     write.touch(Areas::RULES);

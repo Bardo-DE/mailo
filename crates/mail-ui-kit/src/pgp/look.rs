@@ -15,6 +15,7 @@ use mail_core::client::message::{Looks, Opening, Protection, Sealed};
 use mail_domain::mime::Parsed;
 use mail_domain::*;
 
+use super::said::for_someone_else;
 use super::{Said, Scheme, Tried, said, said_smime};
 use crate::text::{AttachmentRow, Kept as Where};
 use mail_logic::password::Password;
@@ -70,7 +71,7 @@ pub enum Look {
 }
 
 /// What the reader draws for `opening`.
-fn look_of(opening: Opening) -> Look {
+fn look_of(opening: Opening, from: Option<&str>) -> Look {
     match opening {
         Opening::Plain => Look::Plain,
         Opening::Locked { key, tried } => Look::Locked { key, tried },
@@ -85,9 +86,10 @@ fn look_of(opening: Opening) -> Look {
                     Scheme::OpenPgp,
                     mark_of(
                         protected.encryption == Encryption::Decrypted,
-                        matches!(protected.verification, Verification::Good { .. }),
+                        matches!(protected.verification, Verification::Good { .. })
+                            && !for_someone_else(&protected, from),
                     ),
-                    said(&protected),
+                    said(&protected, from),
                 ),
                 Protection::Smime(protected) => (
                     Scheme::Smime,
@@ -118,17 +120,32 @@ fn scheme_of(scheme: mail_core::client::message::Scheme) -> Scheme {
     }
 }
 
-/// What was found for `message` holding `body`, if it was opened under the keys held now.
-pub fn cached(looks: &Looks, message: MessageId, body: Option<BlobHash>) -> Option<Look> {
-    looks.sealed_cached(message, body).map(look_of)
+/// What was found for `message` holding `body`, if it was opened under the keys held now. A
+/// signature is held against `from`, the sender the reader shows.
+pub fn cached(
+    looks: &Looks,
+    message: MessageId,
+    body: Option<BlobHash>,
+    from: Option<&str>,
+) -> Option<Look> {
+    looks
+        .sealed_cached(message, body)
+        .map(|found| look_of(found, from))
 }
 
 /// What was last found for `message` holding `body`, under whichever keys: what the reader draws
 /// beside the body that opening showed, until the message is opened again. The head's glyph
 /// reads this, so a key added or removed elsewhere never leaves the glyph saying less than the
 /// body it sits over.
-pub fn last(looks: &Looks, message: MessageId, body: Option<BlobHash>) -> Option<Look> {
-    looks.sealed_last(message, body).map(look_of)
+pub fn last(
+    looks: &Looks,
+    message: MessageId,
+    body: Option<BlobHash>,
+    from: Option<&str>,
+) -> Option<Look> {
+    looks
+        .sealed_last(message, body)
+        .map(|found| look_of(found, from))
 }
 
 /// [`cached`], else the message opened with no passphrase, remembered. This decrypts and may
@@ -139,13 +156,13 @@ pub async fn lookup(
     secrets: &Vault,
     message: MessageId,
     body: Option<BlobHash>,
+    from: Option<&str>,
 ) -> Look {
-    look_of(
-        client
-            .looking(looks)
-            .sealed(secrets, message, body, Timestamp::now())
-            .await,
-    )
+    let found = client
+        .looking(looks)
+        .sealed(secrets, message, body, Timestamp::now())
+        .await;
+    look_of(found, from)
 }
 
 /// Open `message` again with the passphrase typed for it, and keep what that found. The
@@ -157,13 +174,13 @@ pub async fn unlock(
     message: MessageId,
     body: Option<BlobHash>,
     passphrase: Password,
+    from: Option<&str>,
 ) -> Look {
-    look_of(
-        client
-            .looking(looks)
-            .unlocked(secrets, message, body, passphrase, Timestamp::now())
-            .await,
-    )
+    let found = client
+        .looking(looks)
+        .unlocked(secrets, message, body, passphrase, Timestamp::now())
+        .await;
+    look_of(found, from)
 }
 
 /// The attachments to list for `message` when it was opened to a body of its own: those inside

@@ -235,8 +235,9 @@ pub(super) fn at_quit() {
     }
 }
 
-/// The sidebar's banner while a newer mailo is ready: Restart to Update quits, unless a window with
-/// unsaved work asks about it first, and the quit puts it in place and opens it.
+/// The sidebar's banner while a newer mailo is ready: Restart to Update quits, unless mail still
+/// to send or a window with unsaved work is asked about first, and the quit puts it in place and
+/// opens it.
 #[component]
 pub(super) fn UpdateBanner() -> Element {
     let Some(Ready(ready)) = try_use_context::<Ready>() else {
@@ -252,12 +253,8 @@ pub(super) fn UpdateBanner() -> Element {
         {
             pending.relaunch = true;
         }
-        if let Some(app) = try_consume_context::<ui_blitz::AppHandle>() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the window is already closing if the quit is refused"
-            )]
-            let _ = app.ask_to_quit();
+        if let Some(ending) = try_consume_context::<mail_ui_kit::ending::Ending>() {
+            ending.quit_requested();
         }
     };
     rsx! {

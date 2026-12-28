@@ -97,6 +97,7 @@ First public release.
   begun in another program is continued here and the other way round. A mark on each draft says
   whether the server has it. Signed and encrypted drafts stay on this computer.
 - Send asks once when the subject is empty.
+- Quitting while a message is still waiting to send asks first: Send Now, Quit Anyway or Cancel.
 - When the server's answer to a send is lost, the message is not sent again on its own; the draft
   says it may have been sent.
 - A message waiting to be tried again is read-only until you cancel the send.

@@ -14,10 +14,10 @@ use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::schedule::Schedule;
 use mail_domain::{Retry, SendState};
 use mail_ui_model::copy;
-use mail_ui_model::settings::WhileQuit;
 
 use super::desk::{Desk, Outgoing, take_back_said};
 use super::page::When;
+use mail_ui_kit::ending::{LastWindow, carried_after_quit};
 use mail_ui_kit::fetching::delegate::Delegate;
 use mail_ui_kit::menus::when_in_sentence;
 use mail_ui_kit::view::Shell;
@@ -113,7 +113,11 @@ pub fn face(
             Ring::Full,
             Offer::Cancel,
         )),
-        SendState::Sending => Some(calm("Sending…".to_owned(), Ring::Spin, Offer::Nothing)),
+        SendState::Sending => Some(calm(
+            copy::status::SENDING.to_owned(),
+            Ring::Spin,
+            Offer::Nothing,
+        )),
         SendState::Sent { at, .. } => (now.duration_since(*at) < SENT_STAYS)
             .then(|| calm("Sent".to_owned(), Ring::Full, Offer::Nothing)),
         SendState::Failed { retry, reason } => {
@@ -133,15 +137,10 @@ pub fn face(
 }
 
 /// The tip on a send that stands at `state`: that mailo has to be open when it is due, for a send
-/// held for later that nothing would carry once mailo is quit. No account schedules on its server,
-/// so every held send waits for a mailo here. `login` is "Check for mail when quit" where the
-/// window has a login item to keep it, `None` where it has none, and there a running `mailo
-/// watch` (`watched`) is what carries it.
-fn note(state: &SendState, login: Option<WhileQuit>, watched: bool) -> Option<&'static str> {
-    let carried = match login {
-        Some(wanted) => wanted == WhileQuit::On,
-        None => watched,
-    };
+/// held for later that nothing would carry once mailo is quit (`carried`,
+/// `mail_ui_kit::ending::carried_after_quit`). No account schedules on its server, so every held
+/// send waits for a mailo here.
+fn note(state: &SendState, carried: bool) -> Option<&'static str> {
     (matches!(state, SendState::Scheduled { .. }) && !carried)
         .then_some(copy::status::SENDS_WHILE_OPEN)
 }
@@ -291,11 +290,12 @@ pub fn SendPill(shell: Signal<Shell>) -> Element {
     let draft = out.draft;
     let login = try_consume_context::<mail_os::login_item::LoginItems>()
         .map(|_| mail_ui_kit::prefs::current().sync.while_quit);
-    let watched =
-        try_consume_context::<Delegate>().is_some_and(|delegate| (delegate.0)() == Schedule::Watch);
+    let watch =
+        try_consume_context::<Delegate>().map_or(Schedule::Window, |delegate| (delegate.0)());
+    let carried = carried_after_quit(login, watch, LastWindow::HERE);
     let note = state
         .as_ref()
-        .and_then(|state| note(state, login, watched))
+        .and_then(|state| note(state, carried))
         .map(str::to_owned);
     rsx! {
         div { class: css::send_at,
@@ -342,22 +342,14 @@ mod tests {
             at: Timestamp::from_second(1_000).unwrap(),
         };
         let says = Some(copy::status::SENDS_WHILE_OPEN);
-        // (state, the login item's switch where there is one, a watch running, what is said)
+        // (state, something else carries it, what is said)
         let cases = [
-            (held.clone(), Some(WhileQuit::Off), false, says),
-            // On macOS the watch running is the app's own, which quitting ends.
-            (held.clone(), Some(WhileQuit::Off), true, says),
-            (held.clone(), Some(WhileQuit::On), false, None),
-            (held.clone(), None, false, says),
-            (held, None, true, None),
-            (SendState::Queued, Some(WhileQuit::Off), false, None),
+            (held.clone(), false, says),
+            (held, true, None),
+            (SendState::Queued, false, None),
         ];
-        for (state, login, watched, want) in cases {
-            assert_eq!(
-                note(&state, login, watched),
-                want,
-                "{state:?} {login:?} {watched}"
-            );
+        for (state, carried, want) in cases {
+            assert_eq!(note(&state, carried), want, "{state:?} {carried}");
         }
     }
 

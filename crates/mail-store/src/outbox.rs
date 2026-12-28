@@ -46,9 +46,12 @@ const PENDING_INSERT: &str = include_str!("../sql/outbox/pending_insert.sql");
 const STALE_UPLOADS: &str = include_str!("../sql/outbox/stale_uploads.sql");
 const UPLOAD_WAITS: &str = include_str!("../sql/outbox/upload_waits.sql");
 const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
+const HASTEN_SEND: &str = include_str!("../sql/outbox/hasten_send.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
 const SET_BEGUN: &str = include_str!("../sql/outbox/set_begun.sql");
+const BEGUN: &str = include_str!("../sql/outbox/begun.sql");
+const LEFT_ACCOUNTS: &str = include_str!("../sql/outbox/left_accounts.sql");
 const FOLDER_WORK: &str = include_str!("../sql/outbox/folder_work.sql");
 
 /// One queued unit of remote work.
@@ -312,6 +315,29 @@ pub async fn set_begun(write: &mut Write, id: OutboxId, begun: bool) -> Result<(
     Ok(())
 }
 
+/// The accounts with an attempt begun, or a draft on its way: those a send is under way for, or
+/// was when a process ended.
+pub async fn accounts_sending(reads: &mut impl Reads) -> Result<Vec<AccountId>, StoreError> {
+    let rows: Vec<String> = sqlx::query_scalar(LEFT_ACCOUNTS)
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|account| codec::account_from(account).map_err(unreadable("outbox account")))
+        .collect()
+}
+
+/// The entries of `account` with an attempt begun whose end is not written down ([`set_begun`]).
+pub async fn begun(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<OutboxId>, StoreError> {
+    let rows: Vec<i64> = sqlx::query_scalar(BEGUN)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    Ok(rows.into_iter().map(OutboxId::from_i64).collect())
+}
+
 /// The entries of `account` due at `now`, in the order they were queued: two operations on one
 /// conversation reach the server in the order the person made them. An entry another has taken
 /// the place of is not among them.
@@ -356,6 +382,23 @@ pub async fn hasten_uploads(
 ) -> Result<(), StoreError> {
     let done = sqlx::query(HASTEN_UPLOADS)
         .bind(account.as_str())
+        .bind(codec::millis(now))
+        .execute(write.connection())
+        .await?;
+    if done.rows_affected() > 0 {
+        write.touch(Areas::OUTBOX);
+    }
+    Ok(())
+}
+
+/// Has the submission of `draft` that waits its turn go at `now`.
+pub async fn hasten_send(
+    write: &mut Write,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    let done = sqlx::query(HASTEN_SEND)
+        .bind(codec::id_blob(draft.as_uuid()))
         .bind(codec::millis(now))
         .execute(write.connection())
         .await?;

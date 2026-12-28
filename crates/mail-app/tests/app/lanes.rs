@@ -91,6 +91,9 @@ mod parking;
 // 23: a window too narrow for the list and the reader together.
 mod narrow;
 
+// 24: quitting while a message has not left.
+mod quitting;
+
 // A window that is dropped takes its client, and the client's threads, with it.
 mod closing;
 

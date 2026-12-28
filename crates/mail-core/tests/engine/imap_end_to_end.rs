@@ -1129,6 +1129,7 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
     let dir = tempfile::tempdir().unwrap();
     let cancel = CancellationToken::new();
 
+    let held;
     let dir = {
         let mut it = engine(port, dir).await;
         it.engine.sync(&inbox(), &cancel, now(), 200).await.unwrap();
@@ -1137,6 +1138,7 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
             2,
             "the first sync mapped both UIDs"
         );
+        held = seed::message_ids(&it.store, &acct_account()).await;
         it._dir
     };
 
@@ -1157,6 +1159,9 @@ async fn a_mailbox_recreated_on_the_server_invalidates_the_uids_we_stored() {
         2,
         "stale remote_map rows survived a UIDVALIDITY change"
     );
+    // The same messages, matched by their keys: what is kept only here (a snooze, a pin, a
+    // reminder, notes) hangs off them.
+    assert_eq!(seed::message_ids(&it.store, &acct_account()).await, held);
 }
 
 /// How many `remote_map` rows exist, which is what a reset clears.

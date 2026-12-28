@@ -12,11 +12,12 @@ use crate::undo::{Undo, reverse_intent};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, ArchiveMeans, Change, Commit, Condstore, ExpungeMeans, Filing, FolderRoles,
-    Judged, Label, LabelId, LabelOrigin, MailboxRole, MailboxSet, Membership, Message, MessageId,
-    MoveExt, Op, OpKind, OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row, ServerLabels,
-    ServerThreads, Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
+    AccountCaps, ArchiveMeans, Change, ChangeId, Commit, Condstore, ExpungeMeans, Filing,
+    FolderRoles, Judged, Label, LabelId, LabelOrigin, MailboxRole, MailboxSet, Membership, Message,
+    MessageId, MoveExt, Op, OpKind, OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row,
+    ServerLabels, ServerThreads, Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
 };
+use std::collections::BTreeMap;
 
 /// What the server was last seen to support, or, before the first sync, nothing: a change is then
 /// made here alone and the server hears nothing, rather than hearing a guess.
@@ -320,11 +321,15 @@ pub(crate) fn applied(
     let applied = act
         .op
         .apply(&act.target, &view.thread, &view.messages, caps, now);
+    let mut inverse = applied.inverse.clone();
+    inverse
+        .changes
+        .extend(labels_left_behind(&act.op, view, caps, &applied.inverse));
     let undo = Undo {
         thread: Some(view.thread.summary.id),
         account: account.clone(),
         forward: applied.forward.clone(),
-        inverse: applied.inverse.clone(),
+        inverse,
         remote: applied.remote.clone(),
         resend: None,
     };
@@ -338,6 +343,77 @@ pub(crate) fn applied(
             .all(|queue| queue.unplaced == Unplaced::Skip)
     );
     Some(Acted { commit, undo })
+}
+
+/// The labels of the messages `op` moves to Trash or Spam, as changes that put them on again.
+///
+/// A server that keeps labels may take a message out of every other mailbox to move it there
+/// (JMAP does), and the next sync then takes the labels off here. Taking the move back has to put
+/// them back in both places.
+fn labels_left_behind(
+    op: &Op,
+    view: &ThreadView,
+    caps: &AccountCaps,
+    inverse: &Patch,
+) -> Vec<Change> {
+    if !matches!(op, Op::Trash | Op::Spam) || caps.labels == ServerLabels::LocalOnly {
+        return Vec::new();
+    }
+    view.messages
+        .iter()
+        .filter(|message| {
+            inverse
+                .changes
+                .iter()
+                .any(|change| matches!(change, Change::MessageMailbox(m, _) if *m == message.id))
+        })
+        .flat_map(|message| {
+            message
+                .labels
+                .iter()
+                .map(|label| Change::MessageLabel(message.id, *label, Membership::In))
+        })
+        .collect()
+}
+
+/// What puts those labels on again on the server, after the move back: one piece of work a label.
+/// Refused, it takes the label off here, where the server then has it.
+fn relabelled(entry: &Undo) -> Vec<Queue> {
+    if !matches!(
+        entry.remote,
+        Some(RemoteIntent::SetMailbox {
+            role: MailboxRole::Trash | MailboxRole::Spam,
+            ..
+        })
+    ) {
+        return Vec::new();
+    }
+    let mut by_label: BTreeMap<LabelId, Vec<MessageId>> = BTreeMap::new();
+    for change in &entry.inverse.changes {
+        if let Change::MessageLabel(message, label, Membership::In) = change {
+            by_label.entry(*label).or_default().push(*message);
+        }
+    }
+    by_label
+        .into_iter()
+        .map(|(label, messages)| Queue {
+            undo: Patch {
+                id: ChangeId::generate(),
+                changes: messages
+                    .iter()
+                    .map(|m| Change::MessageLabel(*m, label, Membership::Out))
+                    .collect(),
+            },
+            intent: RemoteIntent::SetLabels {
+                messages,
+                add: vec![label],
+                remove: Vec::new(),
+            },
+            id: None,
+            resolve: Resolve::AfterForward,
+            unplaced: Unplaced::Skip,
+        })
+        .collect()
 }
 
 /// The messages `op` teaches the junk filter about, and what it teaches.
@@ -461,6 +537,7 @@ pub fn take_back(
                 resolve: Resolve::AfterForward,
                 unplaced: Unplaced::Skip,
             })
+            .chain(relabelled(entry).into_iter().filter(|_| has_server))
             .collect(),
         rows,
     })
@@ -939,6 +1016,42 @@ mod tests {
             entry,
             now(),
         )
+    }
+
+    #[test]
+    fn taking_back_a_move_to_the_trash_puts_the_labels_on_again() {
+        let kept = LabelId::generate();
+        let caps = AccountCaps {
+            labels: ServerLabels::Supported,
+            ..folders()
+        };
+        let accounts = Accounts::fixture([Account::new(
+            account(),
+            "me@example.test",
+            plan(imap()),
+            Some(caps),
+        )]);
+        let mut view = view(1);
+        view.messages[0].labels = vec![kept];
+        let id = view.messages[0].id;
+        let trashed = decide(&accounts, &view, &[folder(kept, "Receipts")], Op::Trash)
+            .expect("the inbox offers the trash");
+        let back = taken(&accounts, &[], &trashed.undo).expect("a move can be taken back");
+        let queued: Vec<&RemoteIntent> = back.queue.iter().map(|queue| &queue.intent).collect();
+        assert_eq!(
+            queued,
+            [
+                &RemoteIntent::SetMailbox {
+                    messages: vec![id],
+                    role: MailboxRole::Inbox,
+                },
+                &RemoteIntent::SetLabels {
+                    messages: vec![id],
+                    add: vec![kept],
+                    remove: Vec::new(),
+                },
+            ]
+        );
     }
 
     #[test]

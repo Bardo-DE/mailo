@@ -90,7 +90,7 @@ impl Graph {
         };
         let at = self.client.url(&format!("messages/{}", segment(id)));
         let (method, url, body) = match change {
-            Change::Patch(patch) => (Method::PATCH, at, Some(patch.clone())),
+            Change::Patch(patch) => (Method::PATCH, at.clone(), Some(patch.clone())),
             Change::Move { id, .. } => (
                 Method::POST,
                 format!("{at}/move"),
@@ -135,7 +135,16 @@ impl Graph {
             (_, answered) => answered,
         };
         // Gone since it was listed: the next delta says where, and nothing is left to change here.
+        // A move or a copy answers the same for a folder that has gone, and then nothing was done.
         let Some(answered) = unless_gone(answered)? else {
+            if let Change::Move { path, .. } | Change::Copy { path, .. } = change
+                && self.holds(&at).await?
+            {
+                self.known().folders.clear();
+                return Err(refused_here(&format!(
+                    "putting mail into {path}, which Microsoft Graph has no folder for now"
+                )));
+            }
             return Ok(Some(Did::Changed(remote.clone())));
         };
         let from = remote.clone();
@@ -148,9 +157,21 @@ impl Graph {
         Ok(Some(match (change, to) {
             (Change::Move { .. }, Some(to)) => Did::Moved { from, to },
             (Change::Copy { .. }, Some(to)) => Did::Copied { from, to },
-            // An answer that names no message leaves it to the next delta of the folder to find.
+            // Moved, and no word of where to: the old address is no longer its own.
+            (Change::Move { path, .. }, None) => Did::Lost {
+                from,
+                into: Some(path.clone()),
+            },
+            // The next delta of its folder finds a copy no answer named.
             _ => Did::Changed(from),
         }))
+    }
+
+    /// Whether there is still a message at `at`.
+    async fn holds(&self, at: &str) -> Result<bool, Error> {
+        let url = format!("{at}?$select=id");
+        let answered = self.client.ask(Asked::Mail, Method::GET, &url, None).await;
+        Ok(unless_gone(answered)?.is_some())
     }
 
     /// Refuse to delete `remotes` when any of them is outside the account's Trash or Spam, so no
@@ -246,9 +267,16 @@ impl Graph {
             .client
             .ask(Asked::Mail, method, &self.client.url(&url), Some(&body))
             .await;
-        unless_gone(answered)?;
+        // Nothing there is the folder, or the one it was to be made under, gone since it was
+        // listed: nothing was made or renamed.
+        let done = unless_gone(answered)?;
         self.known().folders.clear();
-        Ok(())
+        match done {
+            Some(_) => Ok(()),
+            None => Err(refused_here(&format!(
+                "changing the folder {name}: Microsoft Graph has no such folder now"
+            ))),
+        }
     }
 
     async fn done(&self, action: Action, cancel: &CancellationToken) -> Result<Got<Did>, Error> {
@@ -456,6 +484,48 @@ mod tests {
             assert!(request.contains("content-length: 0\r\n"), "{request}");
             assert!(request.contains("authorization: bearer token-1"));
         }
+    }
+
+    /// A move whose answer cannot be read is not at its old address, and one into a folder that
+    /// is gone did not happen.
+    #[tokio::test]
+    async fn a_move_is_done_only_where_the_server_says_it_was() {
+        let (server, _) = graph(listed_caps(), |line| match line {
+            "POST /v1.0/me/messages/G1/move" => ("201 Created", "not json".to_owned()),
+            "POST /v1.0/me/messages/G2/move" => ("404 Not Found", "{}".to_owned()),
+            "POST /v1.0/me/messages/gone/move" => ("404 Not Found", "{}".to_owned()),
+            "GET /v1.0/me/messages/G2?$select=id" => ("200 OK", r#"{"id":"G2"}"#.to_owned()),
+            _ => ("404 Not Found", "{}".to_owned()),
+        })
+        .await;
+        let archive = |id: &str| Action::Role {
+            remotes: vec![at("INBOX", id)],
+            role: MailboxRole::Archive,
+        };
+        let Got { got, end } = run(&server, archive("G1")).await;
+        end.unwrap();
+        assert_eq!(
+            got,
+            [Did::Lost {
+                from: at("INBOX", "G1"),
+                into: Some("Archive".to_owned()),
+            }]
+        );
+        let Got { got, end } = run(&server, archive("G2")).await;
+        assert!(got.is_empty() && matches!(end.expect_err("refused").retry(), Retry::Fatal));
+        let Got { got, end } = run(&server, archive("gone")).await;
+        end.unwrap();
+        assert_eq!(got, [Did::Changed(at("INBOX", "gone"))]);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_is_not_there_is_not_made_or_renamed() {
+        let (server, _) = graph(listed_caps(), |_| ("404 Not Found", "{}".to_owned())).await;
+        let create = Action::Folder(FolderWork::Create {
+            path: "Receipts".to_owned(),
+        });
+        let end = run(&server, create).await.end;
+        assert!(matches!(end.expect_err("refused").retry(), Retry::Fatal));
     }
 
     /// One message outside them refuses the lot, before any request.

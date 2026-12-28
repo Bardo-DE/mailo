@@ -13,7 +13,7 @@ use mail_core::client::Client;
 use mail_core::client::rules::server::AwayServer;
 use mail_core::client::survive;
 use mail_domain::AccountPlan;
-use mail_proto::sieve::Pushed;
+use mail_proto::sieve::{NotRunning, Pushed};
 use std::sync::Arc;
 
 use mail_core::client::sync::Configured;
@@ -161,18 +161,18 @@ pub async fn configured(client: &Client, row: &AccountRow, now: jiff::Timestamp)
     }
 }
 
-/// Push `row`'s rules and reply through `push`, and say what the server did.
+/// Push `row`'s rules and reply through `push`. `Ok` holds what the server took the push without
+/// running, if anything.
 pub async fn put(
     client: &Client,
     row: &AccountRow,
     push: &Push,
     now: jiff::Timestamp,
-) -> Result<String, String> {
+) -> Result<Option<NotRunning>, String> {
     reach(&row.plan)?;
     let account = configured(client, row, now).await;
-    let address = account.address.clone();
     let pushed = survive("pushing the rules", push(client.clone(), account, now))
         .await
         .ok_or_else(|| BROKE_OFF.to_owned())??;
-    Ok(mail_os::said::rules::said(&address, &pushed))
+    Ok(pushed.not_running())
 }

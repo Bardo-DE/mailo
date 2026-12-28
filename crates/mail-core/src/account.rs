@@ -111,8 +111,8 @@ impl crate::mail::AccountOps<'_> {
         self.tried(added, mail.now()).await
     }
 
-    /// `added` once its server has taken the password it was given, tried now, while the person is
-    /// still there to correct it: an add only files a password.
+    /// `added` once its server has taken the password or token it was given, tried now, while the
+    /// person is still there to correct it: an add only files it.
     ///
     /// An account that is new and cannot sign in is not kept, so nobody is left with one that says
     /// "sign in again" and can only be removed. One that was already here stays, with its mail.
@@ -121,7 +121,7 @@ impl crate::mail::AccountOps<'_> {
         added: Added,
         now: jiff::Timestamp,
     ) -> Result<Added, CoreError> {
-        if !matches!(added.outcome, Outcome::PasswordStored { bearer: false, .. }) {
+        if !matches!(added.outcome, Outcome::PasswordStored { .. }) {
             return Ok(added);
         }
         let mail = self.0;

@@ -112,3 +112,6 @@ pub fn report_accounts(imap: usize, jmap: usize, microsoft: usize, pop3: usize) 
 }
 pub const REPORT_LOG: &str = "Recent log:";
 pub const REPORT_NO_LOG: &str = "Nothing has been logged since mailo opened.";
+
+/// Under the reply of a Microsoft account, whose server answers only contacts from outside.
+pub const AWAY_OUTSIDE_CONTACTS: &str = "Outside your organisation, only contacts are answered.";

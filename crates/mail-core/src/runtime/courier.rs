@@ -12,10 +12,10 @@ pub use looks::PartBudget;
 use crate::runtime::assemble::{Arrival, Destination, Keep, absorb_counted};
 use crate::runtime::drafts;
 use crate::runtime::pass::{
-    dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
+    self, dispatched, first_stored, given_up, hold_folder, keep_server_sizes, settle,
 };
 use crate::runtime::search::{SERVER_HITS, Searched, ServerHits};
-use crate::runtime::sending::{self, Begun, Login, Outcome, SentCopy, Then};
+use crate::runtime::sending::{self, Begun, Login, Outcome, SentCopy, SentMail, Then};
 use crate::runtime::turn::turn;
 use crate::runtime::wanted::{UNREADABLE_RETRY, Wanted, by_band, header_slice};
 use crate::runtime::{Logged, RuntimeError, SyncReport};
@@ -224,6 +224,7 @@ impl Courier {
                     validity: UidValidity::Reset,
                     ..self.nothing()
                 };
+                crate::write::relisting(&self.store, &self.mailbox).await?;
                 self.ingest(reset, now).await?;
                 held.clear();
             }
@@ -239,6 +240,9 @@ impl Courier {
             let moved = (at.as_ref() != Some(&cursor)).then(|| cursor.clone());
             self.write(seen, page.gone, moved, now).await?;
             at = Some(cursor);
+            if !more {
+                crate::write::relisted(&self.store, &self.mailbox, now).await?;
+            }
             if !more || met >= budget {
                 break;
             }
@@ -867,7 +871,7 @@ impl Courier {
             let attempt = match begun {
                 Begun::Now => self.attempt(server, outgoing, &op, cancel, now).await?,
                 Begun::TakenBack => continue,
-                Begun::Before => Attempt::ended(Err(mail_backends::Error::Unanswered.into())),
+                Begun::Before => Attempt::ended(Err(sending::unanswered())),
             };
             let settled = self
                 .settled((id, &entry.messages), &op, attempt, now, report)
@@ -1028,7 +1032,7 @@ impl Courier {
         report: &mut SyncReport,
     ) -> Result<Went, RuntimeError> {
         let settled = match &end {
-            Ok(()) => sending::settle(op, self.login, Outcome::Accepted, now),
+            Ok(()) => sending::settle(op, self.login, Outcome::Accepted),
             Err(error) => {
                 if error.retry() == Retry::Fatal
                     && let Some(folder) = self.into(op)
@@ -1044,21 +1048,23 @@ impl Courier {
                 }
                 let said = partial::said(op, &did, done.len(), error);
                 let outcome = Outcome::Refused { error, done, said };
-                sending::settle(op, self.login, outcome, now)
+                sending::settle(op, self.login, outcome)
             }
         };
         if let Some(heard) = &settled.heard {
             report.saw(heard);
         }
         report.needs_attention.extend(settled.notes.iter().cloned());
-        let mut kept_as = None;
         let mut queued = false;
         for step in settled.then {
             match step {
+                Then::SettleRow(Settle::Ok) if matches!(op, ProtoOp::Submit { .. }) => {
+                    queued |= self.settle_sent(id, op, now, report).await?;
+                }
                 Then::SettleRow(row) => {
                     settle(&self.store, &self.account, id, row, now).await?;
                 }
-                Then::Stopped => sending::stopped(&self.store, id).await?,
+                Then::Stopped => sending::stopped(&self.store, id, now).await?,
                 Then::KeepUpload => {
                     let kept = did.iter().find_map(|d| match d {
                         Did::Kept(remote) => Some(remote.clone()),
@@ -1072,20 +1078,6 @@ impl Courier {
                             ));
                         }
                     }
-                }
-                // Sent whatever this says: failing the drain over the copy would report as unsent
-                // a message the server accepted.
-                Then::KeepSentCopy => match self.keep_sent(op, now).await {
-                    Ok((kept, uploads)) => {
-                        kept_as = kept;
-                        queued |= uploads;
-                    }
-                    Err(e) => report
-                        .needs_attention
-                        .push(format!("sent, but no copy kept in Sent: {e}")),
-                },
-                Then::Mark(draft, mark) => {
-                    sending::mark_draft(&self.store, draft, mark.state(kept_as), now).await;
                 }
                 Then::MarkParent(draft) => {
                     match sending::mark_parent(&self.store, draft, now).await {
@@ -1112,15 +1104,44 @@ impl Courier {
         })
     }
 
-    /// Keep the copy of the message `op` sent, where the server that took it does not. The one
-    /// kept here, and whether one was queued to be uploaded.
-    async fn keep_sent(
+    /// Settle the row of the submission `op`, which the server accepted, keeping the copy of it
+    /// where the server that took it does not. Whether an upload of the copy was queued.
+    async fn settle_sent(
+        &self,
+        id: OutboxId,
+        op: &ProtoOp,
+        now: Timestamp,
+        report: &mut SyncReport,
+    ) -> Result<bool, RuntimeError> {
+        // Sent whatever becomes of the copy: a row left unsettled over it would report as unsent
+        // a message the server accepted.
+        let failed = match self.sent_mail(op, now).await {
+            Ok(Some(sent)) => {
+                match pass::settle_sent(&self.store, &self.account, id, &sent, now).await {
+                    Ok(_) => return Ok(matches!(sent.how, SentCopy::Upload(_))),
+                    Err(e) => Some(e),
+                }
+            }
+            Ok(None) => None,
+            Err(e) => Some(e),
+        };
+        settle(&self.store, &self.account, id, Settle::Ok, now).await?;
+        if let Some(e) = failed {
+            report
+                .needs_attention
+                .push(format!("sent, but no copy kept in Sent: {e}"));
+        }
+        Ok(false)
+    }
+
+    /// The copy to keep of the message `op` sent; `None` where the server files its own.
+    async fn sent_mail(
         &self,
         op: &ProtoOp,
         now: Timestamp,
-    ) -> Result<(Option<MessageId>, bool), RuntimeError> {
+    ) -> Result<Option<SentMail>, RuntimeError> {
         let ProtoOp::Submit { raw, rcpt_to, .. } = op else {
-            return Ok((None, false));
+            return Ok(None);
         };
         let folder = self
             .caps
@@ -1129,12 +1150,13 @@ impl Courier {
             .map(str::to_owned);
         let how = sending::sent_copy(&self.plan, folder);
         if how == SentCopy::Server {
-            return Ok((None, false));
+            return Ok(None);
         }
-        let sent = self.leaving(raw, now).await?;
-        let kept =
-            sending::keep_sent(&self.store, &self.account, &how, &sent, rcpt_to, now).await?;
-        Ok((kept, matches!(how, SentCopy::Upload(_))))
+        Ok(Some(SentMail {
+            how,
+            bytes: self.leaving(raw, now).await?,
+            rcpt_to: rcpt_to.clone(),
+        }))
     }
 
     /// The bytes a submission hands the server: frozen when the person pressed send, and dated

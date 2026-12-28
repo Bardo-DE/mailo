@@ -12,8 +12,8 @@ use mail_domain::{
 use mail_proto::Credential;
 use mail_proto::ProtoError;
 use mail_proto::sieve::{
-    Active, Compiled, Deleted, Places, ScriptEntry, SieveJob, SieveLogin, SieveOutcome,
-    SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
+    Active, Compiled, Deleted, NotRunning, Places, Pushed, ScriptEntry, SieveCaps, SieveJob,
+    SieveLogin, SieveOutcome, SieveSession, Takeover, Unmappable, VacationPlaced, compile, quoted,
 };
 
 fn at(day: i8) -> Timestamp {
@@ -375,7 +375,7 @@ For \"urgent\" things, call the desk.";
     let cases = [
         (at(1), VacationPlaced::Undated),
         (at(7), VacationPlaced::Undated),
-        (at(8), VacationPlaced::Outside),
+        (at(8), VacationPlaced::Ended),
         (
             jiff::civil::date(2026, 9, 30)
                 .at(23, 59, 59, 0)
@@ -404,6 +404,49 @@ For \"urgent\" things, call the desk.";
     );
     assert_eq!(out.vacation, VacationPlaced::Unsupported);
     assert!(out.is_empty());
+}
+
+#[test]
+fn a_push_says_what_it_left_not_running() {
+    let caps = SieveCaps::default;
+    let installed = || SieveOutcome::Installed {
+        caps: caps(),
+        displaced: None,
+    };
+    let reply = |extensions: &[&str], now| {
+        let extensions: Vec<String> = extensions.iter().map(|e| (*e).to_owned()).collect();
+        compile(&[], Some(&vacation()), &extensions, &places(), "mailo", now)
+    };
+    let dated = ["vacation", "date", "relational"];
+    let cases = [
+        (reply(&dated, at(2)), installed(), None),
+        (reply(&["vacation"], at(2)), installed(), None),
+        (reply(&["vacation"], at(9)), installed(), None),
+        (
+            reply(&["fileinto"], at(2)),
+            installed(),
+            Some(NotRunning::NoVacation),
+        ),
+        (
+            reply(&["vacation"], jiff::Timestamp::UNIX_EPOCH),
+            installed(),
+            Some(NotRunning::ReplyNotBegun),
+        ),
+        (
+            reply(&dated, at(2)),
+            SieveOutcome::Refused {
+                caps: caps(),
+                active: "theirs".to_owned(),
+            },
+            Some(NotRunning::OtherScript {
+                active: "theirs".to_owned(),
+            }),
+        ),
+    ];
+    for (compiled, outcome, want) in cases {
+        let pushed = Pushed { compiled, outcome };
+        assert_eq!(pushed.not_running(), want, "{pushed:?}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------

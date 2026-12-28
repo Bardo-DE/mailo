@@ -167,6 +167,9 @@ pub(super) fn ShellRoot() -> Element {
     use_hook(menu_bar);
     // Above the damaged settings' question, which the window may be closed at.
     crate::ui::handoff::use_queue();
+    // After the queue, whose application delegate this adds to.
+    #[cfg(target_os = "macos")]
+    use_hook(hear_quit);
     mail_ui_kit::prefs::use_window_settings();
     mail_ui_kit::look::use_styles();
     rsx! { gate::Gate {} }
@@ -187,6 +190,22 @@ fn menu_bar() {
     });
     if !added {
         log::warn!("no menu bar to add File and Window to: ⌘W and ⌘M do nothing");
+    }
+}
+
+/// Quit, from the menu, ⌘Q or the Dock, goes by [`Ending`](mail_ui_kit::ending::Ending) rather
+/// than ending mailo where it stands.
+#[cfg(target_os = "macos")]
+fn hear_quit() {
+    let Some(ending) = try_consume_context::<mail_ui_kit::ending::Ending>() else {
+        return;
+    };
+    let heard = mail_appkit::hear_quit(move || {
+        ending.quit_requested();
+        true
+    });
+    if !heard {
+        log::warn!("quitting is not heard: no application delegate");
     }
 }
 

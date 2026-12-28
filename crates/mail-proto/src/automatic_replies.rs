@@ -2,7 +2,9 @@
 //! changed by a `PATCH` of `/me/mailboxSettings`.
 //!
 //! Exchange sends it, once per sender, as it sends one set in Outlook: to people inside the
-//! organisation and to everyone outside it, with the same words. What a Sieve script names and
+//! organisation and, outside it, to the mailbox's contacts alone, with the same words. Strangers
+//! outside are not answered, so a reply does not tell whoever writes that nobody is home, and the
+//! window and `mailo vacation` say so. What a Sieve script names and
 //! Exchange has no place for is left out: Exchange writes the subject itself ("Automatic reply:"
 //! and the subject answered), answers mail to any of the mailbox's addresses, and decides how
 //! often. The reply's text is plain, so it goes as HTML with its characters escaped and its line

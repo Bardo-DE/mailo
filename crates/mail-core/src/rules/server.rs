@@ -14,6 +14,7 @@
 
 use crate::account::AccountError;
 use crate::rules::RuleError;
+use crate::runtime::Logged;
 use mail_logic::rules::server::{
     AwayServer, away_server, instant, off_reaches_server, vacation_for,
 };
@@ -99,6 +100,15 @@ pub enum PushDone {
     NotPushed(CoreError),
 }
 
+/// Whether the account's server has heard of a reply switched off here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerOff {
+    /// Nothing is owed to it.
+    Told,
+    /// It may still be replying.
+    NotYet,
+}
+
 /// What a vacation command did.
 #[derive(Debug)]
 pub enum VacationDone {
@@ -106,6 +116,7 @@ pub enum VacationDone {
         address: String,
         /// `None` when the account has no reply.
         vacation: Option<KeptVacation>,
+        server: ServerOff,
     },
     On {
         kept: KeptVacation,
@@ -113,7 +124,7 @@ pub enum VacationDone {
     },
     Off {
         address: String,
-        /// `None` when the account's server takes no Sieve, so there was nothing to push.
+        /// `None` when the server keeps no reply, or was never told of one.
         pushed: Option<PushDone>,
     },
 }
@@ -261,11 +272,16 @@ pub async fn run_vacation(
     match command {
         VacationCmd::Show { account } => {
             let account = super::pick(accounts, account.as_deref())?;
+            let server = match off_owed(store, &account).await? {
+                true => ServerOff::NotYet,
+                false => ServerOff::Told,
+            };
             Ok(VacationDone::Show {
                 vacation: vacation_of(store, &account.id)
                     .await?
                     .map(|v| kept(&account.address, v, now)),
                 address: account.address,
+                server,
             })
         }
         VacationCmd::On {
@@ -309,10 +325,9 @@ pub async fn run_vacation(
         }
         VacationCmd::Off { account } => {
             let account = super::pick_reached(accounts, account.as_deref())?;
-            let had = vacation_of(store, &account.id).await?.is_some();
             keep_vacation(store, &account.id, None, now).await?;
             // Off says nothing to a server that was never told: a reply set elsewhere stays.
-            let pushed = if off_reaches_server(had, away_server(&account.plan).is_ok()) {
+            let pushed = if off_owed(store, &account).await? {
                 Some(put_away(store, secrets, &account, saved, now).await)
             } else {
                 None
@@ -323,6 +338,56 @@ pub async fn run_vacation(
             })
         }
     }
+}
+
+/// Whether the account's server keeps a reply and has not heard that the one kept here was
+/// switched off.
+async fn off_owed(
+    store: &Store,
+    account: &mail_logic::accounts::Configured,
+) -> Result<bool, StoreError> {
+    let mut read = store.read().await?;
+    let unsent = mail_store::away::off_unsent(&mut read, &account.id).await?;
+    Ok(off_reaches_server(
+        unsent,
+        away_server(&account.plan).is_ok(),
+    ))
+}
+
+/// Tell the account's server of a reply switched off here that it has not heard of. What a pass
+/// does, so a reply switched off offline does not go on being sent.
+pub(crate) async fn send_owed_off(
+    store: &Arc<Store>,
+    secrets: mail_auth::Vault,
+    account: &mail_logic::accounts::Configured,
+    saved: &ClientRegistry,
+    now: Timestamp,
+) {
+    let owed = off_owed(store, account)
+        .await
+        .or_log("whether a reply switched off was sent could not be read");
+    if owed != Some(true) {
+        return;
+    }
+    if let PushDone::NotPushed(why) = put_away(store, secrets, account, saved, now).await {
+        log::warn!(
+            "{}: the reply switched off here is still on the server: {why}",
+            account.address
+        );
+    }
+}
+
+/// Note that the server now sends no reply of this client's. Failing to note it only has it told
+/// again.
+async fn off_heard(store: &Store, account: &mail_domain::AccountId) {
+    let heard = async {
+        let mut write = store.write().await?;
+        mail_store::away::off_sent(&mut write, account).await?;
+        write.commit().await
+    };
+    heard
+        .await
+        .or_log("that the server heard the reply is off could not be kept");
 }
 
 /// Put the account's kept reply where its server keeps one, saying so either way: in its Sieve
@@ -343,7 +408,7 @@ pub async fn put_away(
     };
     match away_server(&account.plan) {
         Ok(AwayServer::Jmap) => {
-            let done = set_jmap(store, secrets.clone(), account).await;
+            let done = set_jmap(store, &secrets, account, saved, now).await;
             if done.is_ok() && script_may_answer(&account.plan) {
                 // A reply this account kept in its Sieve script before the server kept it
                 // itself would go on answering beside the new one, and a reply switched off here
@@ -386,12 +451,13 @@ fn not_set(e: RuntimeError) -> CoreError {
 /// Make the account's `VacationResponse` the reply kept here, or switch it off when none is.
 async fn set_jmap(
     store: &Arc<Store>,
-    secrets: mail_auth::Vault,
+    secrets: &mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
+    saved: &ClientRegistry,
+    now: Timestamp,
 ) -> Result<(), CoreError> {
     let vacation = vacation_of(store, &account.id).await?;
-    let entry = mail_auth::Entry::new(&account.id, mail_auth::Slot::IncomingPassword);
-    let credential = secrets.get(&entry).await.map_err(RuntimeError::from)?;
+    let credential = signed_in(account, secrets, saved, now).await?;
     let mut engine = crate::runtime::JmapEngine::new(
         account.id.clone(),
         account.plan.clone(),
@@ -401,7 +467,11 @@ async fn set_jmap(
     engine
         .set_vacation(vacation.as_ref())
         .await
-        .map_err(not_set)
+        .map_err(not_set)?;
+    if vacation.is_none() {
+        off_heard(store, &account.id).await;
+    }
+    Ok(())
 }
 
 /// Make the mailbox's automatic replies the reply kept here, or switch them off when none is.
@@ -423,7 +493,11 @@ async fn set_graph(
         now,
     )
     .await
-    .map_err(not_set)
+    .map_err(not_set)?;
+    if vacation.is_none() {
+        off_heard(store, &account.id).await;
+    }
+    Ok(())
 }
 
 /// Push after a change, saying so either way: kept here is not the same as running there.
@@ -486,6 +560,27 @@ async fn auth(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<SieveAuth, CoreError> {
+    let credential = signed_in(account, secrets, saved, now).await?;
+    let credential = credential.session().map_err(|_| {
+        CoreError::from(AccountError::NotASignIn {
+            address: account.address.clone(),
+        })
+    })?;
+    Ok(SieveAuth {
+        username: account.plan.username(),
+        credential,
+        script_name: SCRIPT_NAME.to_owned(),
+    })
+}
+
+/// The account's incoming credential as it can be presented now: an OAuth token past its life is
+/// renewed first.
+async fn signed_in(
+    account: &mail_logic::accounts::Configured,
+    secrets: &mail_auth::Vault,
+    saved: &ClientRegistry,
+    now: Timestamp,
+) -> Result<Credential, CoreError> {
     let stored: Credential = secrets
         .get(&mail_auth::Entry::new(
             &account.id,
@@ -499,17 +594,7 @@ async fn auth(
                 mail_auth::SecretTrouble::of_vault(&e),
             )
         })?;
-    let credential = crate::sync::renewed(account, stored, secrets, saved, now).await?;
-    let credential = credential.session().map_err(|_| {
-        CoreError::from(AccountError::NotASignIn {
-            address: account.address.clone(),
-        })
-    })?;
-    Ok(SieveAuth {
-        username: account.plan.username(),
-        credential,
-        script_name: SCRIPT_NAME.to_owned(),
-    })
+    crate::sync::renewed(account, stored, secrets, saved, now).await
 }
 
 /// Compile the account's rules and vacation reply and install them, with the account's own
@@ -539,7 +624,10 @@ pub async fn pushed(
     let places = Places::from_caps(&account.caps);
     let auth = auth(account, secrets, saved, now).await?;
     let cancel = CancellationToken::new();
-    crate::runtime::sieve::push(
+    // A script without the reply, or one not active beside another, leaves none of this client's
+    // being sent. A JMAP or Graph account's reply is not in its script, so says nothing.
+    let takes_off = away_server(&account.plan) == Ok(AwayServer::Sieve) && vacation.is_none();
+    let pushed = crate::runtime::sieve::push(
         &at,
         &auth,
         crate::runtime::sieve::Wanted {
@@ -552,7 +640,11 @@ pub async fn pushed(
         &cancel,
     )
     .await
-    .map_err(CoreError::from)
+    .map_err(CoreError::from)?;
+    if takes_off {
+        off_heard(store, &account.id).await;
+    }
+    Ok(pushed)
 }
 
 /// The reply the account's Sieve script carries: the kept one, unless the server keeps the reply
@@ -674,11 +766,11 @@ mod off_tests {
     }
 
     #[test]
-    fn off_is_said_to_the_server_only_for_a_reply_kept_here() {
+    fn off_is_said_to_the_server_only_while_it_is_owed() {
         assert!(off_reaches_server(true, true));
         assert!(
             !off_reaches_server(false, true),
-            "a reply set elsewhere stays"
+            "a reply set elsewhere stays, and one already heard of is not said again"
         );
         assert!(!off_reaches_server(true, false));
     }

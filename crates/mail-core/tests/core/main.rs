@@ -19,6 +19,7 @@ mod fetch_body;
 mod folder_sync;
 mod graph_push;
 mod jmap_arrival;
+mod leaving;
 mod list_mail;
 mod live_discover;
 mod live_presets;

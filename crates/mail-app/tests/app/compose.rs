@@ -543,13 +543,13 @@ async fn headers_only(store: &Arc<Store>) -> MessageId {
 }
 
 #[test]
-fn a_reply_to_a_message_with_no_body_quotes_nothing_rather_than_the_word_none() {
+fn a_reply_to_a_message_with_no_body_is_refused_rather_than_drafted_in_clear() {
     crate::lane(async move {
-        // Mid-sync, headers arrive before bodies, and replying then is normal. A client that
-        // renders the absent body into the quote sends that text to the recipient.
+        // Mid-sync, headers arrive before bodies, and nothing held of this one says whether it
+        // was encrypted.
         let (store, _dir) = seeded().await;
         let id = headers_only(&store).await;
-        writing!(store, |write| compose::draft_reply(
+        let refused = writing!(store, |write| compose::draft_reply(
             &mut write,
             id,
             ReplyScope::Sender,
@@ -558,16 +558,12 @@ fn a_reply_to_a_message_with_no_body_quotes_nothing_rather_than_the_word_none() 
             &mail_logic::compose::Writing::PLAIN
         )
         .await)
-        .unwrap();
+        .expect_err("there is no body to tell from");
 
-        let text = only_draft(&store).await.text;
-        assert!(text.contains("later"), "{text}");
         assert!(
-            text.contains("Bob wrote:"),
-            "the attribution still stands:\n{text}"
+            refused.to_string().contains("has not been downloaded"),
+            "{refused}"
         );
-        assert!(!text.to_lowercase().contains("none"), "{text}");
-        assert!(!text.contains('>'), "nothing should be quoted:\n{text}");
     });
 }
 

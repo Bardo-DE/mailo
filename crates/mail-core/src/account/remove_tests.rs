@@ -1,8 +1,9 @@
 //! Removing an account forgets its sign-in and every row that names it, and nothing else; when
 //! it cannot, nothing at all.
 
-use super::{RemoveError, remove};
+use super::{RemoveError, remove, remove_within};
 use crate::account::{Credentials, add_with_password};
+use crate::runtime::turn::turn;
 use crate::support_tests::{now, pop3};
 use mail_auth::ClientRegistry;
 use mail_auth::Credential;
@@ -10,7 +11,9 @@ use mail_domain::AccountId;
 use mail_domain::id::new_account_id;
 use mail_logic::password::Password;
 use mail_store::{Store, testing};
+use std::time::Duration;
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 const KEPT: &str = "kept@example.edu";
 const GONE: &str = "gone@example.edu";
@@ -180,4 +183,44 @@ async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
         assert!(secrets.get(&key(&gone)).await.is_err(), "{purpose:?}");
         assert!(secrets.get(&key(&kept)).await.is_ok(), "{purpose:?}");
     }
+}
+
+/// A message on its way holds the account's turn: the removal waits for it, and is not said to
+/// have happened while it could still go out.
+#[tokio::test]
+async fn removing_an_account_waits_for_the_message_being_sent_from_it() {
+    let secrets = mail_auth::Vault::in_memory();
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let cancel = CancellationToken::new();
+    let sending = turn(&store, &gone, &cancel).await.unwrap();
+
+    let mut removing = std::pin::pin!(remove(&store, &secrets, gone.clone()));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut removing)
+            .await
+            .is_err()
+    );
+    assert!(rows_naming(&store, &gone).await > 0);
+    assert!(password_of(&secrets, &gone).await.is_some());
+
+    drop(sending);
+    assert_eq!(removing.await.unwrap().address, GONE);
+    assert_eq!(rows_naming(&store, &gone).await, 0);
+}
+
+#[tokio::test]
+async fn a_removal_that_outwaits_its_patience_removes_nothing() {
+    let secrets = mail_auth::Vault::in_memory();
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let before = rows_naming(&store, &gone).await;
+    let cancel = CancellationToken::new();
+    let _sending = turn(&store, &gone, &cancel).await.unwrap();
+
+    let refused = remove_within(&store, &secrets, gone.clone(), Duration::from_millis(50)).await;
+
+    assert!(matches!(refused, Err(RemoveError::Sending)), "{refused:?}");
+    assert_eq!(rows_naming(&store, &gone).await, before);
+    assert!(password_of(&secrets, &gone).await.is_some());
 }

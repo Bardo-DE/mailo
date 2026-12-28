@@ -1,9 +1,10 @@
 //! Changing records (RFC 8620 §5.3): the patches this client sends, and what came back.
 //!
 //! Every change to an email is a patch of `keywords/…` and `mailboxIds/…` entries, never a whole
-//! `keywords` or `mailboxIds` value. A patch names only what the user changed, so a keyword or a
-//! mailbox another client added a second ago is left alone rather than overwritten by what this
-//! client last saw.
+//! `keywords` or `mailboxIds` value, with one exception: a move to Trash or Junk sets
+//! `mailboxIds` to that mailbox alone ([`moved_into`]). Otherwise a patch names only what the user
+//! changed, so a keyword or a mailbox another client added a second ago is left alone rather than
+//! overwritten by what this client last saw.
 //!
 //! A keyword's name is lower case here (RFC 8621 §4.1.1): a server stores it so, and a patch that
 //! names `$MailFlagBit0` would set a keyword no other client reads back. Reading is case
@@ -77,10 +78,12 @@ fn on(yes: bool) -> Value {
 }
 
 /// The patch that files an email under `role`: into the mailbox with that role, and out of the
-/// others an email is moved between — Inbox, Archive, Trash and Junk.
+/// others an email is moved between — Inbox, Archive, Trash and Junk. Into Trash or Junk it goes
+/// out of every mailbox there is.
 ///
-/// Mailboxes without a role are labels and stay. So does Sent: archiving a message you sent does
-/// not unsend it, and taking it out of Sent would leave another client's Sent folder short.
+/// Otherwise mailboxes without a role are labels and stay. So does Sent: archiving a message you
+/// sent does not unsend it, and taking it out of Sent would leave another client's Sent folder
+/// short.
 ///
 /// Archiving needs a mailbox to go into, since an email must be in at least one: a server with
 /// no Archive is given one first ([`make_archive`]).
@@ -132,8 +135,24 @@ pub fn file_patch(path: &str, mailboxes: &Mailboxes) -> Result<Map<String, Value
 }
 
 /// Into `target`, when there is one, and out of every other mailbox an email is moved between.
+///
+/// Trash and Junk take the email alone, `mailboxIds` set whole (RFC 8621 §4.6): what is left in
+/// Sent or in a folder beside them is not rubbish to anyone who asks before destroying it, and
+/// could never be deleted for good.
 fn moved_into(target: Option<&JmapMailboxId>, mailboxes: &Mailboxes) -> Map<String, Value> {
     let mut patch = Map::new();
+    let binned = target.filter(|target| {
+        [MailboxRole::Trash, MailboxRole::Spam]
+            .into_iter()
+            .any(|role| mailboxes.id_for_role(role) == Some(*target))
+    });
+    if let Some(bin) = binned {
+        patch.insert(
+            "mailboxIds".to_owned(),
+            keyed(String::from(bin.clone()), json!(true)),
+        );
+        return patch;
+    }
     for moving in [
         MailboxRole::Inbox,
         MailboxRole::Archive,

@@ -381,6 +381,45 @@ pub(super) fn shows(page: &str, class: &str) -> bool {
 }
 
 #[test]
+fn a_good_signature_by_a_key_for_another_address_is_a_caution() {
+    let signer = PgpKey {
+        fingerprint: Fingerprint::V4([0xAB; 20]),
+        key_ids: vec![],
+        user_ids: vec!["Mallory <mallory@example.test>".to_owned()],
+        // Delivered for the sender's address by a header the sender wrote: no user id of it.
+        emails: vec!["mallory@example.test".to_owned(), BEA.to_owned()],
+        key: vec![],
+        source: KeySource::Imported,
+        first_seen: now(),
+        last_seen: now(),
+        trust: KeyTrust::Unverified,
+        created: None,
+        expires: None,
+        secret: SecretHeld::Absent,
+    };
+    let protected = Protected {
+        encryption: Encryption::NotEncrypted,
+        verification: Verification::Good {
+            signer: signer.fingerprint,
+            trust: KeyTrust::Unverified,
+            coverage: Coverage::Whole,
+        },
+        signer: Some(signer),
+        shown: None,
+        raw: None,
+    };
+    let lines = said(&protected, Some(BEA));
+    let tones: Vec<Tone> = lines.iter().map(|line| line.tone).collect();
+    assert_eq!(tones, [Tone::Plain, Tone::Warn, Tone::Warn]);
+    assert_eq!(
+        lines[2].text,
+        format!("Signed with a key for someone else’s address, not {BEA}")
+    );
+    let own = said(&protected, Some("Mallory@example.test"));
+    assert!(own.iter().all(|line| line.tone != Tone::Warn), "{own:?}");
+}
+
+#[test]
 fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
     let signer = PgpKey {
         fingerprint: Fingerprint::V4([0xAB; 20]),
@@ -576,7 +615,7 @@ fn every_verdict_is_said_in_words_and_a_bad_one_is_unmissable() {
         ),
     ];
     for (case, given, want) in cases {
-        assert_eq!(said(&given), want, "{case}");
+        assert_eq!(said(&given, Some(BEA)), want, "{case}");
     }
 }
 

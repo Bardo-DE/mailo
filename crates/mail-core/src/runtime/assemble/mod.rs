@@ -288,22 +288,21 @@ pub async fn keep(
 /// the conversation it answers. Kept with no server address, so no sync can take it away.
 ///
 /// The stored message, or `None` for bytes that do not parse as a message, which a submission
-/// this client built never is.
+/// this client built never is. The caller commits.
 pub async fn sent(
-    store: &Store,
+    write: &mut Write,
     account: AccountId,
     raw: Vec<u8>,
     at: Timestamp,
 ) -> Result<Option<MessageId>, RuntimeError> {
     let placement =
         mail_domain::archive::Placement::new(MailboxRole::Sent, vec![SystemFlag::Seen], Vec::new());
-    let mut write = store.write().await?;
-    let (kept, _) = prepare(&mut write, &account, vec![Keep { raw, placement }], at).await?;
+    let (kept, _) = prepare(write, &account, vec![Keep { raw, placement }], at).await?;
     let Some(first) = kept.first() else {
         return Ok(None);
     };
     let (fresh, key) = (first.message.id, first.key.clone());
-    let patch = crate::write::import(&mut write, &account, Import { messages: kept }, at).await?;
+    let patch = crate::write::import(write, &account, Import { messages: kept }, at).await?;
     let added = patch
         .changes
         .iter()
@@ -311,12 +310,9 @@ pub async fn sent(
     let held = match (added, key) {
         (true, _) => Some(fresh),
         // Already held: the same submission settled twice, or a copy of it already fetched.
-        (false, MessageKey::Rfc(rfc_id)) => {
-            message::by_rfc_id(&mut write, &account, &rfc_id).await?
-        }
+        (false, MessageKey::Rfc(rfc_id)) => message::by_rfc_id(write, &account, &rfc_id).await?,
         (false, _) => None,
     };
-    write.commit().await?;
     Ok(held)
 }
 

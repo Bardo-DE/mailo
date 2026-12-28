@@ -406,6 +406,17 @@ async fn what_a_rule_does_to_arrivals_leaves_in_the_same_pass() {
 }
 
 #[tokio::test]
+async fn a_listing_whose_results_change_between_pages_starts_again() {
+    let mut s = setup().await;
+    seed(&s.fake);
+    s.fake.state.lock().unwrap().vanish_mid_listing = true;
+    // Three followed emails in pages of two, and the newest goes before the second page: by
+    // position, the oldest would be passed over.
+    let report = pass(&mut s).await;
+    assert_eq!(report.headers_fetched, 2);
+}
+
+#[tokio::test]
 async fn a_later_sync_asks_what_changed_and_lists_nothing() {
     let mut s = setup().await;
     let ids = seed(&s.fake);
@@ -869,6 +880,24 @@ async fn deleting_forever_from_trash_destroys_the_email_on_the_server() {
     assert!(!addresses.contains(&RemoteRef::Jmap {
         email_id: trashed.into()
     }));
+}
+
+#[tokio::test]
+async fn a_sent_message_left_in_sent_beside_the_trash_can_still_be_deleted_for_good() {
+    let mut s = setup().await;
+    let trashed = s.fake.state.lock().unwrap().deliver(
+        &raw(7, "Sent and binned", "gone"),
+        &["mbS", "mbT"],
+        &["$seen"],
+        "2026-09-01T09:07:00Z",
+    );
+    pass(&mut s).await;
+    let message = held(&s.store, 7).await.expect("synced into Trash");
+    assert_eq!(message.mailbox, MailboxRole::Trash);
+
+    delete_forever(&s.store, &message).await;
+    pass(&mut s).await;
+    assert!(s.fake.state.lock().unwrap().email(&trashed).is_none());
 }
 
 #[tokio::test]
@@ -1682,4 +1711,95 @@ async fn a_renewed_token_refused_as_well_does_not_ask_for_a_sign_in() {
     let report = whole(&mut s.engine, &CancellationToken::new()).await;
     assert!(!report.verdict.reauth, "{report:?}");
     assert!(!report.needs_attention.is_empty());
+}
+
+/// `serverPartialFail` on the submission may mean the message went: it is not sent again by
+/// itself, and the draft says it may have been sent.
+#[tokio::test]
+async fn a_jmap_send_answered_as_partly_done_is_not_sent_again() {
+    let mut s = setup().await;
+    pass(&mut s).await;
+    let me = Identity {
+        from: Address {
+            name: Some("Me".to_owned()),
+            ..seed::person(USER)
+        },
+        ..seed::identity(&acct_account(), USER, IsDefault::Default)
+    };
+    let identity = me.id;
+    in_write!(s.store, |write| mail_store::account::insert_identity(
+        &mut write, &me
+    )
+    .await
+    .unwrap());
+    let draft = queued_send(&s, identity, "once").await;
+    s.fake.state.lock().unwrap().partly_fail_submission = true;
+    let cancel = CancellationToken::new();
+
+    whole(&mut s.engine, &cancel).await;
+    s.fake.state.lock().unwrap().partly_fail_submission = false;
+    let report = whole(&mut s.engine, &cancel).await;
+
+    assert_eq!(report.submitted, 0, "{report:?}");
+    assert_eq!(s.fake.calls("EmailSubmission/set").len(), 1);
+    let state = draft_of(&s.store, draft).await.unwrap().state;
+    assert!(
+        matches!(
+            &state,
+            SendState::Failed {
+                retry: Retry::Unanswered,
+                ..
+            }
+        ),
+        "{state:?}"
+    );
+}
+
+/// A token is tried as the account is added, as a password is: a wrong one is said then, and
+/// leaves no account behind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_jmap_account_is_added_only_with_a_token_its_server_takes() {
+    let fake = jmap_fake::start().await;
+    fake.state.lock().unwrap().token = Some("right".to_owned());
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let secrets = mail_auth::Vault::in_memory();
+    let setup = mail_logic::account::Setup::Jmap {
+        session: Some(fake.session_url()),
+        login: None,
+        auth: HttpAuth::Basic,
+    };
+    let add = async |token: &str| {
+        mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+            .with_vault(secrets.clone())
+            .with_environment(mail_core::Environment {
+                jmap_token: Some(token.to_owned()),
+                ..Default::default()
+            })
+            .accounts()
+            .add(
+                mail_core::account::Requested {
+                    address: USER,
+                    manual: Some(&setup),
+                    microsoft: false,
+                    graph: false,
+                    receive: mail_core::account::Receive::Usual,
+                },
+                &|_| {},
+            )
+            .await
+    };
+    let held = async || {
+        in_read!(store, |read| mail_store::account::by_address(
+            &mut read, USER
+        )
+        .await
+        .unwrap())
+        .is_some()
+    };
+
+    add("wrong").await.expect_err("the server refuses it");
+    assert!(!held().await);
+    add("right").await.expect("the server takes it");
+    assert!(held().await);
 }

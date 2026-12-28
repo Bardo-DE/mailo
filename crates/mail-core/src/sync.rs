@@ -312,6 +312,10 @@ async fn pass_over(
     let (store, secrets) = (mail.store(), mail.vault());
     // The pass's own start, when its caller counted one: a window's pass is the window's time.
     let now = hooks.now.unwrap_or(asked_at);
+    // Before anything is connected to: what a process that ended mid-send left needs no server.
+    crate::runtime::sending::recover(store, now)
+        .await
+        .or_log("what an earlier run was sending could not be settled");
     // Asked for by a person, a pass takes up what they are still writing, as it is.
     if hooks.look == crate::runtime::pass::Look::Everything {
         let hastened = async {
@@ -355,6 +359,11 @@ async fn pass_over(
             wanted: hooks.wanted.clone(),
         };
         let result = one(&run, mode, &hooks).await;
+        // A server that could be reached is told of a reply switched off while it could not.
+        if result.is_ok() {
+            crate::rules::server::send_owed_off(store, secrets.clone(), account, registry, now)
+                .await;
+        }
         let end = ended(account, result, hooks.cancel.get(&account.id).cloned());
         remember(store, &end, now).await;
         end
@@ -692,8 +701,8 @@ async fn sending_token(
 /// Adding an account only files its password, so a wrong user name or password was first met
 /// at the first sync, and arrived as "sign in again" with nothing to say what the server had
 /// refused. This is run when the account is added, while the person still has the form in front
-/// of them. It reads POP3's `USER`/`PASS` and IMAP's `LOGIN`, and nothing else: an account that
-/// signs in in a browser has just done so, and the rest reach their server some other way.
+/// of them. It reads POP3's `USER`/`PASS`, IMAP's `LOGIN` and a JMAP session fetched with the
+/// password or token, and nothing else: an account that signs in in a browser has just done so.
 ///
 /// What it learns of the server (its capabilities and folders) is kept, as a first sync would.
 pub async fn check_sign_in(
@@ -713,7 +722,7 @@ pub async fn check_sign_in(
                 known: Vec::new(),
             })
         })?;
-    if account.plan.incoming.host().is_none()
+    if account.plan.incoming.served_from().is_none()
         || !matches!(account.plan.auth, AuthPlan::Password { .. })
     {
         return Ok(());

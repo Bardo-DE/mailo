@@ -76,8 +76,9 @@ pub fn away_server(plan: &AccountPlan) -> Result<AwayServer, NoSieve> {
     }
 }
 
-/// Whether switching the reply off is said to the server: only when a reply was kept here to
-/// switch off, and the server keeps one. One rule for the command and for the page.
-pub fn off_reaches_server(kept_here: bool, server_keeps_one: bool) -> bool {
-    kept_here && server_keeps_one
+/// Whether switching the reply off is said to the server: only when a reply kept here was
+/// switched off and the server has not yet heard it, and the server keeps one. One rule for the
+/// command and for the page.
+pub fn off_reaches_server(unsent: bool, server_keeps_one: bool) -> bool {
+    unsent && server_keeps_one
 }

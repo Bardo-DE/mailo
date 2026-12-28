@@ -89,16 +89,14 @@ pub async fn load(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Aw
     }
 }
 
-/// Whether a reply is kept here for `row`: the one that switching it off would switch off.
-async fn kept_here(client: &Client, row: &AccountRow) -> bool {
+/// Whether `row`'s server may still be sending a reply that is off here.
+async fn off_unsent(client: &Client, row: &AccountRow) -> bool {
     client
         .stored()
-        .vacation(row.id.clone())
+        .vacation_off_unsent(row.id.clone())
         .await
-        // A reply that cannot be read is not known to be kept.
-        .ok()
-        .flatten()
-        .is_some()
+        // One that cannot be read is not known to be owed to the server.
+        .unwrap_or(false)
 }
 
 /// Keep what the form says on `row`, returning what the page says of it.
@@ -237,15 +235,15 @@ pub fn keep(keeping: Keeping, pushed: Callback<AccountRow>, mut said: Said) {
     } = keeping;
     spawn(async move {
         let client = mail_ui_kit::live::client();
+        let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
+        let done = save(&client, &row, &form, now, &zone, hours).await;
         // Switching off says nothing to a server that was never told: a reply set elsewhere
         // stays, as `mailo vacation off` leaves it.
         let tells = form.reply == Reply::On
             || mail_core::client::rules::server::off_reaches_server(
-                kept_here(&client, &row).await,
+                off_unsent(&client, &row).await,
                 true,
             );
-        let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
-        let done = save(&client, &row, &form, now, &zone, hours).await;
         if done.is_ok() && tells {
             pushed.call(row);
         }
@@ -291,6 +289,15 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
             }
         });
     });
+    let unsent = use_resource({
+        let row = row.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::RULES);
+            let row = row.clone();
+            let client = mail_ui_kit::live::client();
+            async move { off_unsent(&client, &row).await }
+        }
+    });
     // An account whose server takes no vacation reply has its switch, greyed: there is nothing
     // to turn on.
     let server = reach_away(&row.plan);
@@ -311,6 +318,9 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
         };
     }
     let (asks_subject, asks_addresses) = server.as_ref().map_or((true, true), fields_for);
+    // Exchange is asked to answer strangers not at all (`mail_proto::automatic_replies`).
+    let outside = (server == Ok(mail_core::client::rules::server::AwayServer::Graph))
+        .then_some(copy::help::AWAY_OUTSIDE_CONTACTS);
     let now = jiff::Timestamp::now();
     let form = away();
     let on = form.reply == Reply::On;
@@ -325,7 +335,12 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
         FormSection {
             FieldRow {
                 label: copy::fields::VACATION_REPLY,
-                help: stands(&kept(), now, said).map(TextLine::from),
+                help: stands(&kept(), now, said)
+                    .or_else(|| {
+                        (kept().reply == Reply::Off && unsent() == Some(true))
+                            .then(|| copy::status::replying::OFF_NOT_SENT.to_owned())
+                    })
+                    .map(TextLine::from),
                 Toggle {
                     label: copy::fields::VACATION_REPLY.to_owned(),
                     value: if on { Check::On } else { Check::Off },
@@ -356,6 +371,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
                     }
                 }
                 FieldRow { label: copy::fields::REPLY,
+                    help: outside.map(TextLine::from),
                     TextField {
                         label: copy::fields::REPLY_BODY.to_owned(),
                         kind: FieldKind::Multiline,

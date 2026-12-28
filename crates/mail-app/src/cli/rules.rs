@@ -9,7 +9,7 @@ use mail_core::Mail;
 use mail_core::Store;
 use mail_core::error::CoreError;
 use mail_core::rules::server::{
-    KeptVacation, PushDone, ScriptState, SieveCmd, SieveDone, SieveStatus, VacationCmd,
+    KeptVacation, PushDone, ScriptState, ServerOff, SieveCmd, SieveDone, SieveStatus, VacationCmd,
     VacationDone,
 };
 use mail_core::rules::{AccountRules, RulesCmd, RulesDone, RunProgress};
@@ -475,19 +475,27 @@ pub async fn run_sieve(mail: &Mail, command: &Sieve) -> Result<String, CoreError
 /// What a vacation command did, for the terminal.
 pub fn vacation_text(done: &VacationDone, clock: mail_logic::when::HourCycle) -> String {
     match done {
-        VacationDone::Show { address, vacation } => match vacation {
-            None => format!("{address}: no vacation reply\n"),
-            Some(kept) => shown(kept, clock),
+        VacationDone::Show {
+            address,
+            vacation,
+            server,
+        } => match (vacation, server) {
+            (None, ServerOff::Told) => format!("{address}: no vacation reply\n"),
+            (None, ServerOff::NotYet) => format!(
+                "{address}: vacation reply off here, but the server may still be replying\n  \
+                 `mailo vacation off` tells it again\n"
+            ),
+            (Some(kept), _) => shown(kept, clock),
         },
         VacationDone::On { kept, pushed } => {
             let mut out = shown(kept, clock);
-            out.push_str(&push_text(pushed));
+            out.push_str(&push_text(pushed, "mailo sieve push"));
             out
         }
         VacationDone::Off { address, pushed } => {
             let mut out = format!("{address}: vacation reply off\n");
             if let Some(pushed) = pushed {
-                out.push_str(&push_text(pushed));
+                out.push_str(&push_text(pushed, "mailo vacation off"));
             }
             out
         }
@@ -521,20 +529,24 @@ fn shown(kept: &KeptVacation, clock: mail_logic::when::HourCycle) -> String {
 }
 
 /// A push after a change, said either way: kept here is not the same as running there.
-fn push_text(pushed: &PushDone) -> String {
+/// `again` is the command that tries once more.
+fn push_text(pushed: &PushDone, again: &str) -> String {
     match pushed {
         PushDone::Pushed { address, pushed } => said(address, pushed),
         PushDone::Set { address, on } => format!(
             "{address}: set on the server, which sends it{}\n",
             match on {
                 AwayServer::Jmap => " (JMAP's vacation response)",
-                AwayServer::Graph => " (Exchange's automatic replies)",
+                AwayServer::Graph => {
+                    " (Exchange's automatic replies)\n  outside your organisation, only contacts \
+                     are answered"
+                }
                 AwayServer::Sieve => "",
             }
         ),
-        PushDone::NotPushed(why) => format!(
-            "  kept here, but not on the server yet: {why}\n  `mailo sieve push` tries again\n"
-        ),
+        PushDone::NotPushed(why) => {
+            format!("  kept here, but not on the server yet: {why}\n  `{again}` tries again\n")
+        }
     }
 }
 
@@ -796,5 +808,20 @@ mod tests {
         ] {
             assert!(vacation(line).is_err(), "vacation {line}");
         }
+    }
+
+    #[test]
+    fn a_reply_exchange_sends_says_who_outside_is_answered() {
+        let text = push_text(
+            &PushDone::Set {
+                address: "me@example.test".into(),
+                on: AwayServer::Graph,
+            },
+            "mailo vacation off",
+        );
+        assert!(
+            text.contains("outside your organisation, only contacts are answered"),
+            "{text}"
+        );
     }
 }

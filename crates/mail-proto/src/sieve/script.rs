@@ -98,9 +98,11 @@ pub enum VacationPlaced {
     /// In the script without its dates, because the server cannot test them. It stays until a
     /// push after its end takes it out again.
     Undated,
-    /// Left out: outside its dates, and the server cannot test them. A push inside them puts it
-    /// in.
+    /// Left out: it has yet to begin, and the server cannot test dates. A push once it has
+    /// begun puts it in.
     Outside,
+    /// Left out: it has ended, and the server cannot test dates.
+    Ended,
     /// Left out: the server's Sieve has no `vacation`.
     Unsupported,
 }
@@ -169,7 +171,11 @@ pub fn compile(
             let dated = has("date") && has("relational");
             let bounded = v.during.from.is_some() || v.during.to.is_some();
             if bounded && !dated && !v.active_at(now) {
-                VacationPlaced::Outside
+                if v.during.to.is_some_and(|to| to <= now) {
+                    VacationPlaced::Ended
+                } else {
+                    VacationPlaced::Outside
+                }
             } else {
                 require.insert("vacation");
                 if bounded && dated {

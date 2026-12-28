@@ -31,6 +31,39 @@ struct Described {
     size: Option<u64>,
 }
 
+/// Whether `item` describes a message whole. A delta gives only what changed of one it has named
+/// before, and what such an entry leaves out is unsaid, not empty.
+pub(super) fn whole(item: &Value) -> bool {
+    ["receivedDateTime", "isRead", "flag"]
+        .iter()
+        .all(|name| item.get(name).is_some())
+}
+
+/// The state an entry that is not [`whole`] says of the message at `remote`, when it says both
+/// whether it is read and whether it is flagged.
+pub(super) fn state(remote: RemoteRef, item: &Value) -> Option<Seen> {
+    (item.get("isRead").is_some() && item.get("flag").is_some()).then(|| {
+        let (read, star) = flags(item);
+        seen(remote, read, star)
+    })
+}
+
+/// What Graph says of a message it has. Its colour, its marks, its labels and its filing it says
+/// nothing of.
+fn seen(remote: RemoteRef, read: ReadState, star: Star) -> Seen {
+    Seen {
+        remote,
+        read,
+        star,
+        hue: None,
+        // A message here has no plain field for them.
+        marks: Vec::new(),
+        labels: None,
+        role: None,
+        thread: None,
+    }
+}
+
 /// The message `item` describes, at `remote`.
 ///
 /// Its colour and labels are unsaid: Graph's flag has no colour, and the labels stay here (see
@@ -44,17 +77,7 @@ pub(super) fn message(remote: RemoteRef, item: &Value) -> Message {
     } = describe(item);
     Message {
         bytes: Bytes::Headers(headers),
-        seen: Some(Seen {
-            remote: remote.clone(),
-            read,
-            star,
-            hue: None,
-            // A message here has no plain field for them.
-            marks: Vec::new(),
-            labels: None,
-            role: None,
-            thread: None,
-        }),
+        seen: Some(seen(remote.clone(), read, star)),
         remote,
         size,
     }

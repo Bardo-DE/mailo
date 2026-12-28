@@ -5,6 +5,7 @@
 //! depends on another.
 
 use crate::runtime::RuntimeError;
+use crate::runtime::sending::{self, SentMail};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
@@ -173,19 +174,11 @@ pub async fn hold_folder(store: &Store, mailbox: &MailboxRef) -> Result<(), Stor
     Ok(())
 }
 
-/// A draft's new send state, written down without letting the write fail the drain. A draft
-/// deleted while its send was queued is nobody's concern; anything else the store says is logged.
-pub fn note_state(written: Result<(), StoreError>) {
-    match written {
-        Ok(()) | Err(StoreError::NotFound { what: "draft" }) => {}
-        Err(why) => log::warn!("a draft's send state was not recorded: {why}"),
-    }
-}
-
-/// Records how an attempt of entry `id` ended, and does what its end also does: a confirmed
-/// entry's deletions are answered, its submission taught to the address book and a deleted
-/// mailbox let go of; a refused one's undo is put back, whole messages and drafts included. One
-/// transaction, so the entry and what follows from it go together.
+/// Records how an attempt of entry `id` ended, and does what its end also does: a submission's
+/// draft is told where it got to, a confirmed entry's deletions are answered, its submission taught
+/// to the address book and a deleted mailbox let go of; a refused one's undo is put back, whole
+/// messages and drafts included. One transaction, so the entry and what follows from it go
+/// together, and no draft says it is on its way with nothing left to send it.
 pub async fn settle(
     store: &Store,
     account: &AccountId,
@@ -194,23 +187,81 @@ pub async fn settle(
     now: Timestamp,
 ) -> Result<Settled, StoreError> {
     let mut write = store.write().await?;
-    let settled = outbox::settle(&mut write, id, how, now).await?;
+    let settled = settle_in(&mut write, account, id, how, None, now).await?;
+    write.commit().await?;
+    Ok(settled)
+}
+
+/// [`settle`] of a submission the server accepted, keeping the copy of what was sent in the same
+/// transaction: an app stopped between the two would leave the only copy nowhere.
+pub(crate) async fn settle_sent(
+    store: &Store,
+    account: &AccountId,
+    id: OutboxId,
+    sent: &SentMail,
+    now: Timestamp,
+) -> Result<Settled, RuntimeError> {
+    let mut write = store.write().await?;
+    // Whatever became of the row, the message went.
+    let kept = sending::keep_sent(&mut write, account, sent, now).await?;
+    let settled = settle_in(&mut write, account, id, Settle::Ok, kept, now).await?;
+    write.commit().await?;
+    Ok(settled)
+}
+
+/// [`settle`] in the caller's transaction, `kept` being the copy of what was sent that is stored
+/// here.
+async fn settle_in(
+    write: &mut mail_store::Write,
+    account: &AccountId,
+    id: OutboxId,
+    how: Settle,
+    kept: Option<MessageId>,
+    now: Timestamp,
+) -> Result<Settled, StoreError> {
+    let submitted = outbox::get(write, id)
+        .await?
+        .and_then(|entry| match entry.op {
+            ProtoOp::Submit { draft, .. } => Some(draft),
+            _ => None,
+        });
+    let state = match &how {
+        Settle::Ok => Some(SendState::Sent {
+            at: now,
+            message: kept,
+        }),
+        Settle::Failed { reason, retry } => Some(SendState::Failed {
+            reason: reason.clone(),
+            retry: retry.clone(),
+        }),
+        Settle::InPart { .. } => None,
+    };
+    let settled = outbox::settle(write, id, how, now).await?;
     match &settled {
         Settled::Done(op) => {
-            remote::settle(&mut write, account, id, Answered::Done).await?;
-            confirmed(&mut write, account, op, now).await?;
+            remote::settle(write, account, id, Answered::Done).await?;
+            confirmed(write, account, op, now).await?;
         }
         Settled::Undone(undone) => {
             let restore = Patch {
                 id: mail_domain::ChangeId::generate(),
                 changes: undone.left.clone(),
             };
-            crate::write::apply(&mut write, account, &restore, now).await?;
+            crate::write::apply(write, account, &restore, now).await?;
         }
         Settled::Gone | Settled::Superseded | Settled::Retrying { .. } | Settled::Parked { .. } => {
         }
     }
-    write.commit().await?;
+    // A send taken back while it was being refused is the person's draft again, not a failed one.
+    let taken_back =
+        settled == Settled::Superseded && matches!(state, Some(SendState::Failed { .. }));
+    // A redirect or a receipt is queued under a draft that is not kept.
+    if let (Some(draft), Some(state)) = (submitted, state)
+        && !taken_back
+        && draft::get(write, draft).await?.is_some()
+    {
+        draft::set_state(write, draft, &state, now).await?;
+    }
     Ok(settled)
 }
 
@@ -244,14 +295,6 @@ async fn confirmed(
                 subject: &held.subject,
             });
             contact::learn_submission(write, account, submission, mail_from, rcpt_to, now).await?;
-            // With the row, so that no draft says it is on its way with nothing left to send it.
-            if held.is_some() {
-                let sent = SendState::Sent {
-                    at: now,
-                    message: None,
-                };
-                draft::set_state(write, *draft, &sent, now).await?;
-            }
         }
         _ => {}
     }

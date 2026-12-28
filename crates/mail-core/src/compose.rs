@@ -44,6 +44,7 @@ pub use format::written_as;
 use mail_logic::compose::{
     ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, Writing, media_type_of,
 };
+pub(crate) use modes::draft_auto_reply;
 pub use modes::{
     Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
 };
@@ -1696,7 +1697,7 @@ async fn queue_inner(
 /// Take back a send that has not left: the queued submission goes, the draft is editable again.
 ///
 /// One commit of two changes and the reminder's release. Deleting the draft withdraws its outbox
-/// entry (334b758), and the upsert puts the same draft back as `Editing`, so what comes back is
+/// entry, and the upsert puts the same draft back as `Editing`, so what comes back is
 /// exactly what was sent.
 /// A draft already `Sending` is on the wire and cannot be recalled; `Sent` is history.
 pub async fn unsend(write: &mut Write, draft: DraftId, now: Timestamp) -> Result<Draft, CoreError> {
@@ -1890,6 +1891,14 @@ mod server_copy_tests {
         write.commit().await.unwrap();
     }
 
+    async fn marked(store: &Store, draft: DraftId, state: &SendState, now: Timestamp) {
+        let mut write = store.write().await.unwrap();
+        mail_store::draft::set_state(&mut write, draft, state, now)
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+    }
+
     async fn saved(store: &Store, draft: &Draft) {
         let mut write = store.write().await.unwrap();
         save(&mut write, draft).await.unwrap();
@@ -1919,7 +1928,7 @@ mod server_copy_tests {
                 message: None,
             },
         ] {
-            crate::runtime::sending::mark_draft(&store, draft.id, state.clone(), at(3)).await;
+            marked(&store, draft.id, &state, at(3)).await;
             let mut write = store.write().await.unwrap();
             let late = Draft {
                 subject: "changed".to_owned(),
@@ -1947,11 +1956,10 @@ mod server_copy_tests {
             updated: at(5),
             ..draft.clone()
         };
-        crate::runtime::sending::mark_draft(&store, draft.id, failed(Retry::Fatal), at(3)).await;
+        marked(&store, draft.id, &failed(Retry::Fatal), at(3)).await;
         saved(&store, &changed).await;
 
-        crate::runtime::sending::mark_draft(&store, draft.id, failed(Retry::NeedsReauth), at(6))
-            .await;
+        marked(&store, draft.id, &failed(Retry::NeedsReauth), at(6)).await;
         let mut write = store.write().await.unwrap();
         unsend(&mut write, draft.id, at(7)).await.unwrap();
         write.commit().await.unwrap();

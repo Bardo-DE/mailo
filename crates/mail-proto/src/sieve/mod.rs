@@ -28,6 +28,36 @@ pub struct Pushed {
     pub outcome: SieveOutcome,
 }
 
+/// What a push that went through left not running on the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotRunning {
+    /// Another script is the active one, so nothing was installed.
+    OtherScript { active: String },
+    /// The server's Sieve has no `vacation`, so no reply is sent.
+    NoVacation,
+    /// The reply has yet to begin and the server cannot test dates, so nothing will start it.
+    ReplyNotBegun,
+}
+
+impl Pushed {
+    /// What is kept here and does not run there; nothing when the server does all it was given.
+    pub fn not_running(&self) -> Option<NotRunning> {
+        if let SieveOutcome::Refused { active, .. } = &self.outcome {
+            return Some(NotRunning::OtherScript {
+                active: active.clone(),
+            });
+        }
+        match self.compiled.vacation {
+            VacationPlaced::Unsupported => Some(NotRunning::NoVacation),
+            VacationPlaced::Outside => Some(NotRunning::ReplyNotBegun),
+            VacationPlaced::Absent
+            | VacationPlaced::Dated
+            | VacationPlaced::Undated
+            | VacationPlaced::Ended => None,
+        }
+    }
+}
+
 /// Why an account has no ManageSieve server to talk to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSieve {

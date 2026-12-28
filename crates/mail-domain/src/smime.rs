@@ -153,8 +153,9 @@ impl SmimeCert {
     /// Whether the certificate is for `address`, compared as a whole address without regard to
     /// case.
     pub fn is_for(&self, address: &str) -> bool {
-        let address = address.trim();
-        self.emails.iter().any(|e| e.eq_ignore_ascii_case(address))
+        self.emails
+            .iter()
+            .any(|e| crate::pgp::same_address(e, address))
     }
 
     /// Whether it is valid at `at` by its own dates. Says nothing of who issued it.

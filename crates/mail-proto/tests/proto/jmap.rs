@@ -510,14 +510,16 @@ fn patches_name_only_what_changed() {
             "mailboxIds/mbJ": null
         })
     );
+    // Trash and Junk take the email alone, out of Sent and every folder with the rest.
+    assert_eq!(
+        Value::Object(filing_patch(MailboxRole::Trash, &m).unwrap()),
+        json!({ "mailboxIds": { "mbT": true } })
+    );
     // Spam: into Junk, and the filter told; back to the inbox, told the other way.
     assert_eq!(
         Value::Object(filing_patch(MailboxRole::Spam, &m).unwrap()),
         json!({
-            "mailboxIds/mbJ": true,
-            "mailboxIds/mbI": null,
-            "mailboxIds/mbA": null,
-            "mailboxIds/mbT": null,
+            "mailboxIds": { "mbJ": true },
             "keywords/$junk": true,
             "keywords/$notjunk": null
         })

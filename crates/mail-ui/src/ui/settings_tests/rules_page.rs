@@ -12,6 +12,7 @@ use dioxus::prelude::*;
 use mail_core::client::testing::Store;
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_proto::sieve::{Compiled, Pushed, SieveCaps, SieveOutcome, VacationPlaced};
 
 use crate::settings::rules::RulesPage;
 use crate::settings::rules::list::RunProgress;
@@ -405,6 +406,42 @@ async fn a_push_the_server_refuses_is_said_at_the_head_of_the_page() {
 }
 
 #[tokio::test]
+async fn a_server_that_runs_another_script_is_said_to_run_none_of_the_rules() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
+    let refused = Pusher(Arc::new(|_, _, _| {
+        Box::pin(async {
+            Ok(Pushed {
+                compiled: Compiled {
+                    script: String::new(),
+                    mapped: vec!["Bills".to_owned()],
+                    local_only: Vec::new(),
+                    vacation: VacationPlaced::Absent,
+                },
+                outcome: SieveOutcome::Refused {
+                    caps: SieveCaps::default(),
+                    active: "theirs".to_owned(),
+                },
+            })
+        })
+    }));
+    let mut dom = sheet(&store, row.id.clone(), refused);
+    let seen = {
+        let first = rebuild_into(&mut dom);
+        landed(&mut dom, first).await
+    };
+    click(&mut dom, seen.fixed("role", "switch")[0]);
+    landed(&mut dom, Seen::default()).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        page.contains(&copy::errors::other_script_runs("theirs")),
+        "a rule that does not run is not said to: {page}"
+    );
+}
+
+#[tokio::test]
 async fn the_list_names_each_rule_with_its_switch_and_its_menu_moves_it() {
     dispatching();
     let (store, _dir) = crate::ui::fixtures::empty().await;
@@ -689,6 +726,62 @@ async fn switching_off_a_reply_that_was_never_kept_here_sets_nothing_on_the_serv
         "a reply set elsewhere was switched off"
     );
     assert_eq!(pushed.load(Ordering::SeqCst), 0, "a script was pushed");
+}
+
+/// A reply switched off whose server was not told is owed to it: the page says it may still be
+/// replying, and switching it off again tells the server again.
+#[tokio::test]
+async fn switching_off_again_tells_a_server_that_did_not_hear() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = jmap_account(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let configured =
+        crate::settings::rules::server::configured(&client, &row, jiff::Timestamp::now()).await;
+    let kept = mail_logic::rules::server::vacation_for(
+        &configured,
+        "Away",
+        "Back on Monday.",
+        7,
+        DateRange::default(),
+    );
+    client
+        .stored()
+        .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    let (pusher, _) = counting();
+    let set = Arc::new(AtomicUsize::new(0));
+    let setter = AwaySetter(Arc::new({
+        let set = set.clone();
+        move |_: mail_core::client::Client, _: mail_logic::accounts::Configured| {
+            set.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err("offline".to_owned()) })
+        }
+    }));
+    let mut dom = vacation_sheet(&store, row.id.clone(), pusher).with_root_context(setter);
+    let seen = {
+        let first = rebuild_into(&mut dom);
+        landed(&mut dom, first).await
+    };
+    let switch = seen.fixed("role", "switch")[0];
+    click(&mut dom, switch);
+    landed(&mut dom, Seen::default()).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        page.contains(copy::status::replying::OFF_NOT_SENT),
+        "the page claims a plain Off: {page}"
+    );
+    // On, which keeps nothing by itself, and off again.
+    click(&mut dom, switch);
+    landed(&mut dom, Seen::default()).await;
+    click(&mut dom, switch);
+    landed(&mut dom, Seen::default()).await;
+    assert_eq!(
+        set.load(Ordering::SeqCst),
+        2,
+        "the server was not told again"
+    );
 }
 
 /// "Run on existing mail" in each phase it passes through.

@@ -122,7 +122,8 @@ fn FullHead(
     let looks = mail_ui_kit::cache::use_looks();
     // Moved by the seal once it knows; what it found is kept in `looks`, and read here.
     let _ = landed();
-    let look = mail_ui_kit::pgp::last(&looks, message.id, message.body.raw());
+    let from = message.from.as_ref().map(|from| from.email.to_string());
+    let look = mail_ui_kit::pgp::last(&looks, message.id, message.body.raw(), from.as_deref());
     let results = checks();
     let trust = trust_of(look.as_ref(), results.as_ref().and_then(Option::as_ref));
     let (short, full) = when;

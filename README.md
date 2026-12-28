@@ -81,11 +81,12 @@ the least exercised.
 ## Install
 
 Take the [latest stable release](https://github.com/Bardo-DE/mailo/releases/latest), or a preview
-from [all releases](https://github.com/Bardo-DE/mailo/releases) (`.github/workflows/release.yml`). A push to master publishes a **preview**, a pre-release tagged
-`preview-<build>` (the newest five are kept), whose notes list the commits since the one before. A
-tag `vX.Y.Z` drafts a **stable** release with that version's section of `CHANGELOG.md`, published
-by hand. Nothing is released unless the checks (`.github/workflows/ci.yml`) pass on that commit
-and every package installs, starts and uninstalls on a clean machine. Each release holds:
+from [all releases](https://github.com/Bardo-DE/mailo/releases) (`.github/workflows/release.yml`). A
+push to master publishes a **preview**, a pre-release tagged `preview-<build>` (the newest five are
+kept), whose notes list the commits since the one before. A tag `vX.Y.Z` drafts a **stable** release
+with that version's section of `CHANGELOG.md`, published by hand. Nothing is released unless the
+checks (`.github/workflows/ci.yml`) pass on that commit and every package installs, starts and
+uninstalls on a clean machine. Each release holds:
 
 | OS | Package |
 | --- | --- |

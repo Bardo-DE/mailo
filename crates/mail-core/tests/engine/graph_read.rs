@@ -1249,8 +1249,8 @@ async fn a_first_sync_that_fails_on_its_second_page_goes_on_from_it() {
     assert_eq!(held_in_inbox(&it.store).await.len(), 3);
 }
 
-/// A link Graph has forgotten (`410`) starts the folder over: the messages stay, and those Graph
-/// no longer names lose their address here.
+/// A link Graph has forgotten (`410`) starts the folder over: what it names again is the same
+/// message.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_forgotten_link_starts_the_folder_over_and_keeps_the_mail() {
     let forgotten = Arc::new(Mutex::new(false));
@@ -1285,6 +1285,37 @@ async fn a_forgotten_link_starts_the_folder_over_and_keeps_the_mail() {
         cursor(&it.store, &inbox()).await,
         Some(SyncCursor::Graph { delta_link }) if delta_link.ends_with("d9")
     ));
+}
+
+/// What the new listing does not name was deleted while the link was expired.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_deleted_while_the_link_was_expired_does_not_stay_listed() {
+    let forgotten = Arc::new(Mutex::new(false));
+    let forgets = forgotten.clone();
+    let (port, _seen) = serve(Arc::new(move |request, port| {
+        let forgotten = *forgets.lock().unwrap();
+        if forgotten && request.target.ends_with("deltatoken=d1") {
+            return status("410 Gone", r#"{"error":{"code":"SyncStateNotFound"}}"#);
+        }
+        if forgotten && request.target.contains("messages/delta?") {
+            let delta = format!("{}/mailFolders/inbox/messages/delta", me(port));
+            return ok(json!({
+                "value": [ entry("G1", 1, true) ],
+                "@odata.deltaLink": format!("{delta}?$deltatoken=d9"),
+            }));
+        }
+        inbox_script()(request, port)
+    }))
+    .await;
+    let mut it = account(port).await;
+    sync(&mut it.engine, &inbox()).await.unwrap();
+    assert!(held(&it.store, 2).await.is_some());
+    *forgotten.lock().unwrap() = true;
+
+    sync(&mut it.engine, &inbox()).await.unwrap();
+
+    assert!(held(&it.store, 1).await.is_some());
+    assert!(held(&it.store, 2).await.is_none(), "still listed");
 }
 
 /// The sizes Graph gave with the headers are the store's, so a body pass by an engine that saw

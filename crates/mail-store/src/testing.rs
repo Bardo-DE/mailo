@@ -770,6 +770,12 @@ pub async fn refuse_outbox_writes(store: &Store) {
     .await;
 }
 
+/// After this the database refuses to say that a draft was sent or failed to be, as a full disk
+/// would, so a write that says so fails as a whole.
+pub async fn refuse_draft_ends(store: &Store) {
+    refuse(store, include_str!("../sql/fixture/refuse_draft_ends.sql")).await;
+}
+
 /// After this the database refuses to add a contact, as a full disk would.
 pub async fn refuse_contact_writes(store: &Store) {
     refuse(

@@ -132,6 +132,9 @@ pub enum RemoveError {
     /// it would delete for good.
     #[error("the account that keeps mail on this computer cannot be removed")]
     Local,
+    /// The account's outbox was being sent from and did not finish in time: nothing was touched.
+    #[error("a message is still being sent from this account. Remove it once that has finished")]
+    Sending,
     /// The keyring would not forget a sign-in: the account and its mail stay, and a sign-in
     /// forgotten before the refusal stays forgotten.
     #[error(

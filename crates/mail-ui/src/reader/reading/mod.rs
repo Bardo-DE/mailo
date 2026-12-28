@@ -882,6 +882,7 @@ pub fn Reader(
                             message: message.id,
                             account: message.account.clone(),
                             body: message.body.raw(),
+                            from: message.from.as_ref().map(|from| from.email.to_string()),
                             landed,
                         }
                     }

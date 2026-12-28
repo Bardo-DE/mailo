@@ -36,10 +36,11 @@ pub enum Error {
     /// to keep.
     #[error("the server listed no Inbox among its folders")]
     NoInbox,
-    /// A message was handed over, and the connection ended before the server said whether it took
-    /// it. Sending it again may deliver it twice, so that is the person's to decide.
+    /// A message was handed over, and the server did not say whether it took it: the connection
+    /// ended first, or it answered that part of what was asked was done. Sending it again may
+    /// deliver it twice, so that is the person's to decide.
     #[error(
-        "the connection ended before the server answered, so this message may have been sent. \
+        "the server did not say whether it took this message, so it may have been sent. \
          Look in Sent before you send it again"
     )]
     Unanswered,

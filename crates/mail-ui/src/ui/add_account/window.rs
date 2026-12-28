@@ -110,6 +110,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);
     mail_ui_kit::host::use_window_host();
+    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, |_| true);
     let dirs = try_consume_context::<mail_ui_kit::appearance::WindowDirs>();
     let _ = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
     // The Spaces as the first window keeps them: this window wears the Space and may add to it.
@@ -216,6 +217,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                         {steps::draw(&on_screen.step, &on_screen.choices, send)}
                     }
                 }
+                mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
             }
         }
     }

@@ -184,9 +184,27 @@ impl PgpKey {
 
     /// Whether the key is for `address`, compared as a whole address without regard to case.
     pub fn is_for(&self, address: &str) -> bool {
-        let address = address.trim();
-        self.emails.iter().any(|e| e.eq_ignore_ascii_case(address))
+        self.emails.iter().any(|e| same_address(e, address))
     }
+
+    /// Whether one of the key's own user ids holds `address`: what the key says of itself.
+    /// [`PgpKey::is_for`] also counts the address a header or a lookup delivered it for, which
+    /// whoever sent the message may have chosen.
+    pub fn user_id_holds(&self, address: &str) -> bool {
+        self.user_ids.iter().any(|user_id| {
+            let held = user_id
+                .rsplit_once('<')
+                .and_then(|(_, rest)| rest.split_once('>'))
+                .map_or(user_id.as_str(), |(held, _)| held);
+            same_address(held, address)
+        })
+    }
+}
+
+/// Whether two addresses are one, compared whole and without regard to case: how a signer's key
+/// or certificate is matched to a sender.
+pub(crate) fn same_address(one: &str, other: &str) -> bool {
+    one.trim().eq_ignore_ascii_case(other.trim())
 }
 
 impl KeyTrust {
@@ -311,6 +329,29 @@ mod tests {
             secret: SecretHeld::Absent,
             created: Some(at),
             expires: None,
+        }
+    }
+
+    #[test]
+    fn a_user_id_holds_its_own_address_and_no_other() {
+        // (user id, address, held)
+        let cases = [
+            ("Bea <bea@example.test>", "BEA@example.test", true),
+            ("bea@example.test", " bea@example.test ", true),
+            ("Bea <bea@example.test>", "boss@example.test", false),
+            (
+                "boss@example.test <bea@example.test>",
+                "boss@example.test",
+                false,
+            ),
+            // Delivered for the address, and no user id of it.
+            ("Mallory <mallory@example.test>", "a@example.test", false),
+            ("Bea", "bea@example.test", false),
+        ];
+        for (user_id, address, held) in cases {
+            let mut key = key(KeySource::Imported, 0, b"");
+            key.user_ids = vec![user_id.to_owned()];
+            assert_eq!(key.user_id_holds(address), held, "{user_id} {address}");
         }
     }
 

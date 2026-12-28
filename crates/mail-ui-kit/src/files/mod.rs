@@ -10,6 +10,7 @@
 
 mod export_sheet;
 mod import_sheet;
+mod sandbox;
 pub mod work;
 
 use std::sync::Arc;
@@ -23,6 +24,8 @@ use crate::motion::{Follow, tell};
 use crate::pending::Meter;
 use crate::style::css;
 use crate::view::{FileSheet, Shell};
+
+pub use sandbox::Sandbox;
 
 /// Where the sheets suggest and start, and Save writes: the downloads directory, unless the
 /// window was handed another one. Tests hand one as a root context, so nothing looks at the real

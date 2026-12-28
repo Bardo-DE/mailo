@@ -1,6 +1,7 @@
 //! JMAP: HTTPS to a session URL, one request round for the whole account.
 
-use super::{Access, Answer, Pass, Wait};
+use super::{Access, Answer, Pass, Wait, verdict};
+use crate::error::CoreError;
 use crate::runtime::{JmapEngine, RuntimeError, Searched, Woke};
 use crate::sync::live::{lost, pushes, unsupported};
 use crate::sync::report::{Done, PassFailure};
@@ -109,6 +110,16 @@ impl Access for Jmap {
                 floor: poll_floor(&run.account.caps.watch),
             });
             Ok(waiting)
+        })
+    }
+
+    fn check_sign_in<'a>(&'a self, run: &'a Run<'a>) -> Answer<'a, (), CoreError> {
+        Box::pin(async move {
+            let mut engine = engine(run, Mode::Once)
+                .await
+                .map_err(crate::sync::pass_error)?;
+            let asked = engine.connect().await;
+            verdict(run, asked)
         })
     }
 

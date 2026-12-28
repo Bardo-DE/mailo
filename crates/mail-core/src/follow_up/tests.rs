@@ -449,10 +449,12 @@ async fn a_pop3_message_s_reminder_joins_the_copy_kept_when_it_was_sent() {
         .await
         .unwrap();
 
-    let copy = crate::runtime::assemble::sent(&store, account(), raw, day(0))
+    let mut write = store.write().await.unwrap();
+    let copy = crate::runtime::assemble::sent(&mut write, account(), raw, day(0))
         .await
         .unwrap()
         .expect("the copy is kept");
+    write.commit().await.unwrap();
     let t = {
         let mut read = store.read().await.unwrap();
         crate::read::message(&mut read, copy)

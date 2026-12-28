@@ -171,6 +171,29 @@ async fn the_import_sheet_refuses_in_words() {
     );
 }
 
+#[tokio::test]
+async fn the_export_sheet_refuses_a_folder_the_sandbox_does_not_share() {
+    dispatching();
+    let (store, dir) = crate::ui::fixtures::seeded().await;
+    let export = FileSheet::Export {
+        query: "inbox".to_owned(),
+        place: None,
+    };
+    let refusal = mail_ui_model::copy::errors::NOT_SHARED_BY_SANDBOX;
+    // (what the sandbox shares, whether the suggested path in `dir` is refused)
+    let cases = [
+        (dir.path().join("shared"), true),
+        (dir.path().to_owned(), false),
+    ];
+    for (shared, refused) in cases {
+        let mut dom = sheet(&store, dir.path(), export.clone())
+            .with_root_context(mail_ui_kit::files::Sandbox::new(vec![shared]));
+        landed(&mut dom).await;
+        let page = dioxus_ssr::render(&dom);
+        assert_eq!(page.contains(refusal), refused, "{page}");
+    }
+}
+
 /// Both sheets, the destination menu open, and every phase of a run.
 async fn every_state(store: &Arc<Store>, root: &Path) -> String {
     let mut import = sheet(

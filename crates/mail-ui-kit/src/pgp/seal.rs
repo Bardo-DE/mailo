@@ -29,36 +29,37 @@ use mail_logic::password::Password;
 /// the frame and lands here, or is already kept from the last time the message was open.
 /// Keyed by the reader on the message and its body, so one message's words are never drawn under
 /// another. It is opened again when the keys held change. `account` is the one the message is
-/// in. `landed` is the reader's: moved when anything but a plain message is found, so the
+/// in, and `from` the sender the reader shows, which a signer is held against. `landed` is the reader's: moved when anything but a plain message is found, so the
 /// reader draws the body it opened to, and the head its glyph.
 #[component]
 pub fn Seal(
     message: MessageId,
     account: AccountId,
     body: Option<BlobHash>,
+    from: Option<String>,
     landed: Signal<u64>,
 ) -> Element {
     let looks = crate::cache::use_looks();
     let mut known = use_signal({
-        let looks = looks.clone();
-        move || cached(&looks, message, body)
+        let (looks, from) = (looks.clone(), from.clone());
+        move || cached(&looks, message, body, from.as_deref())
     });
     let working = use_signal(|| Busy::Idle);
     let _look = use_resource({
-        let looks = looks.clone();
+        let (looks, from) = (looks.clone(), from.clone());
         move || {
             // A key imported since lets a message open that could not.
             let _ = crate::live::moved_for(Watch::KEYS);
             let client = crate::live::client();
             let secrets = seams().secrets;
-            let looks = looks.clone();
+            let (looks, from) = (looks.clone(), from.clone());
             async move {
                 // Found already, by an earlier reader or by the frame's own rendering off the
                 // thread, which can land between the head's render and this one's: the head
                 // read the cache before it was filled, so it is told all the same.
-                let found = match cached(&looks, message, body) {
+                let found = match cached(&looks, message, body, from.as_deref()) {
                     Some(had) => had,
-                    None => lookup(&looks, &client, &secrets, message, body).await,
+                    None => lookup(&looks, &client, &secrets, message, body, from.as_deref()).await,
                 };
                 let shows = redraws(&found);
                 if known.peek().as_ref() != Some(&found) {
@@ -76,8 +77,11 @@ pub fn Seal(
     let on_unlock = use_callback(move |passphrase: Password| {
         open_with(
             looks.clone(),
-            message,
-            body,
+            Sealed {
+                message,
+                body,
+                from: from.clone(),
+            },
             passphrase,
             known,
             working,
@@ -171,11 +175,17 @@ fn shut_line(at: usize, said: Said, scheme: Scheme, account: AccountId) -> Eleme
     }
 }
 
+/// The message a passphrase opens: its stored bytes, and the address its From names.
+struct Sealed {
+    message: MessageId,
+    body: Option<BlobHash>,
+    from: Option<String>,
+}
+
 /// Open the message again with `passphrase`, off the frame, and say what that found.
 fn open_with(
     looks: Arc<Looks>,
-    message: MessageId,
-    body: Option<BlobHash>,
+    sealed: Sealed,
     passphrase: Password,
     mut known: Signal<Option<Look>>,
     mut working: Signal<Busy>,
@@ -189,7 +199,13 @@ fn open_with(
     let secrets = seams().secrets;
     // Spawned from a press, which is where a task is polled.
     spawn(async move {
-        let found = unlock(&looks, &client, &secrets, message, body, passphrase).await;
+        let Sealed {
+            message,
+            body,
+            from,
+        } = sealed;
+        let from = from.as_deref();
+        let found = unlock(&looks, &client, &secrets, message, body, passphrase, from).await;
         let shows = redraws(&found);
         known.set(Some(found));
         working.set(Busy::Idle);

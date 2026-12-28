@@ -69,9 +69,10 @@ pub async fn draft_answer(
 /// from before it is first saved, so its words and its quote never go to the server's Drafts. A
 /// rule's reply is made into the rule's own afterwards, which takes that off ([`crate::rules`]).
 ///
-/// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A reply to the list is refused, with
-/// [`DraftError::NoListPost`], for a message that names no list address; one whose body has not
-/// been fetched cannot say, and is refused as not fetched.
+/// [`super::draft_reply_in`] is this with [`Quote::Whole`]. A message whose body has not been
+/// fetched cannot say whether it was encrypted, so a reply to it is refused with
+/// [`MessageError::NotDownloaded`] rather than drafted in clear. A reply to the list is refused,
+/// with [`DraftError::NoListPost`], for a message that names no list address.
 pub async fn draft_answer_in(
     write: &mut Write,
     message: MessageId,
@@ -80,8 +81,42 @@ pub async fn draft_answer_in(
     zone: &jiff::tz::TimeZone,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let Saying { to, quote, body } = saying;
     let original = quotable(write, message).await?;
+    if original.body == Body::Absent {
+        return Err(CoreError::from(MessageError::NotDownloaded));
+    }
+    answer(write, original, saying, now, zone, writing).await
+}
+
+/// A rule's answer to the sender of `message`, `body` above the quote. Unlike a person's
+/// ([`draft_answer_in`]) it may be to a message held by its headers: what a rule sends is never
+/// encrypted, so there is nothing its body could ask of it.
+pub(crate) async fn draft_auto_reply(
+    write: &mut Write,
+    message: MessageId,
+    body: &str,
+    now: Timestamp,
+) -> Result<Draft, CoreError> {
+    let original = quotable(write, message).await?;
+    let saying = Saying {
+        to: Answer::Scope(ReplyScope::Sender),
+        quote: Quote::Whole,
+        body,
+    };
+    let zone = jiff::tz::TimeZone::system();
+    answer(write, original, saying, now, &zone, &Writing::PLAIN).await
+}
+
+/// The draft [`draft_answer_in`] makes of `original`, whatever of it is held.
+async fn answer(
+    write: &mut Write,
+    original: Message,
+    saying: Saying<'_>,
+    now: Timestamp,
+    zone: &jiff::tz::TimeZone,
+    writing: &Writing,
+) -> Result<Draft, CoreError> {
+    let Saying { to, quote, body } = saying;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
     let signature = signature::default_for(write, identity.id, SignatureUse::Replies).await?;
@@ -99,7 +134,7 @@ pub async fn draft_answer_in(
             draft
         }
     };
-    (draft.openpgp, draft.smime) = encryption_of(write, &original, now).await;
+    (draft.openpgp, draft.smime) = encryption_of(write, &original, now).await?;
     // `Draft::reply_to` drops the address it answers from; the account's other addresses are the
     // person too, and a reply-all from an alias would otherwise copy their own address on it.
     let own = mail_store::account::identities(write, &original.account)
@@ -126,29 +161,25 @@ pub async fn draft_answer_in(
 /// What a reply to `original` asks of OpenPGP and of S/MIME: encryption in the one it was
 /// encrypted with. It is not signed, as no new message is unless the person asks.
 ///
-/// Read from the stored bytes. A message whose bytes are not here was never decrypted, and asks
-/// nothing.
+/// Read from the stored bytes, and bytes that cannot be read are an error: the reply is not
+/// drafted in clear for want of them. One held by its headers, which only a rule's reply answers,
+/// asks nothing.
 async fn encryption_of(
     reads: &mut impl Reads,
     original: &Message,
     now: Timestamp,
-) -> (Option<Mode>, Option<Mode>) {
+) -> Result<(Option<Mode>, Option<Mode>), CoreError> {
     let Some(raw) = original.body.raw() else {
-        return (None, None);
+        return Ok((None, None));
     };
-    let Some(bytes) = crate::read::blob(reads, &raw)
-        .await
-        .or_log("the message being answered has no bytes here")
-    else {
-        return (None, None);
-    };
-    if crate::pgp::read::encrypted(&bytes, now) {
+    let bytes = crate::read::blob(reads, &raw).await?;
+    Ok(if crate::pgp::read::encrypted(&bytes, now) {
         (Some(Mode::Encrypt), None)
     } else if crate::smime::read::encrypted(&bytes, now) {
         (None, Some(Mode::Encrypt))
     } else {
         (None, None)
-    }
+    })
 }
 
 /// Where a message to `message`'s list goes: its `List-Post` address, or

@@ -7,6 +7,7 @@
 use crate::client::CallError;
 use mail_logic::rules::condition::ConditionError;
 use mail_logic::rules::server::AwayServer;
+use mail_proto::sieve::NotRunning;
 
 /// Why a draft was not kept.
 #[derive(Debug)]
@@ -40,8 +41,11 @@ impl From<crate::rules::manage::SaveError> for SaveError {
 /// is not the same as running there.
 #[derive(Debug)]
 pub enum PushDone {
-    /// The rules were put on the server, in its script.
-    Pushed { address: String },
+    /// The server took the push: the rules in its script, but for what `not_running` names.
+    Pushed {
+        address: String,
+        not_running: Option<NotRunning>,
+    },
     /// The reply was set where a JMAP or Graph server keeps one.
     Set { address: String, on: AwayServer },
     /// The change is kept here; the server did not take it, for this reason.
@@ -52,7 +56,10 @@ impl From<crate::rules::server::PushDone> for PushDone {
     fn from(done: crate::rules::server::PushDone) -> Self {
         use crate::rules::server::PushDone as Core;
         match done {
-            Core::Pushed { address, .. } => PushDone::Pushed { address },
+            Core::Pushed { address, pushed } => PushDone::Pushed {
+                address,
+                not_running: pushed.not_running(),
+            },
             Core::Set { address, on } => PushDone::Set { address, on },
             Core::NotPushed(why) => PushDone::NotPushed(why.into()),
         }

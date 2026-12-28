@@ -461,6 +461,16 @@ impl Stored<'_> {
             .await
     }
 
+    /// Whether the account's server may still be sending a reply that is off here.
+    pub async fn vacation_off_unsent(&self, account: AccountId) -> Result<bool, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(mail_store::away::off_unsent(&mut read, &account).await?)
+            })
+            .await
+    }
+
     pub async fn rules(&self, account: AccountId) -> Result<Vec<Rule>, CallError> {
         self.0
             .on_runtime(async move |client| {

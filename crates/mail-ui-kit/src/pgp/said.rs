@@ -75,8 +75,21 @@ fn not_accepted(problem: SignatureProblem) -> &'static str {
     }
 }
 
-/// What the reader says about an OpenPGP message.
-pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
+/// Whether the signature is by a key none of whose user ids holds `from`, the sender the reader
+/// shows. False where no key is held to ask.
+pub(super) fn for_someone_else(
+    protected: &mail_core::client::pgp::Protected,
+    from: Option<&str>,
+) -> bool {
+    matches!(protected.verification, Verification::Good { .. })
+        && protected
+            .signer
+            .as_ref()
+            .is_some_and(|key| !from.is_some_and(|from| key.user_id_holds(from)))
+}
+
+/// What the reader says about an OpenPGP message from `from`.
+pub fn said(protected: &mail_core::client::pgp::Protected, from: Option<&str>) -> Vec<Said> {
     let mut out = Vec::new();
     out.push(match &protected.encryption {
         Encryption::NotEncrypted => line(Tone::Plain, words::NOT_ENCRYPTED),
@@ -103,10 +116,21 @@ pub fn said(protected: &mail_core::client::pgp::Protected) -> Vec<Said> {
                 KeyTrust::Verified => words::VERIFIED_BY_YOU,
                 KeyTrust::Unverified => words::NOT_VERIFIED_BY_YOU,
             };
+            let someone_else = for_someone_else(protected, from);
+            let tone = if someone_else { Tone::Warn } else { Tone::Good };
             out.push(line(
-                Tone::Good,
+                tone,
                 words::good_signature(&name, &short(*signer), trust),
             ));
+            if someone_else {
+                out.push(line(
+                    Tone::Warn,
+                    from.map_or_else(
+                        || words::NO_SENDER_FOR_KEY.to_owned(),
+                        words::key_for_someone_else,
+                    ),
+                ));
+            }
             Some(*coverage)
         }
         Verification::Revoked { signer, coverage } => {

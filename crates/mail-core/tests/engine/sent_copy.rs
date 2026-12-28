@@ -617,3 +617,30 @@ async fn only_a_reply_the_server_accepted_marks_what_it_answers() {
         );
     }
 }
+
+/// The row of an accepted send, what its draft says of it and the copy of what went are one
+/// write: a process that ends between them would leave the copy nowhere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_copy_of_an_accepted_send_is_queued_with_the_end_of_its_row_or_not_at_all() {
+    let smtp: SmtpSeen = Arc::default();
+    let stored: Stored = Arc::default();
+    let mut it = compose(
+        serve_smtp(smtp.clone()).await,
+        serve_imap(stored.clone(), false).await,
+        true,
+    )
+    .await;
+    mail_store::testing::refuse_draft_ends(&it.store).await;
+    let cancel = CancellationToken::new();
+
+    it.engine
+        .drain_outbox(&cancel, now())
+        .await
+        .expect_err("the end of the send cannot be written");
+
+    let queued = mail_store::testing::outbox_ops(&it.store, &acct_account()).await;
+    assert!(
+        matches!(queued.as_slice(), [ProtoOp::Submit { .. }]),
+        "{queued:?}"
+    );
+}

@@ -10,9 +10,10 @@ use ui_components::prelude::*;
 
 use crate::common::in_card;
 use dioxus::prelude::*;
+use mail_ui_model::copy;
 
 use super::work::{self, Counted};
-use super::{Phase, Report, outdated, run};
+use super::{Phase, Report, Sandbox, outdated, run};
 use crate::common::classed;
 use crate::debounce::use_debounced;
 use crate::pick::{Ask, choose};
@@ -71,6 +72,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     });
     let mut format = use_signal(usual);
     let mut place = use_signal(|| Place::Suggested);
+    let sandbox = use_hook(|| try_consume_context::<Sandbox>().or_else(Sandbox::here));
     let phase = use_signal(|| Phase::Ready);
     let settled = debounced.settled.read().text.clone();
     let target_path = match place() {
@@ -88,7 +90,12 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
     };
     let counting = counted().is_none();
     let busy = phase.read().running();
-    let can_run = count.is_some() && !busy && !target_path.trim().is_empty();
+    // Said of a path to a folder the sandbox does not share: it would be written and then lost.
+    let lost = !target_path.trim().is_empty()
+        && sandbox
+            .as_ref()
+            .is_some_and(|sandbox| !sandbox.keeps(&work::expand_here(&target_path)));
+    let can_run = count.is_some() && !busy && !lost && !target_path.trim().is_empty();
     let formats: Vec<Choice<Writer>> = writers().map(|one| Choice::new(one, one.label())).collect();
     let start = {
         let target_path = target_path.clone();
@@ -176,6 +183,11 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
                                 label: "Where to write it".to_owned(),
                                 value: target_path.clone(),
                                 placeholder: "Where to write it".to_owned(),
+                                validity: if lost {
+                                    refusal(copy::errors::NOT_SHARED_BY_SANDBOX)
+                                } else {
+                                    Validity::Valid
+                                },
                                 common: classed(css::sheet_path_field),
                                 oninput: move |value: String| {
                                     outdated(phase);

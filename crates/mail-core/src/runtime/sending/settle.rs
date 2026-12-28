@@ -9,12 +9,11 @@
 //!
 //! A sent message is never sent twice and a row is never dropped unsaid, whatever the
 //! outcomes: a row is settled [`Settle::Ok`] only for an attempt the server accepted, and only a
-//! refusal for good drops it, saying in the draft why ([`Mark::Failed`]) first. The property
+//! refusal for good drops it, saying in the draft why in the same transaction. The property
 //! tests of `tests/runtime/settling.rs` hold the drain to that.
 
 use crate::runtime::RuntimeError;
-use jiff::Timestamp;
-use mail_domain::{DraftId, MessageId, ProtoOp, Retry, Retryable, SendState};
+use mail_domain::{DraftId, MessageId, ProtoOp, Retry, Retryable};
 use mail_store::outbox::Settle;
 
 /// How a submission signs in.
@@ -46,50 +45,19 @@ pub enum Outcome<'a> {
     },
 }
 
-/// What a draft is to be marked as.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Mark {
-    /// Accepted by the server, at this time. Its stored copy is filled in by the drain that kept
-    /// one.
-    Sent {
-        at: Timestamp,
-    },
-    Failed {
-        reason: String,
-        retry: Retry,
-    },
-    /// Not sent, and to go again as it was: the attempt was stopped before the server had it.
-    Waiting,
-}
-
-impl Mark {
-    /// The state it stands for, `kept` being the copy of what was sent that the drain stored.
-    pub fn state(self, kept: Option<MessageId>) -> SendState {
-        match self {
-            Mark::Sent { at } => SendState::Sent { at, message: kept },
-            Mark::Failed { reason, retry } => SendState::Failed { reason, retry },
-            Mark::Waiting => SendState::Queued,
-        }
-    }
-}
-
 /// What the drain does, in the order [`Settled::then`] lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Then {
-    /// Settle the row so. After what a refusal records of the draft, so
-    /// a drain cut off between the two leaves a row to try again and not a draft that says
-    /// queued over a row that is gone; before what an acceptance leaves, so that one cut off
-    /// there is not sent twice.
+    /// Settle the row so. In the same transaction a submission's draft is told where it got to,
+    /// and an accepted one's copy is kept where the account keeps it
+    /// ([`crate::runtime::pass::settle`]). Before what else an acceptance leaves, so that a drain
+    /// cut off there does not send it twice.
     SettleRow(Settle),
-    /// Write down that the attempt was stopped before the server had the message.
+    /// Write down that the attempt was stopped before the server had the message: the row and its
+    /// draft wait as they did ([`super::stopped`]).
     Stopped,
     /// Keep the message an upload put on the server.
     KeepUpload,
-    /// Keep the copy of what was sent, where the account keeps it; its message goes in the mark
-    /// that follows.
-    KeepSentCopy,
-    /// Record where the draft got to.
-    Mark(DraftId, Mark),
     /// Mark the message the draft answers as replied to, or the one it forwards as forwarded.
     MarkParent(DraftId),
     /// Queue the removal of the draft's copy on the server.
@@ -113,8 +81,8 @@ pub struct Settled {
     pub halt: bool,
 }
 
-/// How `op`'s `outcome` settles, signed in as `login` at `now`.
-pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) -> Settled {
+/// How `op`'s `outcome` settles, signed in as `login`.
+pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>) -> Settled {
     let draft = match op {
         ProtoOp::Submit { draft, .. } => Some(*draft),
         _ => None,
@@ -124,8 +92,6 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             then: match (op, draft) {
                 (_, Some(draft)) => vec![
                     Then::SettleRow(Settle::Ok),
-                    Then::KeepSentCopy,
-                    Then::Mark(draft, Mark::Sent { at: now }),
                     Then::MarkParent(draft),
                     Then::DropDraftCopies(draft),
                 ],
@@ -146,11 +112,7 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
             error: RuntimeError::Cancelled,
             ..
         } => Settled {
-            then: draft
-                .map(|draft| [Then::Stopped, Then::Mark(draft, Mark::Waiting)])
-                .into_iter()
-                .flatten()
-                .collect(),
+            then: draft.map(|_| Then::Stopped).into_iter().collect(),
             heard: None,
             notes: Vec::new(),
             submitted: false,
@@ -190,24 +152,12 @@ pub fn settle(op: &ProtoOp, login: Login, outcome: Outcome<'_>, now: Timestamp) 
                 Vec::new()
             };
             Settled {
-                then: draft
-                    .map(|draft| {
-                        // Carries the retry, so the composer can say "retrying" rather than
-                        // "failed" for something the outbox has not given up on.
-                        Then::Mark(
-                            draft,
-                            Mark::Failed {
-                                reason: error.to_string(),
-                                retry: retry.clone(),
-                            },
-                        )
-                    })
-                    .into_iter()
-                    .chain([Then::SettleRow(Settle::Failed {
-                        reason: error.to_string(),
-                        retry,
-                    })])
-                    .collect(),
+                then: vec![Then::SettleRow(Settle::Failed {
+                    // Said in the draft too, with the retry, so the composer can say "retrying"
+                    // rather than "failed" for something the outbox has not given up on.
+                    reason: error.to_string(),
+                    retry,
+                })],
                 heard,
                 notes,
                 submitted: false,
@@ -225,10 +175,6 @@ mod tests {
     use mail_domain::{BlobHash, DeliveryReport, ProtoOp, RemoteRef};
     use mail_proto::{ProtoError, Refusal};
     use std::time::Duration;
-
-    fn now() -> Timestamp {
-        Timestamp::from_second(1_790_000_000).unwrap()
-    }
 
     fn submit() -> (ProtoOp, DraftId) {
         let draft = DraftId::generate();
@@ -291,13 +237,11 @@ mod tests {
     #[test]
     fn what_the_server_accepted_settles_its_row_once_and_then_keeps_what_follows_from_it() {
         let (op, draft) = submit();
-        let sent = settle(&op, Login::Apart, Outcome::Accepted, now());
+        let sent = settle(&op, Login::Apart, Outcome::Accepted);
         assert_eq!(
             sent.then,
             [
                 Then::SettleRow(Settle::Ok),
-                Then::KeepSentCopy,
-                Then::Mark(draft, Mark::Sent { at: now() }),
                 Then::MarkParent(draft),
                 Then::DropDraftCopies(draft),
             ]
@@ -305,46 +249,37 @@ mod tests {
         assert!(sent.submitted && sent.settled && !sent.halt);
         assert_eq!((sent.heard, sent.notes), (None, Vec::new()));
 
-        let uploaded = settle(&append(), Login::Apart, Outcome::Accepted, now());
+        let uploaded = settle(&append(), Login::Apart, Outcome::Accepted);
         assert_eq!(
             uploaded.then,
             [Then::SettleRow(Settle::Ok), Then::KeepUpload]
         );
         assert!(!uploaded.submitted && uploaded.settled);
 
-        let other = settle(&flags(), Login::Apart, Outcome::Accepted, now());
+        let other = settle(&flags(), Login::Apart, Outcome::Accepted);
         assert_eq!(other.then, [Then::SettleRow(Settle::Ok)]);
     }
 
-    /// A refusal records the draft before it settles the row, so a drain cut off between the two
-    /// leaves a row to try again rather than a draft that says queued over a row that is gone.
+    /// A refusal is one step, the row and what the draft says of it together, so a drain cut off
+    /// cannot leave a draft on its way over a row that is gone.
     #[test]
-    fn a_refused_submission_marks_its_draft_and_then_settles_its_row_and_stops_the_drain() {
-        let (op, draft) = submit();
+    fn a_refused_submission_settles_its_row_and_stops_the_drain() {
+        let (op, _) = submit();
         let wait = proto(Refusal::Transient, "451 try later");
-        let settled = settle(&op, Login::Apart, refused(&wait), now());
+        let settled = settle(&op, Login::Apart, refused(&wait));
         let retry = Retry::After(Duration::from_secs(60));
         assert_eq!(
             settled.then,
-            [
-                Then::Mark(
-                    draft,
-                    Mark::Failed {
-                        reason: wait.to_string(),
-                        retry: retry.clone()
-                    }
-                ),
-                Then::SettleRow(Settle::Failed {
-                    reason: wait.to_string(),
-                    retry
-                }),
-            ]
+            [Then::SettleRow(Settle::Failed {
+                reason: wait.to_string(),
+                retry
+            })]
         );
         assert!(settled.halt && !settled.submitted && !settled.settled);
         // A wait on the submission's own credential is the row's, not the pass's; on the
         // account's it is both.
         assert_eq!((&settled.heard, &settled.notes), (&None, &Vec::new()));
-        let shared = settle(&op, Login::Shared, refused(&wait), now());
+        let shared = settle(&op, Login::Shared, refused(&wait));
         assert_eq!(shared.heard, Some(Retry::After(Duration::from_secs(60))));
         assert!(shared.notes.is_empty());
     }
@@ -353,7 +288,7 @@ mod tests {
     fn a_refused_sending_password_is_the_rows_and_a_refused_account_password_is_the_passes() {
         let (op, _) = submit();
         let error = RuntimeError::Proto(ProtoError::AuthRejected("535".to_owned()));
-        let apart = settle(&op, Login::Apart, refused(&error), now());
+        let apart = settle(&op, Login::Apart, refused(&error));
         assert!(matches!(
             row(&apart),
             Settle::Failed {
@@ -362,21 +297,21 @@ mod tests {
             }
         ));
         assert_eq!((apart.heard, apart.notes), (None, Vec::new()));
-        let shared = settle(&op, Login::Shared, refused(&error), now());
+        let shared = settle(&op, Login::Shared, refused(&error));
         assert_eq!(shared.heard, Some(Retry::NeedsReauth));
         assert_eq!(shared.notes, [error.to_string()]);
         // Anything but a submission is the pass's whichever way the send signs in.
-        let flagged = settle(&flags(), Login::Apart, refused(&error), now());
+        let flagged = settle(&flags(), Login::Apart, refused(&error));
         assert_eq!(flagged.heard, Some(Retry::NeedsReauth));
         assert_eq!(flagged.then.len(), 1, "no draft to mark");
     }
 
     #[test]
     fn a_refusal_for_good_drops_the_row_with_its_reason_and_says_it() {
-        let (op, draft) = submit();
+        let (op, _) = submit();
         let error = proto(Refusal::Permanent, "550 no");
         for login in [Login::Apart, Login::Shared] {
-            let settled = settle(&op, login, refused(&error), now());
+            let settled = settle(&op, login, refused(&error));
             let Settle::Failed {
                 retry: Retry::Fatal,
                 ..
@@ -385,9 +320,6 @@ mod tests {
                 panic!("{settled:?}");
             };
             assert_eq!(settled.notes, [error.to_string()]);
-            assert!(
-                matches!(&settled.then[0], Then::Mark(d, Mark::Failed { retry: Retry::Fatal, .. }) if *d == draft)
-            );
             assert_eq!(settled.heard.is_some(), login == Login::Shared);
         }
     }
@@ -397,7 +329,7 @@ mod tests {
     fn a_server_that_refuses_the_protocol_keeps_the_message_and_says_it() {
         let (op, _) = submit();
         let error = RuntimeError::RefusedFresh(Box::new(RuntimeError::NoServer("send from")));
-        let settled = settle(&op, Login::Apart, refused(&error), now());
+        let settled = settle(&op, Login::Apart, refused(&error));
         assert!(matches!(
             row(&settled),
             Settle::Failed { retry: Retry::After(wait), .. } if *wait == PROTOCOL_REFUSED_WAIT
@@ -415,7 +347,7 @@ mod tests {
             done: kept.clone(),
             said: "done in part".to_owned(),
         };
-        let settled = settle(&op, Login::Apart, part(&error), now());
+        let settled = settle(&op, Login::Apart, part(&error));
         assert_eq!(
             settled.then,
             [Then::SettleRow(Settle::InPart {
@@ -427,7 +359,7 @@ mod tests {
         assert!(settled.halt);
         // A wait is not a refusal: what was done is the server's and the rest goes again.
         let wait = proto(Refusal::Transient, "try later");
-        let settled = settle(&op, Login::Apart, part(&wait), now());
+        let settled = settle(&op, Login::Apart, part(&wait));
         assert!(matches!(row(&settled), Settle::Failed { .. }));
         assert!(settled.notes.is_empty());
     }
@@ -436,12 +368,9 @@ mod tests {
     /// message that was never sent.
     #[test]
     fn a_cancelled_attempt_leaves_the_row_and_the_draft_waiting() {
-        let (op, draft) = submit();
-        let settled = settle(&op, Login::Apart, refused(&RuntimeError::Cancelled), now());
-        assert_eq!(
-            settled.then,
-            [Then::Stopped, Then::Mark(draft, Mark::Waiting)]
-        );
+        let (op, _) = submit();
+        let settled = settle(&op, Login::Apart, refused(&RuntimeError::Cancelled));
+        assert_eq!(settled.then, [Then::Stopped]);
         assert!(settled.halt && settled.notes.is_empty());
     }
 }

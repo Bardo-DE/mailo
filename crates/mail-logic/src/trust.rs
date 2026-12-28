@@ -111,9 +111,12 @@ pub fn destination(text: &str, href: &str) -> Destination {
     }
 }
 
-/// The registered domain a mail filter's address wraps: Microsoft's Safe Links, in its `url`
-/// parameter, or Proofpoint's URL Defense, in version 2's `u` parameter (`-` written for `%` and
-/// `_` for `/`) or between version 3's `__` marks.
+/// The registered domain a mail filter's address wraps, where the address says which:
+/// Microsoft's Safe Links, in its `url` parameter; Proofpoint's URL Defense, in version 2's `u`
+/// parameter (`-` written for `%` and `_` for `/`) or between version 3's `__` marks;
+/// Barracuda's Link Protection, in its `a` parameter; and Cisco's, percent-encoded as the last part
+/// of the path. A filter's address that names no target wraps nothing, and neither does Mimecast's:
+/// its `domain` parameter only labels the link, so whoever sends one can write any name there.
 fn wrapped(host: &str, href: &str) -> Option<String> {
     let parameter = |wanted: &str| {
         // An address that does not parse wraps nothing, and is judged as it stands.
@@ -121,17 +124,24 @@ fn wrapped(host: &str, href: &str) -> Option<String> {
         let (_, value) = outer.query_pairs().find(|(name, _)| name == wanted)?;
         Some(value.into_owned())
     };
+    let decoded = |coded: &str| {
+        percent_encoding::percent_decode_str(coded)
+            .decode_utf8_lossy()
+            .into_owned()
+    };
+    let (_, _, path) = split_url(href)?;
     let inner = if host.ends_with(".safelinks.protection.outlook.com") {
         parameter("url")?
+    } else if host == "linkprotect.cudasvc.com" && path == "/url" {
+        parameter("a")?
+    } else if host == "secure-web.cisco.com" {
+        decoded(path.rsplit_once('/')?.1)
     } else if host != "urldefense.com" && host != "urldefense.proofpoint.com" {
         return None;
     } else if let Some((_, rest)) = href.split_once("/v3/__") {
         rest.split_once("__;")?.0.to_owned()
     } else if href.contains("/v2/url?") {
-        let coded = parameter("u")?.replace('-', "%").replace('_', "/");
-        percent_encoding::percent_decode_str(&coded)
-            .decode_utf8_lossy()
-            .into_owned()
+        decoded(&parameter("u")?.replace('-', "%").replace('_', "/"))
     } else {
         return None;
     };

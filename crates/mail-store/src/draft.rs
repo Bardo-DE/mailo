@@ -55,6 +55,7 @@ const REMOVE: &str = include_str!("../sql/draft/remove.sql");
 const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
 const UNSENT_REPLIES: &str = include_str!("../sql/draft/unsent_replies.sql");
+const STRANDED: &str = include_str!("../sql/draft/stranded.sql");
 
 /// A file attached to a draft or a template: bytes in the blob store, named by their hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +129,20 @@ pub async fn list(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<Rec
         drafts.push(record_of(reads, row).await?);
     }
     Ok(drafts)
+}
+
+/// The drafts of `account` that say they are on their way and have nothing queued to send them.
+pub async fn stranded(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<DraftId>, StoreError> {
+    let rows = sqlx::query(STRANDED)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| id_of(row, "id", DraftId::from_uuid, "draft"))
+        .collect()
 }
 
 /// The conversations of `account` with a reply that has not left, from whichever account, and how

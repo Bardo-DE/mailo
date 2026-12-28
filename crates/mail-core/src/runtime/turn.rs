@@ -46,12 +46,7 @@ pub(crate) async fn turn(
     // The wait is the system's, so it has a thread that may block. Left waiting by a cancel, it
     // gives its turn back as soon as it has it.
     let waiting = tokio::task::spawn_blocking(move || {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(path)?;
+        let file = open(path)?;
         file.lock()?;
         Ok::<_, std::io::Error>(Turn(file))
     });
@@ -62,6 +57,30 @@ pub(crate) async fn turn(
             .unwrap_or_else(|stopped| Err(std::io::Error::other(stopped)))
             .or_log("an outbox's turn could not be taken")),
     }
+}
+
+/// `account`'s turn if nobody has it, without waiting for it: for what may only be done while no
+/// one is sending. `None` when it is held, and when the system gives no lock, which is logged.
+pub(crate) fn free_turn(store: &Store, account: &AccountId) -> Option<Turn> {
+    let file = open(path(store, account)).or_log("an outbox's turn could not be opened")?;
+    match file.try_lock() {
+        Ok(()) => Some(Turn(file)),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(std::fs::TryLockError::Error(why)) => {
+            log::warn!("an outbox's turn could not be taken: {why}");
+            None
+        }
+    }
+}
+
+/// The lock file at `path`, made if there is none.
+fn open(path: PathBuf) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
 }
 
 /// The database's own name first, so it is plain whose file it is. An account id is safe in a file
@@ -105,5 +124,16 @@ mod tests {
             turn(&store, &one, &cancel).await,
             Err(RuntimeError::Cancelled)
         ));
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_is_held_is_not_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("mail.db")).await.unwrap();
+        let one = AccountId::parse("one").unwrap();
+        let held = turn(&store, &one, &CancellationToken::new()).await.unwrap();
+        assert!(free_turn(&store, &one).is_none());
+        drop(held);
+        assert!(free_turn(&store, &one).is_some());
     }
 }

@@ -6,10 +6,11 @@
 //!
 //! A page with a Save button says what it holds with [`use_unsaved`]; whatever would take it off
 //! screen (its back button, the sidebar, another window's request) goes through [`leave`], and
-//! closing the window asks too ([`use_ask_before_closing`]).
+//! closing the window asks too (`Guard::may_close`, through `mail_ui_kit::ending::use_ending`).
 //! Going back after Save or Delete does not: there is nothing left to lose.
 
 use dioxus::prelude::*;
+use mail_ui_kit::ending::Ending;
 use mail_ui_model::copy;
 use std::rc::Rc;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
@@ -58,7 +59,7 @@ impl Guard {
 
     /// Whether the window may close now. While a page holds changes it may not: the question
     /// goes up, and Discard Changes calls `close`.
-    fn may_close(mut self, close: impl Fn() + 'static) -> bool {
+    pub(crate) fn may_close(mut self, close: impl Fn() + 'static) -> bool {
         match self.holding() {
             Edits::Kept => true,
             Edits::Unsaved => {
@@ -70,6 +71,9 @@ impl Guard {
 
     fn keep_editing(mut self) {
         self.parked.set(None);
+        if let Some(ending) = try_consume_context::<Ending>() {
+            ending.kept_editing();
+        }
     }
 
     fn discard(mut self) {
@@ -78,20 +82,6 @@ impl Guard {
             go();
         }
     }
-}
-
-/// Hold the window open when the person closes it with changes unsaved, and ask; Discard
-/// Changes then closes it. One per window.
-pub(crate) fn use_ask_before_closing(guard: Guard) {
-    let window = ui_blitz::use_window_handle();
-    ui_blitz::use_close_request(move || {
-        let window = window.clone();
-        guard.may_close(move || {
-            if let Some(window) = &window {
-                window.close();
-            }
-        })
-    });
 }
 
 /// Say what this page holds: `edits` is asked when something would leave it.
@@ -130,6 +120,22 @@ pub(crate) fn leave(go: impl Fn() + 'static) {
 #[component]
 pub(crate) fn AskBeforeLeaving() -> Element {
     let guard = use_context::<Guard>();
+    // A quit asked for while this question is up waits for it to be answered.
+    let ending = use_hook(try_consume_context::<Ending>);
+    use_effect({
+        let ending = ending.clone();
+        move || {
+            let up = guard.parked.read().is_some();
+            if let Some(ending) = &ending {
+                ending.unsaved_question(up);
+            }
+        }
+    });
+    use_drop(move || {
+        if let Some(ending) = ending {
+            ending.unsaved_question(false);
+        }
+    });
     if guard.parked.read().is_none() {
         return rsx! {};
     }

@@ -80,8 +80,8 @@ pub(crate) trait Access: Send + Sync {
         Box::pin(std::future::ready(Ok(None)))
     }
 
-    /// Try the account's password against its server, as a pass would, and say what it
-    /// answered. Only the two that sign in with one (IMAP, POP3) have anything to try.
+    /// Try the account's password or token against its server, as a pass would, and say what it
+    /// answered. The three that sign in with one (IMAP, POP3, JMAP) have something to try.
     fn check_sign_in<'a>(&'a self, _run: &'a Run<'a>) -> Answer<'a, (), CoreError> {
         Box::pin(std::future::ready(Ok(())))
     }
@@ -145,10 +145,9 @@ fn verdict(run: &Run<'_>, asked: Result<impl Sized, RuntimeError>) -> Result<(),
         .account
         .plan
         .incoming
-        .host()
-        // Only IMAP and POP3 check a sign-in, and both always name a host.
-        .unwrap_or_default()
-        .to_owned();
+        .served_from()
+        // A sign-in is tried only where there is a host (`check_sign_in`).
+        .unwrap_or_default();
     let login = run.account.plan.username();
     match asked {
         Ok(_) => Ok(()),

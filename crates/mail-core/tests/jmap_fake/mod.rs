@@ -60,6 +60,8 @@ pub struct State {
     /// The `type` and `description` of the refusal `EmailSubmission/set` answers with, in place
     /// of accepting the submission; `None` accepts it.
     pub refuse_submission: Option<(String, String)>,
+    /// `EmailSubmission/set` answers with the method error `serverPartialFail`.
+    pub partly_fail_submission: bool,
     /// The one bearer token accepted, in place of the password.
     pub token: Option<String>,
     /// An email `Email/set` refuses to change or destroy, with `forbidden`.
@@ -70,6 +72,9 @@ pub struct State {
     pub oldest: u64,
     /// Most ids `Email/changes` answers in one call; no limit when `None`.
     pub changes_per_call: Option<usize>,
+    /// The newest email listed is destroyed as another client would, before the next page of a
+    /// listing is answered.
+    pub vanish_mid_listing: bool,
     next: u64,
 }
 
@@ -466,13 +471,27 @@ fn method(
             "hasMoreChanges": false, "created": [], "updated": [], "destroyed": []
         })),
         "Email/query" => {
+            let position = args["position"].as_u64().unwrap_or(0) as usize;
+            if position > 0
+                && args["filter"].get("hasKeyword").is_none()
+                && std::mem::take(&mut state.vanish_mid_listing)
+            {
+                let newest = state
+                    .emails
+                    .iter()
+                    .filter(|e| matches(state, e, &args["filter"]))
+                    .max_by(|a, b| a.received.cmp(&b.received))
+                    .map(|e| e.id.clone());
+                if let Some(id) = newest {
+                    state.destroy(&id);
+                }
+            }
             let mut matching: Vec<&Email> = state
                 .emails
                 .iter()
                 .filter(|e| matches(state, e, &args["filter"]))
                 .collect();
             matching.sort_by(|a, b| b.received.cmp(&a.received));
-            let position = args["position"].as_u64().unwrap_or(0) as usize;
             let limit = args["limit"].as_u64().unwrap_or(100) as usize;
             let ids: Vec<&str> = matching
                 .iter()
@@ -482,7 +501,8 @@ fn method(
                 .map(|e| e.id.as_str())
                 .collect();
             one(json!({
-                "accountId": ACCOUNT_ID, "queryState": "q", "canCalculateChanges": false,
+                "accountId": ACCOUNT_ID, "queryState": format!("q{}", state.state),
+                "canCalculateChanges": false,
                 "position": position, "total": matching.len(), "ids": ids
             }))
         }
@@ -603,6 +623,7 @@ fn method(
                 json!({ "accountId": ACCOUNT_ID, "newState": state.email_state(), "created": made }),
             )
         }
+        "EmailSubmission/set" if state.partly_fail_submission => error("serverPartialFail"),
         "EmailSubmission/set" => {
             let mut made = Map::new();
             let mut refused = Map::new();
@@ -687,6 +708,10 @@ fn method(
 
 fn apply_patch(email: &mut Email, patch: &Value) {
     for (path, value) in patch.as_object().unwrap() {
+        if path == "mailboxIds" {
+            email.mailboxes = value.as_object().unwrap().keys().cloned().collect();
+            continue;
+        }
         let (list, key) = match path.split_once('/') {
             Some(("keywords", k)) => (&mut email.keywords, k),
             Some(("mailboxIds", m)) => (&mut email.mailboxes, m),

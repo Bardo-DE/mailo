@@ -170,6 +170,7 @@ pub fn refused(error: &RemoveError) -> String {
         RemoveError::Unknown => copy::errors::ACCOUNT_ALREADY_GONE.to_owned(),
         RemoveError::Local => copy::errors::LOCAL_NOT_REMOVABLE.to_owned(),
         RemoveError::Keyring(_) => copy::errors::KEYRING_WOULD_NOT_FORGET.to_owned(),
+        RemoveError::Sending => copy::errors::STILL_SENDING.to_owned(),
         RemoveError::Store(why) => copy::errors::nothing_removed(why),
     }
 }

@@ -10,8 +10,9 @@
 //!
 //! Server work is never a step the person takes: every save (a rule kept, switched, moved or
 //! deleted, the vacation reply kept) puts the account's script on its server as `mailo sieve
-//! push` does ([`server`]), and only a failure is said, at the head of the page. An account
-//! whose server runs no rules keeps them here, and nothing is said.
+//! push` does ([`server`]), and only what the server did not take or will not run is said, at
+//! the head of the page. An account whose server runs no rules keeps them here, and nothing is
+//! said.
 //!
 //! The pages are the UI kit's `PaneStack`; which are shown is the window's `Shell` (`rules_pane`).
 
@@ -37,6 +38,7 @@ use list::RulesList;
 use mail_core::client::rules::server::AwayServer;
 use mail_domain::AccountId;
 use mail_domain::Rule;
+use mail_proto::sieve::NotRunning;
 use mail_ui_kit::common::Told;
 use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::files::{Phase, run};
@@ -185,7 +187,7 @@ fn apply(rule: Rule, phase: Signal<Phase>, mut running: Signal<String>) {
 }
 
 /// Put `row`'s rules and vacation reply on its server, when it has one that runs them, in a task of
-/// the window's, saying only a failure, in `said`.
+/// the window's, saying only what did not get there to run, in `said`.
 fn push(row: AccountRow, mut said: Said) {
     if let Err(why) = reach(&row.plan) {
         log::debug!("{}: no server to put the rules on: {why}", row.address);
@@ -196,10 +198,16 @@ fn push(row: AccountRow, mut said: Said) {
         .unwrap_or_else(Pusher::server)
         .0;
     spawn(async move {
-        let Err(failed) = put(&client, &row, &push, jiff::Timestamp::now()).await else {
-            return;
+        let why = match put(&client, &row, &push, jiff::Timestamp::now()).await {
+            Ok(None) => return,
+            Ok(Some(NotRunning::OtherScript { active })) => {
+                copy::errors::other_script_runs(&active)
+            }
+            Ok(Some(NotRunning::NoVacation)) => copy::errors::NO_SERVER_REPLY.to_owned(),
+            Ok(Some(NotRunning::ReplyNotBegun)) => copy::errors::REPLY_NOT_STARTED.to_owned(),
+            Err(failed) => copy::errors::not_on_server(&failed),
         };
-        said.set(Some(Err(copy::errors::not_on_server(&failed))));
+        said.set(Some(Err(why)));
     });
 }
 

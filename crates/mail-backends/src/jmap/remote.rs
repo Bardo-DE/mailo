@@ -16,8 +16,8 @@ use mail_domain::{
     DeliveryReport, FolderWork, JmapEmailId, JmapMailboxId, MailboxRole, RemoteRef, SystemFlag,
 };
 use mail_proto::jmap::{
-    self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, SUBMISSION, SetResult,
-    Submission,
+    self, CORE, Dsn, EmailSummary, Filed, Identity, Ids, MAIL, Mailboxes, MethodError, SUBMISSION,
+    SetResult, Submission,
 };
 use mail_proto::{ProtoError, Refusal};
 use serde_json::{Map, Value};
@@ -255,15 +255,17 @@ impl Jmap {
             return Ok(Vec::new());
         }
         let found = self.filed(client, Ids::Listed(ids)).await?;
+        let sent = mailboxes.id_for_role(MailboxRole::Sent);
         Ok(found
             .into_iter()
-            .filter(|e| only_in(e, &[trash]))
+            .filter(|e| binned(e, &[trash], sent))
             .map(|e| e.id)
             .collect())
     }
 
     /// The ids of `remotes`, when the server holds every one of them in Trash or Junk and
-    /// nowhere else: what "Delete forever" may destroy with `Email/set` (RFC 8621 §4.6).
+    /// filed nowhere else ([`binned`]): what "Delete forever" may destroy with `Email/set`
+    /// (RFC 8621 §4.6).
     ///
     /// All or none. An email another client has since filed anywhere else is not rubbish any
     /// more, and destroying the rest while refusing it would leave that one gone here and kept
@@ -284,7 +286,8 @@ impl Jmap {
             return Ok(Vec::new());
         }
         let found = self.filed(client, Ids::Listed(ids)).await?;
-        if let Some(kept) = found.iter().find(|e| !only_in(e, &bins)) {
+        let sent = mailboxes.id_for_role(MailboxRole::Sent);
+        if let Some(kept) = found.iter().find(|e| !binned(e, &bins, sent)) {
             return Err(permanent(format!(
                 "email {} is no longer only in Trash or Junk on the server, so nothing was \
                  deleted",
@@ -386,6 +389,14 @@ impl Jmap {
             .call(&[CORE, MAIL, SUBMISSION], &calls)
             .await
             .map_err(Error::after_handing_over)?;
+        // "Some, but not all, expected changes described by the method occurred" (RFC 8620
+        // §3.6.2): of a submission, that it may be on its way.
+        if let Err(MethodError::Refused { kind, .. }) =
+            responses.answer("send", "EmailSubmission/set")
+            && kind == "serverPartialFail"
+        {
+            return Err(Error::Unanswered);
+        }
         let sent = jmap::submitted(&responses).map_err(|e| Error::from(e).after_handing_over())?;
         Ok(at(&sent.email_id))
     }
@@ -471,6 +482,16 @@ pub(super) async fn imported(
         .iter()
         .find_map(|(_, v)| v.get("id").and_then(Value::as_str))
         .map(|id| at(&JmapEmailId::from(id))))
+}
+
+/// Whether `email` is in one of `bins` and filed nowhere else. Sent beside a bin is not a
+/// filing: it records that the message was sent, and a sent message moved to the bin may keep it.
+fn binned(email: &EmailSummary, bins: &[&JmapMailboxId], sent: Option<&JmapMailboxId>) -> bool {
+    email.mailbox_ids.iter().any(|m| bins.contains(&m))
+        && email
+            .mailbox_ids
+            .iter()
+            .all(|m| bins.contains(&m) || Some(m) == sent)
 }
 
 /// Whether `email` is in some of `mailboxes` and no other.

@@ -11,12 +11,12 @@ use jiff::{SignedDuration, Timestamp};
 use mail_core::Store;
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::RuntimeError;
-use mail_core::runtime::sending::{
-    Begun, Login, Outcome, Then, begin, mark_draft, settle, stopped,
-};
+use mail_core::runtime::pass;
+use mail_core::runtime::sending::{Begun, Login, Outcome, Then, begin, recover, settle, stopped};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_proto::{ProtoError, Refusal};
+use mail_store::outbox::Settle;
 use proptest::prelude::*;
 use std::collections::HashMap;
 use tempfile::TempDir;
@@ -164,6 +164,65 @@ async fn waiting(store: &Store) -> Vec<DraftId> {
         .collect()
 }
 
+/// Whether `draft` says that it may have been sent, and waits for the person.
+async fn may_have_been_sent(store: &Store, draft: DraftId) -> bool {
+    let held = in_read!(store, |read| mail_core::read::draft(&mut read, draft)
+        .await
+        .unwrap());
+    matches!(
+        held.map(|draft| draft.state),
+        Some(SendState::Failed { reason, retry: Retry::Unanswered })
+            if reason.contains("may have been sent")
+    )
+}
+
+/// What a process that ended mid-send left is settled from the store alone: an attempt begun, and
+/// a draft on its way with nothing queued to send it.
+#[tokio::test]
+async fn what_an_ended_process_was_sending_waits_for_the_person() {
+    let (_dir, store, drafts) = queued(3).await;
+    let entries = due(&store, start()).await;
+    begin(&store, entries[0].id, drafts[0], start())
+        .await
+        .unwrap();
+    in_write!(store, |write| {
+        mail_store::outbox::settle(&mut write, entries[1].id, Settle::Ok, start())
+            .await
+            .unwrap();
+        mail_store::draft::set_state(&mut write, drafts[1], &SendState::Sending, start())
+            .await
+            .unwrap();
+    });
+
+    recover(&store, start()).await.unwrap();
+
+    assert!(may_have_been_sent(&store, drafts[0]).await);
+    assert!(may_have_been_sent(&store, drafts[1]).await);
+    assert_eq!(
+        waiting(&store).await,
+        [drafts[2]],
+        "one never begun goes as before"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_send_is_dropped_with_its_drafts_word_of_it_or_not_at_all() {
+    let (_dir, store, drafts) = queued(1).await;
+    let entry = due(&store, start()).await.remove(0);
+    begin(&store, entry.id, drafts[0], start()).await.unwrap();
+    mail_store::testing::refuse_draft_ends(&store).await;
+
+    let refused = Settle::Failed {
+        reason: "550 no".to_owned(),
+        retry: Retry::Fatal,
+    };
+    pass::settle(&store, &account(), entry.id, refused, start())
+        .await
+        .expect_err("the draft cannot be told");
+
+    assert_eq!(waiting(&store).await, drafts);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -196,25 +255,15 @@ proptest! {
                         None => Outcome::Accepted,
                         Some(error) => Outcome::Refused { error, done: Vec::new(), said: String::new() },
                     };
-                    let settled = settle(&entry.op, login.0, outcome, now);
-                    let mut kept = None;
+                    let settled = settle(&entry.op, login.0, outcome);
                     for step in &settled.then {
                         match step {
                             Then::SettleRow(row) => {
-                                in_write!(store, |write| mail_store::outbox::settle(
-                                    &mut write,
-                                    entry.id,
-                                    row.clone(),
-                                    now
-                                )
-                                .await
-                                .unwrap());
+                                pass::settle(&store, &account(), entry.id, row.clone(), now)
+                                    .await
+                                    .unwrap();
                             }
-                            Then::Stopped => stopped(&store, entry.id).await.unwrap(),
-                            Then::KeepSentCopy => kept = None,
-                            Then::Mark(draft, mark) => {
-                                mark_draft(&store, *draft, mark.clone().state(kept), now).await;
-                            }
+                            Then::Stopped => stopped(&store, entry.id, now).await.unwrap(),
                             Then::KeepUpload | Then::MarkParent(_) | Then::DropDraftCopies(_) => {}
                         }
                     }

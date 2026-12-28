@@ -14,8 +14,9 @@
 
 mod settle;
 
-pub use settle::{Login, Mark, Outcome, Settled, Then, settle};
+pub use settle::{Login, Outcome, Settled, Then, settle};
 
+use crate::runtime::turn::free_turn;
 use crate::runtime::{Logged, RuntimeError};
 use jiff::Timestamp;
 use mail_auth::TokenSource;
@@ -30,7 +31,8 @@ use mail_domain::{
 use mail_net::NetError;
 use mail_net::time::Clock;
 use mail_proto::SizeLimit;
-use mail_store::{Store, StoreError};
+use mail_store::outbox::Settle;
+use mail_store::{Store, StoreError, Write};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -147,30 +149,36 @@ pub(crate) async fn keep_limit(store: &Store, account: &AccountId, limit: &SizeL
     kept.or_log("the submission server's size limit could not be kept");
 }
 
-/// Keep `sent`, the message as it went at `at`, as `how` says: here in Sent
-/// ([`crate::runtime::assemble::sent`]), or queued as an upload into the server's Sent mailbox so
-/// that going offline or a refusal retries it like any other operation.
+/// A message a server has accepted, and where the copy of it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SentMail {
+    pub how: SentCopy,
+    /// The bytes the server was handed.
+    pub bytes: Vec<u8>,
+    pub rcpt_to: Vec<String>,
+}
+
+/// Keep `sent`, which went at `at`, as it says: here in Sent ([`crate::runtime::assemble::sent`]),
+/// or queued as an upload into the server's Sent mailbox so that going offline or a refusal
+/// retries it like any other operation.
 ///
 /// The copy names the blind recipients in a `Bcc` field (RFC 5322 §3.6.3): the transmitted bytes
 /// never had one, and the sender's copy should. The stored message when kept here; `None` for an
-/// upload, which a sync finds in Sent.
+/// upload, which a sync finds in Sent. The caller commits.
 pub(crate) async fn keep_sent(
-    store: &Arc<Store>,
+    write: &mut Write,
     account: &AccountId,
-    how: &SentCopy,
-    sent: &[u8],
-    rcpt_to: &[String],
+    sent: &SentMail,
     at: Timestamp,
 ) -> Result<Option<MessageId>, RuntimeError> {
-    let copy = mail_domain::mime::with_blind(sent, rcpt_to);
-    match how {
+    let copy = mail_domain::mime::with_blind(&sent.bytes, &sent.rcpt_to);
+    match &sent.how {
         SentCopy::Server => Ok(None),
-        SentCopy::Here => crate::runtime::assemble::sent(store, account.clone(), copy, at).await,
+        SentCopy::Here => crate::runtime::assemble::sent(write, account.clone(), copy, at).await,
         SentCopy::Upload(path) => {
-            let mut write = store.write().await?;
-            let raw = mail_store::blob::put(&mut write, &copy).await?;
+            let raw = mail_store::blob::put(write, &copy).await?;
             crate::write::enqueue(
-                &mut write,
+                write,
                 account,
                 mail_domain::RemoteIntent::Append {
                     mailbox: MailboxRef {
@@ -190,10 +198,54 @@ pub(crate) async fn keep_sent(
                 at,
             )
             .await?;
-            write.commit().await?;
             Ok(None)
         }
     }
+}
+
+/// How an attempt ends that was handed over and never answered: the server may have the message.
+pub(crate) fn unanswered() -> RuntimeError {
+    mail_backends::Error::Unanswered.into()
+}
+
+/// Settle what a process that ended mid-send left, in every account, at `now`. It needs no server,
+/// so it is done for a paused account too, and before anything is connected to.
+///
+/// An attempt begun and never written down as ended may have reached the server, and so may a
+/// draft that says it is on its way with nothing queued to send it: each says so
+/// ([`Retry::Unanswered`]) and is the person's to decide. An account whose turn is held is being
+/// sent from at this moment, and is left alone.
+pub async fn recover(store: &Store, now: Timestamp) -> Result<(), StoreError> {
+    let accounts = {
+        let mut read = store.read().await?;
+        mail_store::outbox::accounts_sending(&mut read).await?
+    };
+    for account in accounts {
+        let Some(_turn) = free_turn(store, &account) else {
+            continue;
+        };
+        let begun = {
+            let mut read = store.read().await?;
+            mail_store::outbox::begun(&mut read, &account).await?
+        };
+        for id in begun {
+            let how = Settle::Failed {
+                reason: unanswered().to_string(),
+                retry: Retry::Unanswered,
+            };
+            crate::runtime::pass::settle(store, &account, id, how, now).await?;
+        }
+        let mut write = store.write().await?;
+        for draft in mail_store::draft::stranded(&mut write, &account).await? {
+            let failed = SendState::Failed {
+                reason: unanswered().to_string(),
+                retry: Retry::Unanswered,
+            };
+            mail_store::draft::set_state(&mut write, draft, &failed, now).await?;
+        }
+        write.commit().await?;
+    }
+    Ok(())
 }
 
 /// What a submission about to be made finds.
@@ -237,34 +289,20 @@ pub async fn begin(
     Ok(Begun::Now)
 }
 
-/// Write down that entry `id`, begun, was stopped before the server had it, so that it goes again.
-pub async fn stopped(store: &Store, id: OutboxId) -> Result<(), StoreError> {
+/// Write down that entry `id`, begun, was stopped before the server had it, so that it goes again:
+/// the row no longer begun and its draft queued, in one write.
+pub async fn stopped(store: &Store, id: OutboxId, now: Timestamp) -> Result<(), StoreError> {
     let mut write = store.write().await?;
     mail_store::outbox::set_begun(&mut write, id, false).await?;
+    if let Some(entry) = mail_store::outbox::get(&mut write, id).await?
+        && let ProtoOp::Submit { draft, .. } = entry.op
+        // A redirect or a receipt is queued under a draft that is not kept.
+        && mail_store::draft::get(&mut write, draft).await?.is_some()
+    {
+        mail_store::draft::set_state(&mut write, draft, &SendState::Queued, now).await?;
+    }
     write.commit().await?;
     Ok(())
-}
-
-/// Record where a draft got to, without letting that record fail the drain.
-///
-/// A missing draft is not an error worth propagating: the user may have deleted it while the
-/// outbox was backed off, and the message either was or was not accepted regardless. Failing
-/// here would leave the outbox entry settled and the pass reporting an error about something
-/// nobody is waiting on.
-pub async fn mark_draft(
-    store: &mail_store::Store,
-    draft: DraftId,
-    state: SendState,
-    now: Timestamp,
-) {
-    let written = async {
-        let mut write = store.write().await?;
-        mail_store::draft::set_state(&mut write, draft, &state, now).await?;
-        write.commit().await?;
-        Ok::<(), mail_store::StoreError>(())
-    }
-    .await;
-    crate::runtime::pass::note_state(written);
 }
 
 /// Marks what `draft`, accepted by its server, answers or forwards: on the message here, and

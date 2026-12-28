@@ -23,7 +23,8 @@ depends=('fontconfig' 'gcc-libs' 'glibc')
 makedepends=('rust' 'cargo' 'cmake' 'clang' 'perl' 'python')
 optdepends=('xdg-desktop-portal: opening a saved file in the app you chose for it'
             'xdg-utils: opening a saved file when nothing else answers'
-            'noto-fonts-cjk: Chinese, Japanese and Korean mail when printed')
+            'noto-fonts-cjk: Chinese, Japanese and Korean mail when printed'
+            'zenity: the window that says why mailo could not start')
 options=('!lto')
 
 _root() { cd "$startdir/.." && pwd; }

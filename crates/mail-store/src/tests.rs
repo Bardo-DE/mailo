@@ -69,14 +69,14 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     sqlx::raw_sql(
         "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
          ALTER TABLE message DROP COLUMN via_list; \
-         ALTER TABLE outbox DROP COLUMN begun; PRAGMA user_version = 13",
+         ALTER TABLE outbox DROP COLUMN begun; DROP TABLE vacation_off; DROP TABLE relisting; PRAGMA user_version = 13",
     )
     .execute(write.connection())
     .await
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 15);
+    assert_eq!(migrate::MIGRATIONS.len(), 17);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();

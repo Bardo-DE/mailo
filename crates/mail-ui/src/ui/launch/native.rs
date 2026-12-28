@@ -10,6 +10,7 @@
 use super::{Opening, Shell, ShellRoot};
 use dioxus::prelude::*;
 use mail_ui_kit::appearance::WindowDirs;
+use mail_ui_kit::ending::{Ending, LastWindow, Ways, carried_after_quit};
 use mail_ui_kit::fetching::delegate::{Delegate, WatchLock};
 use mail_ui_kit::fetching::live::Listener;
 use mail_ui_kit::original::Original;
@@ -101,6 +102,52 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // How the app opens its main window again, from a thread that is not the window's.
     let app = ui_blitz::AppHandle::new();
     let stays = resident.stays;
+    // The login item's platform, where this window has one: the item is the machine's one and
+    // watches the default Profile.
+    let items = mail_os::login_item::platform().filter(|_| profile.is_default());
+    // Every way out of the program, and what is asked on it while mail has not left.
+    let ending = {
+        let carried_by = dirs.as_ref().map(mail_ui_kit::prefs::file_in);
+        let has_items = items.is_some();
+        let delegate = Delegate::server(lock.clone());
+        let last = if stays {
+            LastWindow::Stays
+        } else {
+            LastWindow::Ends
+        };
+        let carried = move || {
+            let login = has_items.then(|| {
+                carried_by
+                    .as_ref()
+                    .map(|file| mail_ui_model::settings::load(file).sync.while_quit)
+                    // No settings to read: the switch is off, as a new one is.
+                    .unwrap_or_default()
+            });
+            carried_after_quit(login, (delegate.0)(), last)
+        };
+        let (asks, ends, opens) = (app.clone(), app.clone(), app.clone());
+        let ways = Ways {
+            ask_to_end: Box::new(move || {
+                if let Err(why) = asks.ask_to_quit() {
+                    log::warn!("quitting: {why}");
+                }
+            }),
+            end: Box::new(move || {
+                if let Err(why) = ends.quit() {
+                    log::warn!("quitting: {why}");
+                }
+            }),
+            open_window: Box::new(move || {
+                if let Err(why) = opens.open_window(
+                    ui_blitz::WindowSpec::new(TITLE, size()),
+                    super::ReopenedRoot,
+                ) {
+                    log::warn!("opening a window to ask before quitting: {why}");
+                }
+            }),
+        };
+        Ending::new(client.clone(), runtime.clone(), last, carried, ways)
+    };
     let config = AppConfig::new(TITLE, size())
         .with_runtime(runtime.clone())
         .with_last_window(resident.last_window())
@@ -130,6 +177,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
             mail_os::profile_window::open,
         )))
         .with_context(report)
+        .with_context(ending)
         .with_context(icons)
         .with_context(found)
         // The count of the configuration files a window writes (key bindings, Spaces).
@@ -174,7 +222,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // Handed the switch as it stands once now, so an item made by a mailo since moved names the
     // program where it is. The item is the machine's one and watches the default Profile, so only
     // that Profile's window has the switch.
-    let config = match mail_os::login_item::platform().filter(|_| profile.is_default()) {
+    let config = match items {
         Some(items) => {
             if while_quit == Some(mail_ui_model::settings::WhileQuit::On) {
                 let kept = items.clone();

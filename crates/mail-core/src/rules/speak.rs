@@ -10,7 +10,7 @@ use super::guard;
 use crate::error::{CoreError, Logged};
 use crate::rules::RuleError;
 use jiff::Timestamp;
-use mail_domain::{Address, EmailAddress, Message, MessageId, ReplyScope, RuleAction};
+use mail_domain::{Address, EmailAddress, Message, MessageId, RuleAction};
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
 use mail_logic::compose::Leaves;
 use mail_logic::compose::Writing;
@@ -188,15 +188,7 @@ async fn reply(
         return Ok(());
     }
     let mut write = store.write().await?;
-    let draft = crate::compose::draft_reply(
-        &mut write,
-        one.message,
-        ReplyScope::Sender,
-        &kept.text,
-        now,
-        &Writing::PLAIN,
-    )
-    .await?;
+    let draft = crate::compose::draft_auto_reply(&mut write, one.message, &kept.text, now).await?;
     write.commit().await?;
     send(store, draft, now).await
 }
@@ -205,7 +197,7 @@ async fn reply(
 mod tests {
     use super::*;
     use crate::support_tests::account;
-    use mail_domain::{ReadState, RuleId, Star};
+    use mail_domain::{ReadState, ReplyScope, RuleId, Star};
 
     const PERSON: &str = "Return-Path: <a@b.c>\r\n\r\nShall we?";
 

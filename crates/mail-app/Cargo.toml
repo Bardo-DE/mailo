@@ -29,7 +29,7 @@ keyring (the Secret Service)."""
 # run time (X11 or Wayland, xkbcommon, Vulkan or EGL) is only recommended: the command line works
 # without it, and apt installs what is recommended unless told not to.
 depends = "$auto"
-recommends = "xdg-desktop-portal, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libegl1"
+recommends = "xdg-desktop-portal, libwayland-client0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libegl1, zenity"
 assets = [
     ["target/release/mailo", "usr/bin/", "755"],
     ["../../packaging/io.github.PoHsuanLai.mailo.desktop", "usr/share/applications/", "644"],
@@ -69,6 +69,7 @@ assets = [
 # As the .deb's: what the window opens at run time.
 [package.metadata.generate-rpm.recommends]
 xdg-desktop-portal = "*"
+zenity = "*"
 libwayland-client = "*"
 libX11 = "*"
 libX11-xcb = "*"

@@ -13,6 +13,7 @@ use mail_net::NetError;
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 /// Messages per delta page, asked for with `Prefer: odata.maxpagesize`.
@@ -28,8 +29,13 @@ const BATCH: usize = 20;
 
 /// The objects in an answer's `value` list. An answer without one holds none.
 pub(super) fn values(answer: &Value) -> impl Iterator<Item = &Value> {
+    values_of(answer, "value")
+}
+
+/// The objects in the list `answer` has under `name`, if it has one.
+fn values_of<'a>(answer: &'a Value, name: &str) -> impl Iterator<Item = &'a Value> {
     answer
-        .get("value")
+        .get(name)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -88,7 +94,12 @@ impl Graph {
                 None => described.push((remote, item.clone())),
             }
         }
-        self.properties(&mut described).await?;
+        self.complete(&mut described).await?;
+        // What could not be read whole is never stored as a message, only its state where it
+        // says all of that.
+        let (described, partial): (Vec<_>, Vec<_>) = described
+            .into_iter()
+            .partition(|(_, item)| entry::whole(item));
         let cursor = |link: &str| SyncCursor::Graph {
             delta_link: link.to_owned(),
         };
@@ -98,31 +109,42 @@ impl Graph {
                 .map(|(remote, item)| entry::message(remote, &item))
                 .collect(),
             gone,
+            seen: partial
+                .into_iter()
+                .filter_map(|(remote, item)| entry::state(remote, &item))
+                .collect(),
             next: match (
                 text(&page, "@odata.deltaLink"),
                 text(&page, "@odata.nextLink"),
             ) {
                 (None, Some(next)) => Next::Since(cursor(next)),
-                // With neither there is nowhere to go on from: this page is asked again.
-                (end, _) => Next::End {
-                    cursor: cursor(end.unwrap_or(&url)),
+                (Some(end), _) => Next::End {
+                    cursor: cursor(end),
                     holds: None,
                 },
+                // Nowhere to go on from, and not the end of anything: this page is asked again.
+                (None, None) => {
+                    return Err(Error::Proto(mail_proto::ProtoError::Malformed(
+                        "Microsoft Graph's delta page: no link to go on from".to_owned(),
+                    )));
+                }
             },
             ..Page::only(Next::Expired)
         })
     }
 
-    /// Each message's size and threading headers, added to its delta entry.
+    /// Each delta entry made whole, with the message's size and threading headers.
     ///
-    /// Graph keeps them as extended properties, and a delta query refuses to expand those (`400
-    /// Parsing OData Select and Expand failed`), so they are asked of each message on its own,
-    /// twenty to a `$batch`. A message that has gone since the delta named it keeps what the
-    /// delta said, and the next delta says it left.
-    async fn properties(&self, described: &mut [(RemoteRef, Value)]) -> Result<(), Error> {
+    /// A delta gives only what changed of a message it has named before, and refuses to expand
+    /// the extended properties Graph keeps those two as (`400 Parsing OData Select and Expand
+    /// failed`), so each message is asked on its own, twenty to a `$batch`. Where that fails an
+    /// entry keeps what the delta said, unless it is not whole and the failure may pass: then the
+    /// page fails and is asked again. One that has gone since the delta named it keeps what was
+    /// said, and the next delta says it left.
+    async fn complete(&self, described: &mut [(RemoteRef, Value)]) -> Result<(), Error> {
         let url = self.client.batch();
         let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("$select", "id")
+            .append_pair("$select", SELECT)
             .append_pair("$expand", EXPAND)
             .finish();
         for chunk in described.chunks_mut(BATCH) {
@@ -146,25 +168,46 @@ impl Graph {
                 continue;
             };
             let answered = read_json(answered, "batch answer").await?;
-            for response in answered
-                .get("responses")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
+            for response in values_of(&answered, "responses") {
                 let n = response
                     .get("id")
                     .and_then(Value::as_str)
                     // An id this batch did not send names no message here: there is nothing to fill.
                     .and_then(|n| n.parse::<usize>().ok());
-                let ok = response.get("status").and_then(Value::as_u64) == Some(200);
-                let found = response
-                    .get("body")
-                    .and_then(|b| b.get("singleValueExtendedProperties"));
-                if let (Some(n), true, Some(found)) = (n, ok, found)
-                    && let Some((_, item)) = chunk.get_mut(n)
+                let Some((_, item)) = n.and_then(|n| chunk.get_mut(n)) else {
+                    continue;
+                };
+                // A response with no status is no answer.
+                let status = response
+                    .get("status")
+                    .and_then(Value::as_u64)
+                    // a number that is no HTTP status is none
+                    .and_then(|status| u16::try_from(status).ok());
+                let found = response.get("body").and_then(Value::as_object);
+                if let (Some(200), Some(found), Some(entry)) = (status, found, item.as_object_mut())
                 {
-                    item["singleValueExtendedProperties"] = found.clone();
+                    for (name, value) in found {
+                        entry.insert(name.clone(), value.clone());
+                    }
+                } else if let Some(status @ (429 | 500..=599)) = status
+                    && !entry::whole(item)
+                {
+                    let after = response
+                        .get("headers")
+                        .and_then(|headers| headers.get("Retry-After"))
+                        .and_then(Value::as_str)
+                        // a wait that is no number of seconds is none given
+                        .and_then(|seconds| seconds.parse().ok())
+                        .map(Duration::from_secs);
+                    let said = response.get("body").map(Value::to_string);
+                    return Err(GraphError::refused(
+                        Asked::Mail,
+                        status,
+                        // a refusal with no body says nothing more than its status
+                        &said.unwrap_or_default(),
+                        after,
+                    )
+                    .into());
                 }
             }
         }
@@ -421,5 +464,62 @@ impl Pull for Graph {
             }
             Got { got, end: Ok(()) }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::{caps, graph};
+    use super::*;
+    use mail_domain::{ReadState, Star};
+
+    /// A delta entry for a message named before, carrying only what changed.
+    const CHANGED: &str = r#"{"value":[{"id":"G1","isRead":true}],
+        "@odata.deltaLink":"https://graph.invalid/delta?$deltatoken=d2"}"#;
+
+    async fn page_after(batch: (&'static str, &'static str)) -> Result<Page, Error> {
+        let (server, _) = graph(caps(), move |line| match line {
+            "POST /v1.0/$batch" => (batch.0, batch.1.to_owned()),
+            _ => ("200 OK", CHANGED.to_owned()),
+        })
+        .await;
+        // The link is the fake's own, so the page is asked of it.
+        let link = SyncCursor::Graph {
+            delta_link: server.client.url("delta"),
+        };
+        server.delta(INBOX, Start::Since(&link)).await
+    }
+
+    /// A change that says only that a message was read does not say it is unflagged.
+    #[tokio::test]
+    async fn a_change_is_asked_whole_and_what_cannot_be_asked_is_not_guessed() {
+        let whole = page_after((
+            "200 OK",
+            r#"{"responses":[{"id":"0","status":200,"body":{"id":"G1",
+                "receivedDateTime":"2026-09-20T08:00:00Z","subject":"Numbers",
+                "isRead":true,"flag":{"flagStatus":"flagged"}}}]}"#,
+        ))
+        .await
+        .unwrap();
+        let seen = whole.came[0].seen.as_ref().unwrap();
+        assert_eq!((seen.read, seen.star), (ReadState::Read, Star::Starred));
+
+        let refused = page_after((
+            "200 OK",
+            r#"{"responses":[{"id":"0","status":403,"body":{}}]}"#,
+        ))
+        .await
+        .unwrap();
+        assert!(refused.came.is_empty() && refused.seen.is_empty());
+
+        let throttled = page_after((
+            "200 OK",
+            r#"{"responses":[{"id":"0","status":429,"body":{}}]}"#,
+        ))
+        .await;
+        assert!(
+            throttled.is_err(),
+            "the change is asked for again: {throttled:?}"
+        );
     }
 }

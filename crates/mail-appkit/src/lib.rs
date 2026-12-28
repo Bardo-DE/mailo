@@ -1,5 +1,6 @@
 //! What AppKit tells a running mailo that winit does not pass on: a URL the system opens with it
-//! (`mailto:`, `mailo:thread/…`) and a click on its Dock icon while it runs. And the one other
+//! (`mailto:`, `mailo:thread/…`), a click on its Dock icon while it runs, and that it is asked to
+//! quit. And the one other
 //! thing mailo asks of the system that only an unsafe call reaches: its login item ([`login`]),
 //! and the banners it posts to the notification centre and the one delegate that hears their
 //! clicks ([`banner`]). Beside them, the menus winit leaves out of the menu bar ([`menus`]).
@@ -24,6 +25,6 @@ pub mod login;
 pub mod menus;
 mod urls;
 
-pub use delegate::hear_reopen;
+pub use delegate::{hear_quit, hear_reopen};
 pub use eventkit::EventKit;
 pub use urls::hear_urls;
