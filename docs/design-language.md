@@ -1,6 +1,6 @@
 # mailo's design language
 
-This file states what mailo looks like and why. It builds on the UI kit, the design system mailo draws with (`crates/ui/design/00-PRINCIPLES.md`, `34-MODERN-LOOK.md`, `09-ARC-HEURISTICS.md`). The UI kit decides the tokens: type, colour, radii, control sizes, motion. This file decides how mailo puts those to use.
+This file states what mailo looks like and why. It builds on the UI kit, the design system mailo draws with. The UI kit decides the tokens: type, colour, radii, control sizes, motion. This file decides how mailo puts those to use.
 
 When a screen and this file disagree, the screen is wrong. When this file and the UI kit disagree on a value, the UI kit wins.
 
@@ -73,38 +73,25 @@ A new person with one Google account sees only this:
 
 Each added element must name a job from 0.1 and a tier from 0.2. If it can't, it is removed.
 
-### 0.4 Decisions
-
-The owner's decisions (2026-10-14):
+### 0.4 Fixed controls
 
 - The reader toolbar is Reply, Archive, Delete and ⋯.
-- Pin and Star both stay; they share a row's mark slot and sit next to each other in menus.
+- Pin and Star are both there; they share a row's mark slot and sit next to each other in menus.
 - Remind lives only under Send ▾.
 - The composer's subject is 20/700, as the reader's is.
 
-### 0.5 What we take from Arc
+### 0.5 Time, places and windows
 
-We take Arc's ideas, not its look. There is no gradient, no frosted glass and no colour across the window frame. Nothing changes by time alone: mailo never ages out, expires or moves anything on its own, mail or shortcuts. Time acts only where the person set it, as in Snooze, a reminder or Send Later. Clearing up happens only when the person asks: a **Tidy Up…** tool shows exactly which old read Inbox conversations it would archive, and runs only on their say-so, with undo.
-
-Each idea **replaces** something mailo already has. None adds a surface, and the window ends with fewer elements than it had.
-
-| Arc idea | What it replaces in mailo | Net effect |
-| --- | --- | --- |
-| **Where you were is one keystroke away.** Arc keeps the tabs you opened under a divider and archives them by itself. mailo moves nothing by time, so a list like that would only grow; instead ⌘K, with nothing typed, lists Recent: the conversations opened in this Space and the drafts put aside, newest first. | The foot menu's Today list, a Today section in the sidebar, the History and Pinned places, and the account tile row. | Nothing at rest in the sidebar; History stays one step away in ⌘K. |
-| **Favourites.** Pinned people or conversations as a short row of tiles, badged only when unread. | The account tile with its "9" badge and "+". Add Account moves to the Space's menu. | The tile row is shown only once something is pinned. Pin and Star stay side by side, per §0.4. |
-| **⌘K goes anywhere.** One field: empty, it shows Recent (where you were), places and verbs with their keys; typed, it searches mail, and results fill the list. | The list toolbar's separate Search field and mode, the Connections sheet's ⌘K entry, and "Go to" commands repeated elsewhere. | One field for search and navigation. The toolbar's Search icon opens ⌘K. |
-| **Peek is the one preview.** Attachments, inline images, a forwarded message and a link's destination card all open in one overlay; Esc closes it, ⌘↩ opens the item in its app. | The attachment viewer pane, the link hover card and the trust pill's details. | One preview grammar instead of three. |
-| **One row.** A conversation, a draft and a message waiting for its time are the same row, and a click opens any of them: a conversation in the reader, a draft in the composer, a waiting message on a page that says when it leaves and offers Cancel Sending. Each row's actions are its right-click menu. | The row's ⋯, and a scheduled row whose click opened a menu. | Nothing is drawn on a row at rest; what the ⋯ held is the right-click menu, and the opened message's own page. |
-| **One window to write in.** New Message, a `mailto:` link, a forward or a draft opens the composer in the reader column; replies stay inline under the thread. | The small composer window and its "Open in Main Window", and the Focus button. | A second window to find and manage cost more than it gave; Focus goes. |
-| **Spaces are contexts.** A Space holds any accounts (Work: work Gmail plus Exchange). With one Space there is no Space UI at all. | One Space per account, the "Space 1" head and the lone dot. | Space UI only once a second Space exists. |
-| **Chrome recedes.** At rest the reader shows Reply, Archive, Delete and ⋯ (§0.4). The sidebar has no tint gradient. A selection is accent while its list has the keyboard and grey otherwise, as on the Mac. | The reader's other toolbar icons and the sidebar's faint gradient. | Fewer marks. |
-
-Not taken:
-- auto-tidy, gradients, glass, a coloured frame;
-- Boosts, Easels, playful copy, bouncy motion;
-- an icon-rail sidebar;
-- Spaces always shown;
-- close buttons on hover.
+- **Nothing changes by time alone.** mailo never ages out, expires or moves anything on its own, mail or shortcuts. Time acts only where the person set it, as in Snooze, a reminder or Send Later. Clearing up happens only when the person asks: **Tidy Up…** shows exactly which old read Inbox conversations it would archive, and runs only on their say-so, with undo.
+- **Where you were is one keystroke away.** ⌘K, with nothing typed, lists Recent: the conversations opened in this Space and the drafts put aside, newest first. The sidebar holds no list of them; History stays one step away in ⌘K.
+- **Favourites.** Pinned people or conversations are a short row of tiles, badged only when unread, shown only once something is pinned. Add Account is in the Space's menu.
+- **⌘K goes anywhere.** It is one field for search and navigation: empty, it shows Recent, places and verbs with their keys; typed, it searches mail, and results fill the list. The toolbar's Search icon opens it.
+- **Peek is the one preview.** Attachments, inline images, a forwarded message and a link's destination card all open in one overlay; Esc closes it, ⌘↩ opens the item in its app.
+- **One row.** A conversation, a draft and a message waiting for its time are the same row, and a click opens any of them: a conversation in the reader, a draft in the composer, a waiting message on a page that says when it leaves and offers Cancel Sending. Each row's actions are its right-click menu, and nothing is drawn on a row at rest.
+- **One window to write in.** New Message, a `mailto:` link, a forward or a draft opens the composer in the reader column; replies stay inline under the thread.
+- **Spaces are contexts.** A Space holds any accounts (work Gmail plus Exchange). With one Space there is no Space UI at all.
+- **Chrome recedes.** The sidebar has no tint gradient. A selection is accent while its list has the keyboard and grey otherwise, as on the Mac.
+- **Not in mailo:** auto-tidy, gradients, glass, a coloured window frame, playful copy, bouncy motion, an icon-rail sidebar, Spaces always shown, close buttons on hover.
 
 ### 0.6 Folding mail's complexity
 
@@ -161,7 +148,7 @@ These decide most open questions. Apply them in order.
 4. **A toolbar holds at most three actions plus ⋯.** Pick the three this pane is for. The rest go in ⋯ and the right-click menu, and keep their keys.
 5. **Status is transient.** A save, a send or a sync is said once, then the screen returns to rest. Persistent words on screen ("Draft · saving…", "Downloading your mail…") are not allowed. Lasting state lives in one place, such as the sidebar foot's sync mark, as an icon with a tip.
 6. **No decoration that needs a second look.** Remove any element whose only purpose is visual: a badge on a badge, a ring around an avatar, a coloured chip that states nothing new.
-7. **Destructive actions never sit on hover.** They live in the right-click menu, the ⋯ menu or on a key, and come with undo. (Existing rule; see the no-destructive-hover memory.)
+7. **Destructive actions never sit on hover.** They live in the right-click menu, the ⋯ menu or on a key, and come with undo.
 
 ## 3. Layout
 
@@ -205,7 +192,6 @@ These are the UI kit's colours. mailo adds nothing:
   - Toolbar buttons are Large, icon-only, with a tip. Send, in the composer's bar, is a content button: Regular.
   - Content buttons are Regular; dense rows use Small.
   - There is one filled (primary) button per screen; everything else is plain.
-  (Existing rule; see button-size-rule.)
 - **Icons** match the text beside them: 14 in rows, 16 in content, toolbar size in toolbars.
 - **Menus:**
   - Items are verbs in Title Case.
@@ -230,7 +216,7 @@ These are the UI kit's colours. mailo adds nothing:
 
 ## 8. Motion
 
-the UI kit's motion, nothing else:
+The UI kit's motion, nothing else:
 
 - Every animation names a state change.
 - Springs only where a hand touched.

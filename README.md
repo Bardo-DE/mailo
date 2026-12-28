@@ -16,12 +16,10 @@ the least exercised.
 - IMAP, POP3 (with a leave-on-server choice), JMAP, Microsoft Graph, and local-only accounts that
   have no server.
 - Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
-- OAuth sign-in for Google and Microsoft accounts, with an OAuth client id of your own: no
-  registered client id ships with mailo yet. Give one in `MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`
-  where the client has a secret), or in mailo's `oauth.json` in its
-  config folder. Clients set up in the bardo desktop's `clients.toml` are copied there once.
-  Passwords and PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the
-  address where possible.
+- OAuth sign-in for Google and Microsoft accounts, with an OAuth client id of your own, since none
+  ships with mailo ([Google and Microsoft accounts](#google-and-microsoft-accounts)). Passwords and
+  PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the address where
+  possible.
 - Offline use: actions are queued in an outbox and replayed when the server is reachable.
 - `mailo watch` fetches continuously without a window. It waits on IMAP IDLE, JMAP's event stream
   or, through a relay you deploy (`relay/`), Microsoft Graph's change notifications, and polls
@@ -32,6 +30,9 @@ the least exercised.
 - HTML mail is sanitised; remote images are blocked until you allow them (per message or per
   trusted sender). Read receipts are never sent unless you answer one or set Settings › Privacy
   to ask or always.
+- Protect Mail Activity (Settings › Privacy): remote images can be fetched through a relay
+  (go-camo, or the Worker in [`relay/image`](relay/image/README.md)) or a proxy, so senders see
+  its address and not yours.
 - HTML mail is drawn dark in a dark window, unless you keep it light.
 - A warning on a message that imitates someone or whose link goes elsewhere than it says, and
   Report Phishing.
@@ -41,9 +42,14 @@ the least exercised.
   `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
   POP3.
 - Send later (`mailo send --at`, taken back with `mailo unsend`), snooze, and follow-up reminders.
+  A message leaves only while mailo is running: the window, `mailo watch`, or, on macOS and Windows,
+  **Check for mail when quit**.
 - One-click and mailto `List-Unsubscribe`.
 - Import from mbox, Maildir, `.eml`, Apple Mail (an export or its `.emlx` files) and a
-  Thunderbird profile; export; printing (PDF through the system print dialog); BIMI sender logos.
+  Thunderbird profile; export; printing (PDF through the system print dialog).
+- BIMI sender logos, once you add the mark certificate authorities' root certificates as
+  `bimi-roots.pem` in mailo's config folder; none ships with mailo, and the setting for logos
+  appears only once the file is there.
 
 **Search and rules**
 
@@ -74,8 +80,8 @@ the least exercised.
 
 ## Install
 
-Take mailo from [the releases](https://github.com/Bardo-DE/mailo/releases)
-(`.github/workflows/release.yml`). A push to master publishes a **preview**, a pre-release tagged
+Take the [latest stable release](https://github.com/Bardo-DE/mailo/releases/latest), or a preview
+from [all releases](https://github.com/Bardo-DE/mailo/releases) (`.github/workflows/release.yml`). A push to master publishes a **preview**, a pre-release tagged
 `preview-<build>` (the newest five are kept), whose notes list the commits since the one before. A
 tag `vX.Y.Z` drafts a **stable** release with that version's section of `CHANGELOG.md`, published
 by hand. Nothing is released unless the checks (`.github/workflows/ci.yml`) pass on that commit
@@ -83,10 +89,10 @@ and every package installs, starts and uninstalls on a clean machine. Each relea
 
 | OS | Package |
 | --- | --- |
-| macOS (Apple silicon) | `mailo-<version>.dmg` holding `mailo.app`, and the zip the updater takes |
-| Debian, Ubuntu (24.04 or newer) | `mailo-<version>-amd64.deb`, `mailo-<version>-arm64.deb` |
-| Fedora | `mailo-<version>-x86_64.rpm`, `mailo-<version>-aarch64.rpm` |
-| Windows (x64) | `mailo-<version>-x86_64.msi` |
+| macOS 11 or newer (Apple silicon) | `mailo-<version>.dmg` holding `mailo.app`, and the zip the updater takes |
+| Ubuntu 24.04 or newer, Debian 13 or newer (glibc 2.39) | `mailo-<version>-amd64.deb`, `mailo-<version>-arm64.deb` |
+| Fedora and other RPM systems with glibc 2.39 or newer | `mailo-<version>-x86_64.rpm`, `mailo-<version>-aarch64.rpm` |
+| Windows 10 or newer (x64) | `mailo-<version>-x86_64.msi` |
 | Any Linux with Flatpak (x86_64) | `mailo-<version>-x86_64.flatpak` |
 
 and `update.json`, the signed manifest the app's updater reads (the SHA-256 of the files it
@@ -100,19 +106,97 @@ sudo dnf install ./mailo-*.rpm          # Fedora
 flatpak install --user ./mailo-*.flatpak  # Flatpak; the runtime comes from Flathub
 ```
 
-The macOS and Windows packages are unsigned. macOS says the developer cannot be verified: open
-mailo once from Finder with Control-click, Open. Windows SmartScreen warns about an unrecognised
-app: More info, Run anyway.
+The macOS and Windows packages are unsigned.
+
+- **macOS 15 or newer:** open mailo and let macOS refuse it, then go to System Settings › Privacy &
+  Security and press **Open Anyway** ([Apple's instructions](https://support.apple.com/en-us/102445)).
+- **macOS 14 or older:** Control-click `mailo.app` in Finder and choose Open.
+- **Windows:** SmartScreen warns about an unrecognised app: More info, Run anyway.
 
 `./scripts/package.sh` builds the `.deb`, `.rpm` and Flatpak from a checkout.
 `dist/install.sh` installs from a checkout into `/usr/local`
 along with a systemd user unit, `mailo-watch.service`, that runs `mailo watch` from login
 (`dist/install.sh --dry-run` prints every step; `dist/uninstall.sh` removes it again, and leaves
-your mail and settings).
+your mail and settings). Both need Python 3 and
+`cargo install --locked --features cli cargo-about@0.9.3`, which write the third-party notices each
+package carries. [docs/linux.md](docs/linux.md) says what mailo does in a Linux desktop session.
 
 Passwords and tokens are kept in the OS keychain: the login keychain on macOS, the Credential
 Manager on Windows, and on Linux the Secret Service (GNOME Keyring, KWallet, KeePassXC), which
 must be running.
+
+## Google and Microsoft accounts
+
+Signing in to Google or Microsoft takes an OAuth client id, which says which program is asking.
+None ships with mailo, so you register one of your own, once. Without one, Gmail can still be added
+with an [app password](https://support.google.com/accounts/answer/185833): choose Google in Add
+Account, type your address and continue, and when Google sign-in cannot start, take
+**Use App Password**. Microsoft accounts have no such route.
+
+### Google
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), make a project, turn on the
+   Gmail API (and the CardDAV API for contacts), and set up the OAuth consent screen.
+2. Create an OAuth client id of type **Desktop app**. There is no redirect address to register:
+   mailo listens on `http://127.0.0.1` at a port of the moment.
+3. Note its client id and client secret; Google wants both.
+
+The scopes are `https://mail.google.com/` and `email`, plus
+`https://www.googleapis.com/auth/carddav` for contacts. While the project's publishing status is
+**Testing**, add your address as a test user, and expect to sign in again every seven days.
+**In production** has no such limit; Google then warns, as you sign in, that it has not verified
+the app.
+
+### Microsoft
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), under App registrations,
+   register an application. To use an outlook.com or hotmail address, pick the account type that
+   includes personal Microsoft accounts.
+2. Under Authentication, add the **Mobile and desktop applications** platform. Its redirect
+   address is `http://127.0.0.1`, which the portal's box refuses: add it in the app's manifest, as
+   an entry of `replyUrlsWithType`. Any port then matches.
+3. Note the application (client) id. There is no secret.
+
+A work or school account is read and sends through Microsoft Graph, with the delegated permissions
+`Mail.ReadWrite`, `MailboxFolder.ReadWrite`, `Mail.Send`, `MailboxSettings.ReadWrite`, `User.Read`
+and `offline_access`, and `Contacts.Read` for contacts. Your organisation may require an
+administrator's consent. A personal account uses IMAP and SMTP:
+`https://outlook.office.com/IMAP.AccessAsUser.All`,
+`https://outlook.office.com/SMTP.Send`, `offline_access`, `openid` and `User.Read`.
+
+### Where to put it
+
+In `oauth.json` in mailo's config folder, with the rows you need:
+
+```json
+{
+  "registrations": [
+    { "issuer": "google", "client_id": "…", "client_secret": "…" },
+    { "issuer": "microsoft", "client_id": "…" }
+  ]
+}
+```
+
+| System | File |
+| --- | --- |
+| Linux | `~/.config/mailo/oauth.json` (under `$XDG_CONFIG_HOME` if set) |
+| Linux, Flatpak | `~/.var/app/io.github.PoHsuanLai.mailo/config/mailo/oauth.json` |
+| macOS | `~/Library/Application Support/mailo/oauth.json` |
+| Windows | `%APPDATA%\mailo\oauth.json` |
+
+A Microsoft row takes work and school accounts only, unless it also names these addresses, which a
+personal account needs:
+
+```json
+"endpoints": {
+  "auth": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+  "token": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+}
+```
+
+`MAILO_OAUTH_CLIENT_ID` and `MAILO_OAUTH_CLIENT_SECRET` in the environment override the file for
+the provider you are signing in to, and are written to it once the account is added. Then add the
+account in the window, or with `mailo account add you@gmail.com`.
 
 ## Build from source
 
@@ -130,7 +214,8 @@ cargo build --release -p mail-app      # produces target/release/mailo
   time. `cargo test` also wants Noto CJK fonts (`fonts-noto-cjk`), as print tests check which
   regional face CJK mail is set in.
 - **macOS:** Xcode's command line tools. `./packaging/macos/bundle.sh` makes `mailo.app` and the
-  `.dmg` in `target/macos/`.
+  `.dmg` in `target/macos/`. It, `msi.ps1` and the Linux packaging need Python 3 and cargo-about
+  0.9.3 (above).
 - **Windows:** Visual Studio's build tools. `./packaging/windows/msi.ps1` builds with
   `--no-default-features` and makes the MSI with `cargo wix` and `packaging/windows/main.wxs`
   (WiX Toolset v3). It installs `mailo.exe`, for a terminal, and `mailow.exe`, which the Start
@@ -169,7 +254,11 @@ mailo                                 # open the window
 
 `mailo --help` lists every command and `mailo <command> --help` says what each takes. Almost
 everything the window does has one: filing and labelling, drafts, contacts, rules, accounts, and
-`mailo settings` for each of its settings.
+`mailo settings` for each of its settings. `mailo sync` exits 1 when any account could not be
+synced.
+
+If mailo cannot start, it says why in a window. On Linux, when its own window is what cannot start,
+that message needs `zenity`.
 
 ### Adding a mail provider
 
@@ -271,4 +360,6 @@ pass the checks above.
 
 ## Licence
 
-MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`.
+MIT or Apache-2.0, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`. Every package carries
+both, and `THIRD-PARTY-NOTICES.txt` with the licences of the libraries, fonts and data built into
+mailo (`scripts/third-party-notices.py`).

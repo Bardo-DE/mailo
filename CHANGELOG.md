@@ -4,14 +4,14 @@ All notable changes to mailo are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims to follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from the first release.
 
-## [0.1.0] - 2026-12-28
+## [0.1.0] - 2026-12-29
 
 First public release.
 
 ### Help
 
-- The words search understands, each with an example, under the empty search field and from the
-  button beside it.
+- Six example search words under the empty search field, and every word search understands from
+  the button at the end of that line.
 - A sheet of every keyboard shortcut (`?`), with your own keys.
 - On macOS, File and Window menus: ⌘W closes a window and ⌘M minimizes it.
 - Report a Problem: see exactly what would be shared, copy it, and open the issue page. mailo
@@ -20,7 +20,10 @@ First public release.
   `mailo <command> --help` says what each takes, and `mailo completions <shell>` completes them.
   It files, flags and labels conversations, changes drafts and signatures, marks VIPs, blocks
   senders, keeps contact groups and saved searches, sets up accounts, and reads or changes any
-  setting. It works on the same store as the window and does as your settings say.
+  setting. It works on the same store as the window and does as your settings say. `mailo sync`
+  exits 1 when any account could not be synced.
+- A failure to start is shown in a window (on Linux, when mailo's own window cannot start, this
+  needs `zenity`).
 
 ### Accounts and protocols
 
@@ -58,7 +61,11 @@ First public release.
   labels and, with several accounts, which one a message came to.
 - Reader that fits a wide message to the pane, folds older messages in a thread, and shows
   attachments as tiles with previews through anyview.
-- BIMI sender logos, `List-Unsubscribe` (one-click and mailto), and Authentication-Results.
+- Attachments of other kinds than pictures, PDFs, calendars, contacts and messages have previews
+  in the Linux packages only.
+- `List-Unsubscribe` (one-click and mailto) and Authentication-Results. BIMI sender logos, once you
+  give mailo the mark certificate authorities' roots (`bimi-roots.pem`); none ships, and the
+  setting appears only once the file is there.
 - Printing to PDF through the system print dialog.
 
 ### Security
@@ -68,10 +75,14 @@ First public release.
   server.
 - Remote fetches are HTTPS-only (an `http:` image is asked for over `https:`) and refuse
   loopback, private, link-local and `.local` addresses.
+- Protect Mail Activity: remote images can be loaded through a relay (go-camo, or the Worker in
+  `relay/image`) or a proxy, so senders see its address and not yours.
 - Server responses and fetched bodies are read up to a fixed size.
-- Data folders are 0700 and the database, blobs and saved attachments 0600; on macOS attachments
-  carry the quarantine mark. A program or script is never opened from mailo; it is shown in its
-  folder.
+- Data folders are 0700 and the database, blobs and saved attachments 0600; on macOS and Windows
+  attachments carry the system's download mark. A program, script, shortcut or disk image is never
+  opened from mailo; it is shown in its folder.
+- Servers found through DNS are shown before a password is sent to them when they are outside the
+  address's own domain and mailo's listed providers.
 - An S/MIME body decrypted without integrity (AES-CBC) keeps remote content blocked and says it is
   not authenticated.
 
@@ -86,8 +97,12 @@ First public release.
   begun in another program is continued here and the other way round. A mark on each draft says
   whether the server has it. Signed and encrypted drafts stay on this computer.
 - Send asks once when the subject is empty.
+- When the server's answer to a send is lost, the message is not sent again on its own; the draft
+  says it may have been sent.
+- A message waiting to be tried again is read-only until you cancel the send.
 - Send later (`mailo send --at`) and unsend before the time, snooze, and follow-up reminders. A day
-  and a time are picked on wheels, wherever one is asked for.
+  and a time are picked on wheels, wherever one is asked for. A message leaves only while mailo is
+  running: the window, `mailo watch`, or, on macOS and Windows, Check for mail when quit.
 
 ### Search and rules
 
@@ -106,6 +121,7 @@ First public release.
 
 ### Encryption
 
+- A reply to an encrypted message starts with encryption on.
 - OpenPGP: key generation, import and export, sign, encrypt, verify, Autocrypt, WKD lookup.
 - S/MIME: PKCS#12 import, sign, encrypt, decrypt, verify, and a trust list. AES-GCM and AES-CBC
   content encryption are read; triple DES is refused for mail dated after 2023.
@@ -119,15 +135,18 @@ First public release.
 
 ### Import and export
 
-- Import from mbox, Maildir and `.eml`; export of messages.
+- Import from mbox, Maildir, `.eml`, Apple Mail (an export or its `.emlx` files) and a
+  Thunderbird profile; export of messages.
 
 ### Desktop integration
 
 - macOS: `mailo.app` in a `.dmg`, registration for `mailto:` with an offer to become the default
-  mail app, links handed to a running window, Dock reopen, notification centre.
-- Linux: `.deb` and `.rpm`, a desktop entry, freedesktop notifications whose click opens the
-  conversation with an activation token, hand-off to a running window over D-Bus, a systemd user
-  unit for `mailo watch`, and a Flatpak manifest.
+  mail app, links handed to a running window, Dock reopen, notification centre. `mailo.app`
+  updates itself from the signed releases; the other packages do not.
+- Linux: `.deb`, `.rpm` and Flatpak packages, a desktop entry, freedesktop notifications whose
+  click opens the conversation with an activation token, and hand-off to a running window over
+  D-Bus. Installing from a checkout (`dist/install.sh`) adds a systemd user unit for
+  `mailo watch`.
 - Windows: an MSI registering `mailo` for `mailto:`, and toast notifications.
 
 ### Accessibility and languages

@@ -66,9 +66,9 @@ and no `@img/*` package is installed. The dependencies are pinned to exact versi
 
 ## Endpoints
 
-All of them are under `/<PATH_SECRET>/graph/`, written below without the secret. Other relays,
-such as an image relay, are meant to sit beside it under paths of their own (`src/index.ts`
-routes, `src/graph.ts` is this one).
+All of them are under `/<PATH_SECRET>/graph/`, written below without the secret
+(`src/index.ts` routes, `src/graph.ts` answers). The image relay for "Protect mail activity" is a
+Worker of its own, in [`image/`](image/README.md).
 
 | Request | Who sends it | What it does |
 |---|---|---|
