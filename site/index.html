@@ -8,7 +8,7 @@
 <meta property="og:title" content="mailo: keep your mail close">
 <meta property="og:description" content="mailo keeps all your mail on your own computer, so it opens fast and works offline. Free for Mac, Windows and Linux.">
 <meta property="og:image" content="https://bardo-de.github.io/mailo/looks/harbour-dark.webp">
-<meta name="theme-color" content="#dddbe4">
+<meta name="theme-color" content="#0b718d">
 <link rel="icon" href="icon.png">
 <link rel="preload" href="mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -26,7 +26,6 @@
 
 <main>
   <section class="hero">
-    <img class="ground" src="places/harbour.webp" srcset="places/harbour-small.webp 1200w, places/harbour.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" fetchpriority="high">
     <h1>Keep your mail close</h1>
     <div class="offer">
       <p>mailo keeps all of it on your own computer. Gmail, Outlook, iCloud and the rest, in one fast app.</p>
@@ -47,9 +46,16 @@
   </section>
 
   <section class="nowhere">
-    <img class="ground" src="places/ember.webp" srcset="places/ember-small.webp 1200w, places/ember.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="People walking up a sand dune, far from anything." loading="lazy">
-    <h2>Answer from the middle of nowhere</h2>
-    <p>Read, search, write and tidy up with no internet. Your replies go out when you’re back.</p>
+    <div>
+      <h2>Answer from the middle of nowhere</h2>
+      <p>With no internet, mailo keeps going. Your replies go out when you’re back.</p>
+    </div>
+    <ul>
+      <li>Read</li>
+      <li>Search</li>
+      <li>Reply</li>
+      <li>Tidy up</li>
+    </ul>
   </section>
 
   <section class="honest">
@@ -58,7 +64,7 @@
       <p>Many emails hide a picture that tells the sender when you read them. mailo loads no pictures from the internet until you say so.</p>
     </div>
     <div class="lying">
-      <img src="link.webp" width="1200" height="880" loading="lazy" alt="A made-up scam email. mailo says: A link goes to example.net, not example.com. You will be asked before it opens.">
+      <img src="link.webp" width="1212" height="880" loading="lazy" alt="A made-up scam email. mailo says: A link goes to example.net, not example.com. You will be asked before it opens.">
       <div>
         <h2>That link is lying</h2>
         <p>It says one site and opens another. mailo tells you before you go there.</p>
@@ -68,41 +74,27 @@
 
   <section class="places" id="places">
     <div class="stage">
-      <div class="scene on" id="orchard">
-        <img class="ground" src="places/orchard.webp" srcset="places/orchard-small.webp 1200w, places/orchard.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/orchard-light.webp" width="2240" height="1400" alt="mailo in Orchard, its light version" loading="lazy">
-      </div>
-      <div class="scene" id="dusk">
-        <img class="ground" src="places/dusk.webp" srcset="places/dusk-small.webp 1200w, places/dusk.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/dusk-dark.webp" width="2240" height="1400" alt="mailo in Dusk, its dark version" loading="lazy">
-      </div>
-      <div class="scene" id="heather">
-        <img class="ground" src="places/heather.webp" srcset="places/heather-small.webp 1200w, places/heather.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/heather-light.webp" width="2240" height="1400" alt="mailo in Heather, its light version" loading="lazy">
-      </div>
-      <div class="scene" id="moss">
-        <img class="ground" src="places/moss.webp" srcset="places/moss-small.webp 1200w, places/moss.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/moss-light.webp" width="2240" height="1400" alt="mailo in Moss, its light version" loading="lazy">
-      </div>
-      <div class="scene" id="lagoon">
-        <img class="ground" src="places/lagoon.webp" srcset="places/lagoon-small.webp 1200w, places/lagoon.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/lagoon-light.webp" width="2240" height="1400" alt="mailo in Lagoon, its light version" loading="lazy">
-      </div>
-      <div class="scene" id="stone">
-        <img class="ground" src="places/stone.webp" srcset="places/stone-small.webp 1200w, places/stone.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-        <img class="window" src="looks/stone-dark.webp" width="2240" height="1400" alt="mailo in Stone, its dark version" loading="lazy">
-      </div>
+      <div class="scene orchard on" id="orchard"><img class="window" src="looks/orchard-light.webp" width="2240" height="1400" alt="mailo in Orchard, its light version" loading="lazy"></div>
+      <div class="scene dusk" id="dusk"><img class="window" src="looks/dusk-dark.webp" width="2240" height="1400" alt="mailo in Dusk, its dark version" loading="lazy"></div>
+      <div class="scene heather" id="heather"><img class="window" src="looks/heather-light.webp" width="2240" height="1400" alt="mailo in Heather, its light version" loading="lazy"></div>
+      <div class="scene moss" id="moss"><img class="window" src="looks/moss-light.webp" width="2240" height="1400" alt="mailo in Moss, its light version" loading="lazy"></div>
+      <div class="scene ember" id="ember"><img class="window" src="looks/ember-light.webp" width="2240" height="1400" alt="mailo in Ember, its light version" loading="lazy"></div>
+      <div class="scene lagoon" id="lagoon"><img class="window" src="looks/lagoon-light.webp" width="2240" height="1400" alt="mailo in Lagoon, its light version" loading="lazy"></div>
+      <div class="scene stone" id="stone"><img class="window" src="looks/stone-dark.webp" width="2240" height="1400" alt="mailo in Stone, its dark version" loading="lazy"></div>
+      <div class="scene harbour" id="harbour"><img class="window" src="looks/harbour-dark.webp" width="2240" height="1400" alt="mailo in Harbour, its dark version" loading="lazy"></div>
       <div class="say">
         <h2>Work here, family there</h2>
         <p>Give each part of your life a Space, with its own accounts and its own color. One look tells you where you are.</p>
       </div>
       <div class="names" role="group" aria-label="Colors">
-        <button type="button" data-scene="orchard" aria-current=true>Orchard</button>
-        <button type="button" data-scene="dusk">Dusk</button>
-        <button type="button" data-scene="heather">Heather</button>
-        <button type="button" data-scene="moss">Moss</button>
-        <button type="button" data-scene="lagoon">Lagoon</button>
-        <button type="button" data-scene="stone">Stone</button>
+        <button type="button" class="orchard" data-scene="orchard" aria-current=true><i></i>Orchard</button>
+        <button type="button" class="dusk" data-scene="dusk"><i></i>Dusk</button>
+        <button type="button" class="heather" data-scene="heather"><i></i>Heather</button>
+        <button type="button" class="moss" data-scene="moss"><i></i>Moss</button>
+        <button type="button" class="ember" data-scene="ember"><i></i>Ember</button>
+        <button type="button" class="lagoon" data-scene="lagoon"><i></i>Lagoon</button>
+        <button type="button" class="stone" data-scene="stone"><i></i>Stone</button>
+        <button type="button" class="harbour" data-scene="harbour"><i></i>Harbour</button>
       </div>
     </div>
   </section>
@@ -132,8 +124,8 @@
   </section>
 
   <section id="downloads" class="downloads">
-    <img class="ground" src="places/pier.webp" srcset="places/pier-small.webp 1200w, places/pier.webp 2400w" sizes="(max-aspect-ratio: 3/2) 150vh, 100vw" alt="" loading="lazy">
-    <div class="sheet">
+    <div class="envelope">
+      <svg class="flap" viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H1000L560 270Q500 306 440 270Z"/></svg>
       <h2>Get mailo, it’s free</h2>
       <p id="version"></p>
     <ul>
