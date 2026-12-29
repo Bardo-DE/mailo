@@ -4,7 +4,9 @@
 //! carries none), so it is looked up by issuer in mailo's own file, `oauth.json`. A sign-in whose
 //! client was typed in the environment writes it there ([`remember`]), because nothing else will
 //! have the id when the access token is renewed an hour later. A provider the person added names its
-//! client in its own row ([`added`]), and is never in that file.
+//! client in its own row ([`added`]), and is never in that file. A build can carry one of its own
+//! ([`built_in`]), which any of those is used before, and which is not written there either: the
+//! next build may carry another.
 
 use crate::oauth::Endpoints;
 use crate::{CredentialError, SecretText};
@@ -114,6 +116,32 @@ pub fn entry(
     client_secret: Option<&str>,
 ) -> Option<OAuthClient> {
     at(providers::by_issuer(issuer)?, client_id, client_secret)
+}
+
+/// The Microsoft client this mailo was built with (`MAILO_MICROSOFT_CLIENT_ID` when it was
+/// compiled, as the release workflow does); `None` for one built without. Registered for personal
+/// accounts and any organisation's. Its id is public: whoever has the program can read it.
+pub fn built_in() -> Option<OAuthClient> {
+    for_everyone(
+        &OAuthIssuer::Microsoft,
+        option_env!("MAILO_MICROSOFT_CLIENT_ID")?,
+    )
+}
+
+/// A client of `issuer`'s registered for every kind of account it has. `None` for a blank id, which
+/// is what a build is given where the id is not at hand.
+fn for_everyone(issuer: &OAuthIssuer, client_id: &str) -> Option<OAuthClient> {
+    let client_id = Some(client_id.trim()).filter(|id| !id.is_empty())?;
+    let pages = providers::by_issuer(issuer)?
+        .oauth
+        .as_ref()?
+        .everyone
+        .as_ref()?;
+    Some(OAuthClient {
+        // The table's own, which its tests read: there is no fault here to tell.
+        endpoints: Endpoints::parse(&pages.authorize, &pages.token).ok()?,
+        ..entry(issuer, client_id, None)?
+    })
 }
 
 /// The clients of the providers a person added, each registered in its own row.
@@ -338,6 +366,27 @@ mod tests {
             microsoft.endpoints.token.as_str(),
             "https://login.microsoftonline.us/t"
         );
+    }
+
+    #[test]
+    fn the_builds_own_client_takes_personal_accounts_and_gives_way_to_a_recorded_one() {
+        let own = for_everyone(&OAuthIssuer::Microsoft, " mailo ").unwrap();
+        assert_eq!(own.client_id, "mailo");
+        let alone = ClientRegistry::default().with(std::slice::from_ref(&own));
+        assert!(personal_microsoft_ready(&alone));
+
+        let dir = tempfile::tempdir().unwrap();
+        let recorded = r#"{"registrations":[{"issuer":"microsoft","client_id":"theirs"}]}"#;
+        let theirs = load(Some(&write(dir.path(), "oauth.json", recorded))).unwrap();
+        let both = theirs.with(&[own]);
+        assert_eq!(
+            id(&both, &OAuthIssuer::Microsoft).as_deref(),
+            Some("theirs")
+        );
+        assert!(!personal_microsoft_ready(&both));
+
+        assert_eq!(for_everyone(&OAuthIssuer::Microsoft, ""), None);
+        assert_eq!(for_everyone(&OAuthIssuer::Google, "g"), None);
     }
 
     #[test]

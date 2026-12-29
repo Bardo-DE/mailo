@@ -20,7 +20,8 @@
 # script makes once. The packages land in target/debian/, target/generate-rpm/ and
 # target/flatpak/. MAILO_PACKAGE_VERSION, when set, is the .deb's and the .rpm's version in place
 # of mail-app's (the release workflow's `0.1.0~preview.N`). The Flatpak is built with no
-# MAILO_BUILD: its updates are not mailo's own to make.
+# MAILO_BUILD: its updates are not mailo's own to make. MAILO_MICROSOFT_CLIENT_ID, when set, is the
+# client Microsoft accounts sign in with (crates/mail-auth/src/clients.rs).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -103,6 +104,8 @@ flatpak() {
     notices
     flatpak-cargo-generator.py Cargo.lock -o packaging/flatpak/cargo-sources.json ||
         { failed=$((failed + 1)); return; }
+    # The sandbox has none of this environment, so what mailo is built with goes in as a file.
+    printf '%s' "${MAILO_MICROSOFT_CLIENT_ID:-}" > packaging/flatpak/microsoft-client-id
     mkdir -p "$target/flatpak"
     flatpak-builder --user --force-clean --install-deps-from=flathub \
         --repo="$target/flatpak/repo" "$target/flatpak/build" "$manifest" ||

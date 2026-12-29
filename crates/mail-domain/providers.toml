@@ -98,12 +98,15 @@ smtp = { host = "smtp.office365.com", port = 587, tls = "start_tls_required" }
 # Folder names are localised per mailbox, so only the archive folder is named.
 archive_folder = "Archive"
 
-# `organizations`, not `common`: `common` also takes personal Outlook.com accounts, and recently
-# created ones are reported to refuse SMTP client authentication. A client registered for personal
-# accounts names its own endpoints.
+# `organizations`, not `common`: a client registered for work and school accounts alone is refused
+# on `common`, and which kind a person typed in is not known. One recorded with endpoints keeps them.
 [provider.oauth]
 authorize = "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
 token = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
+# Where a client registered for every kind of account signs in: mailo's own, personal ones too.
+[provider.oauth.everyone]
+authorize = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+token = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 
 [provider.graph]
 host = "graph.microsoft.com"

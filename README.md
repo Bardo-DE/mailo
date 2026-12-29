@@ -128,7 +128,9 @@ must be running.
 
 ## Google and Microsoft accounts
 
-Signing in to these takes an OAuth client, and none ships with mailo: consider bringing your own, in
+Signing in to these takes an OAuth client. The released builds carry one for Microsoft; many
+organisations ask their administrator to approve it first. None ships for Google, and a mailo you
+build yourself has neither: consider bringing your own, in
 `MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`) or `oauth.json` in mailo's config folder.
 Gmail also works with an [app password](https://support.google.com/accounts/answer/185833).
 

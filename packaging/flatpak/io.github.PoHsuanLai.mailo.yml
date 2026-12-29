@@ -43,7 +43,8 @@ modules:
   - name: mailo
     buildsystem: simple
     build-commands:
-      - cargo --offline build --release --locked -p mail-app --bin mailo
+      # Written by scripts/package.sh, empty for a build with no Microsoft client of its own.
+      - MAILO_MICROSOFT_CLIENT_ID="$(cat packaging/flatpak/microsoft-client-id)" cargo --offline build --release --locked -p mail-app --bin mailo
       - install -Dm755 target/release/mailo /app/bin/mailo
       # Exported files must carry the app id, so the icon is renamed to it.
       - install -Dm644 packaging/io.github.PoHsuanLai.mailo.desktop /app/share/applications/${FLATPAK_ID}.desktop

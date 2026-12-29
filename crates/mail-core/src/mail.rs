@@ -41,7 +41,8 @@ pub enum OAuthClients {
     /// Exactly these.
     Given(ClientRegistry),
     /// Read from `recorded` (`oauth.json`) at each use, so a client a sign-in records is the next
-    /// sign-in's and the next renewal's; and `added`, the ones the person's own providers name.
+    /// sign-in's and the next renewal's; and `added`, for issuers it has none of: the ones the
+    /// person's own providers name, and the one this mailo was built with.
     File {
         recorded: Option<std::path::PathBuf>,
         added: Vec<mail_auth::OAuthClient>,
@@ -61,7 +62,10 @@ impl OAuthClients {
     pub fn here(providers: &Providers) -> Self {
         OAuthClients::File {
             recorded: mail_auth::clients::recorded_path(),
-            added: mail_auth::clients::added(providers),
+            added: mail_auth::clients::added(providers)
+                .into_iter()
+                .chain(mail_auth::clients::built_in())
+                .collect(),
         }
     }
 

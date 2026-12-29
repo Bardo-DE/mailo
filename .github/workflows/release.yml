@@ -22,6 +22,10 @@ name: release
 # The build number is this workflow's run number: it only goes up, across previews and tags alike,
 # so it orders every release the updater compares. Dry runs use numbers up too.
 #
+# MAILO_MICROSOFT_CLIENT_ID is the client Microsoft accounts sign in with, built in to every package.
+# It is kept as a secret so that a build of somebody else's does not carry it, not because it is one:
+# whoever has the program can read it. A build without it asks for a client id instead.
+#
 # Nothing is signed for Apple or Microsoft.
 on:
   push:
@@ -78,6 +82,7 @@ jobs:
     timeout-minutes: 120
     env:
       MAILO_BUILD: ${{ needs.plan.outputs.build }}
+      MAILO_MICROSOFT_CLIENT_ID: ${{ secrets.MAILO_MICROSOFT_CLIENT_ID }}
       MAILO_CHANNEL: ${{ needs.plan.outputs.channel }}
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -119,6 +124,7 @@ jobs:
     timeout-minutes: 120
     env:
       MAILO_BUILD: ${{ needs.plan.outputs.build }}
+      MAILO_MICROSOFT_CLIENT_ID: ${{ secrets.MAILO_MICROSOFT_CLIENT_ID }}
       MAILO_CHANNEL: ${{ needs.plan.outputs.channel }}
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -173,6 +179,7 @@ jobs:
     timeout-minutes: 120
     env:
       MAILO_BUILD: ${{ needs.plan.outputs.build }}
+      MAILO_MICROSOFT_CLIENT_ID: ${{ secrets.MAILO_MICROSOFT_CLIENT_ID }}
       MAILO_CHANNEL: ${{ needs.plan.outputs.channel }}
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
     steps:
@@ -204,6 +211,7 @@ jobs:
     timeout-minutes: 60
     env:
       MAILO_VERSION: ${{ needs.plan.outputs.version }}
+      MAILO_MICROSOFT_CLIENT_ID: ${{ secrets.MAILO_MICROSOFT_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
       # For the third-party notices, which are made outside the sandbox.

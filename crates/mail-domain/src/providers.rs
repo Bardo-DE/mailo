@@ -131,6 +131,9 @@ pub struct OAuth {
     /// none here: its mail token is not for it, and Graph is asked instead.
     #[serde(default)]
     pub userinfo: Option<String>,
+    /// Its pages for a program registered for every kind of account, where those are others.
+    #[serde(default)]
+    pub everyone: Option<Pages>,
     /// The program a person registered there, for a provider they added. The built-in ones' are
     /// this installation's configuration and never in the table.
     #[serde(skip)]
@@ -145,6 +148,16 @@ impl OAuth {
             .chain(&self.userinfo)
             .filter_map(|address| address.strip_prefix("https://")?.split('/').next())
     }
+}
+
+/// An authorization server's two pages.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pages {
+    /// The page a person signs in on.
+    pub authorize: String,
+    /// Where a code or a refresh token is exchanged.
+    pub token: String,
 }
 
 /// A program registered at an authorization server.
@@ -607,6 +620,9 @@ mod tests {
                 );
                 let oauth = provider.oauth.as_ref().expect(id);
                 assert!(https(&oauth.authorize) && https(&oauth.token), "{id}");
+                for pages in &oauth.everyone {
+                    assert!(https(&pages.authorize) && https(&pages.token), "{id}");
+                }
             } else {
                 assert!(
                     provider.scopes.is_empty()

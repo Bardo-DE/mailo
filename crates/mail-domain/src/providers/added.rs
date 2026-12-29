@@ -167,6 +167,7 @@ impl Row {
                     token: at.token,
                     parameters: at.parameters,
                     userinfo: Some(at.userinfo),
+                    everyone: None,
                     client: Some(Registered {
                         id: at.client_id,
                         secret: at.client_secret,

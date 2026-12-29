@@ -29,8 +29,8 @@ First public release.
 
 - IMAP, POP3 (leave-on-server is a choice), JMAP, Microsoft Graph, and local-only accounts.
 - Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
-- OAuth sign-in for Google and Microsoft accounts, with a client id of your own, since none
-  ships (`MAILO_OAUTH_CLIENT_ID`, or mailo's `oauth.json`); password
+- OAuth sign-in for Microsoft accounts, personal ones included, and for Google accounts with a
+  client id of your own (`MAILO_OAUTH_CLIENT_ID`, or mailo's `oauth.json`); password
   sign-in with SASL for the rest, and server discovery from an address.
 - Account secrets and signing keys are kept in the OS keychain.
 - Profiles, each with its own store, accounts, keys and agent, added, renamed and removed in
