@@ -9,6 +9,7 @@
 //! the credential already obtained.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -101,12 +102,41 @@ impl std::fmt::Debug for Direct<'_> {
 ///
 /// Ends early when `cancel` resolves (a front end's Cancel, or its handle dropped), and dropping
 /// the future cancels it too; either way the loopback listener is closed with it.
+///
+/// Whose account it is is only known once it has signed in, so adding one that is here already,
+/// read in a way that takes other permissions (a Microsoft account over IMAP), opens the page
+/// again for that account and what it asks for.
 pub async fn sign_in_with(
     issuer: OAuthIssuer,
     mode: Mode,
     direct: Direct<'_>,
     cancel: impl Future<Output = ()>,
 ) -> Result<Added, SignInError> {
+    let mut cancel = std::pin::pin!(cancel);
+    match attempt(&issuer, mode, &direct, cancel.as_mut()).await? {
+        Signed::Added(added) => Ok(added),
+        Signed::AsksForMore(address) => {
+            match attempt(&issuer, Mode::Again { address }, &direct, cancel).await? {
+                Signed::Added(added) => Ok(added),
+                Signed::AsksForMore(_) => Err(SignInError::NotMail(issuer)),
+            }
+        }
+    }
+}
+
+/// How one trip through the browser ended.
+enum Signed {
+    Added(Added),
+    /// The account at this address is here, and its plan asks for what this sign-in did not.
+    AsksForMore(String),
+}
+
+async fn attempt(
+    issuer: &OAuthIssuer,
+    mode: Mode,
+    direct: &Direct<'_>,
+    cancel: Pin<&mut impl Future<Output = ()>>,
+) -> Result<Signed, SignInError> {
     let Direct {
         store,
         secrets,
@@ -116,12 +146,12 @@ pub async fn sign_in_with(
         providers,
         wait,
         now,
-    } = direct;
-    let client = oauth_client(&issuer, environment, saved)
+    } = *direct;
+    let client = oauth_client(issuer, environment, saved)
         .ok_or_else(|| SignInError::NoClient(issuer.clone()))?;
     // An issuer whose provider is no longer in the person's file has nothing to add an account at.
     let provider = providers
-        .by_issuer(&issuer)
+        .by_issuer(issuer)
         .ok_or_else(|| SignInError::NoClient(issuer.clone()))?;
     let fresh = |address: &str| {
         presets::in_the_browser(provider, address, now)
@@ -131,16 +161,16 @@ pub async fn sign_in_with(
     // signed in again (a Microsoft account that reads through Graph keeps doing so).
     let kept = match &mode {
         Mode::Add => None,
-        Mode::Again { address } => Some(stored(store, address, &issuer, &fresh).await?),
+        Mode::Again { address } => Some(stored(store, address, issuer, &fresh).await?),
     };
     let scopes = match &kept {
         Some(preset) => scopes_of(&preset.plan.auth),
         None => scopes_of(&fresh("")?.plan.auth),
     };
-    let mut scopes = with_identity(scopes, &issuer);
+    let mut scopes = with_identity(scopes, issuer);
     // Contacts the person turned on for this account are asked for with it.
     if let Mode::Again { address } = &mode {
-        let contacts = crate::contacts::consent::kept_scope(store, providers, &issuer, address)
+        let contacts = crate::contacts::consent::kept_scope(store, providers, issuer, address)
             .await
             .map_err(|why| SignInError::Store(why.to_string()))?;
         scopes.extend(contacts);
@@ -185,7 +215,21 @@ pub async fn sign_in_with(
         }
         Mode::Again { address } => address.to_lowercase(),
         // One mailbox can be here under another of its names, and is not added twice.
-        Mode::Add => here(store, &whom).await?.unwrap_or(whom.address),
+        Mode::Add => match here(store, &whom).await? {
+            None => whom.address,
+            Some((address, theirs)) => {
+                let asks_here =
+                    matches!(&theirs, AuthPlan::OAuth { issuer: own, .. } if own == issuer);
+                if asks_here
+                    && scopes_of(&theirs)
+                        .iter()
+                        .any(|scope| !scopes.contains(scope))
+                {
+                    return Ok(Signed::AsksForMore(address));
+                }
+                address
+            }
+        },
     };
     let preset = match kept {
         Some(preset) => preset,
@@ -222,11 +266,13 @@ pub async fn sign_in_with(
         },
     )
     .await
+    .map(Signed::Added)
     .map_err(|why| SignInError::Store(why.to_string()))
 }
 
-/// The address `whom`'s account is here under already, whichever of its names that is.
-async fn here(store: &Store, whom: &Whom) -> Result<Option<String>, SignInError> {
+/// The address `whom`'s account is here under already, whichever of its names that is, and how it
+/// signs in.
+async fn here(store: &Store, whom: &Whom) -> Result<Option<(String, AuthPlan)>, SignInError> {
     let accounts = async {
         let mut read = store.read().await?;
         mail_store::account::list(&mut read).await
@@ -236,8 +282,8 @@ async fn here(store: &Store, whom: &Whom) -> Result<Option<String>, SignInError>
         .map_err(|why| SignInError::Store(why.to_string()))?;
     Ok(accounts
         .into_iter()
-        .map(|account| account.plan.address)
-        .find(|address| whom.is(address)))
+        .map(|account| (account.plan.address, account.plan.auth))
+        .find(|(address, _)| whom.is(address)))
 }
 
 /// Whether `address` is at one of `provider`'s domains.

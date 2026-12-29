@@ -171,7 +171,7 @@ pub struct Requested<'a> {
     pub address: &'a str,
     /// Servers named by hand, for an address the preset table does not cover.
     pub manual: Option<&'a Setup>,
-    /// `--microsoft`: a work or school account.
+    /// `--microsoft`: a Microsoft account, whatever its domain.
     pub microsoft: bool,
     /// `--send graph`: sent through Microsoft Graph.
     pub graph: bool,
@@ -323,7 +323,7 @@ pub async fn add_receiving(
                 &address, now,
             ))
         }
-        // `--microsoft` names a work or school account, which reads through Graph unless its
+        // `--microsoft` names a Microsoft account, which reads through Graph unless its
         // sending was named too: that is a choice only an IMAP account has.
         _ if microsoft && receive == crate::account::Receive::Usual && !graph => {
             mail_domain::presets::microsoft_for(&address, now)

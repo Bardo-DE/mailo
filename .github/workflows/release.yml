@@ -68,6 +68,7 @@ jobs:
         env:
           BUILD: ${{ github.run_number }}
           PUBLISH: ${{ inputs.publish }}
+          MAILO_MICROSOFT_CLIENT_ID: ${{ secrets.MAILO_MICROSOFT_CLIENT_ID }}
         run: ./scripts/release-plan.sh >> "$GITHUB_OUTPUT"
 
   # The gates a pull request passes, and the other distributions, macOS and Windows.

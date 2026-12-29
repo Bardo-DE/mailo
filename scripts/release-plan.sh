@@ -5,6 +5,7 @@
 #
 # Reads REF, REF_TYPE, BUILD, EVENT (by default GitHub's own variables) and PUBLISH (`true` to
 # publish a run started by hand). A push publishes; a run by hand is a dry run unless PUBLISH.
+# What is published needs MAILO_MICROSOFT_CLIENT_ID, or nobody could sign in to Outlook with it.
 # A tag must be mail-app's version and have its section in CHANGELOG.md.
 set -euo pipefail
 
@@ -19,6 +20,11 @@ build="${BUILD:?the build number}"
 publish=false
 if [ "$event" = push ] || [ "${PUBLISH:-}" = true ]; then
     publish=true
+fi
+
+if [ "$publish" = true ] && [ -z "${MAILO_MICROSOFT_CLIENT_ID:-}" ]; then
+    echo "MAILO_MICROSOFT_CLIENT_ID is not set: what this publishes could not sign in to Outlook" >&2
+    exit 1
 fi
 
 # The version Cargo gives mail-app, as bundle.sh reads it, without resolving dependencies.

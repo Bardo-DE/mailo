@@ -538,8 +538,8 @@ fn push_text(pushed: &PushDone, again: &str) -> String {
             match on {
                 AwayServer::Jmap => " (JMAP's vacation response)",
                 AwayServer::Graph => {
-                    " (Exchange's automatic replies)\n  outside your organisation, only contacts \
-                     are answered"
+                    " (Exchange's automatic replies)\n  only your contacts, and people in your \
+                     organisation, are answered"
                 }
                 AwayServer::Sieve => "",
             }
@@ -820,7 +820,7 @@ mod tests {
             "mailo vacation off",
         );
         assert!(
-            text.contains("outside your organisation, only contacts are answered"),
+            text.contains("only your contacts, and people in your organisation, are answered"),
             "{text}"
         );
     }

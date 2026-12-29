@@ -16,8 +16,8 @@ the least exercised.
 - IMAP, POP3 (with a leave-on-server choice), JMAP, Microsoft Graph, and local-only accounts that
   have no server.
 - Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
-- OAuth sign-in for Google and Microsoft accounts, with an OAuth client of your own, since none
-  ships with mailo ([Google and Microsoft accounts](#google-and-microsoft-accounts)). Passwords and
+- OAuth sign-in for Microsoft accounts, and for Google accounts with an OAuth client of your own
+  ([Google and Microsoft accounts](#google-and-microsoft-accounts)). Passwords and
   PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the address where
   possible.
 - Offline use: actions are queued in an outbox and replayed when the server is reachable.
@@ -130,7 +130,8 @@ must be running.
 
 Signing in to these takes an OAuth client. The released builds carry one for Microsoft; many
 organisations ask their administrator to approve it first. None ships for Google, and a mailo you
-build yourself has neither: consider bringing your own, in
+build yourself has neither: consider bringing your own, which is then
+used for every account of that provider, in
 `MAILO_OAUTH_CLIENT_ID` (and `MAILO_OAUTH_CLIENT_SECRET`) or `oauth.json` in mailo's config folder.
 Gmail also works with an [app password](https://support.google.com/accounts/answer/185833).
 

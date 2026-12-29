@@ -517,7 +517,8 @@ async fn signing_in_again_as_someone_else_keeps_nothing() {
 }
 
 /// A work account here under its login name is signed in again as itself, though its provider
-/// answers with its mail address first.
+/// answers with its mail address first. It is read over IMAP here, so adding it once more, which
+/// asks for Graph, ends with the permissions its own plan needs and never a Graph token for IMAP.
 #[tokio::test]
 async fn an_account_here_under_its_login_name_is_signed_in_again_as_itself() {
     let login = "ada@contoso.onmicrosoft.com";
@@ -525,7 +526,8 @@ async fn an_account_here_under_its_login_name_is_signed_in_again_as_itself() {
     let (_dir, store) = seed::open().await;
     let secrets = mail_auth::Vault::in_memory();
     let saved = mail_auth::clients::registry_of(vec![client(OAuthIssuer::Microsoft, port)]);
-    let browse = browser(Arc::default(), Some("/?code=c&state={state}"));
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let browse = browser(opened.clone(), Some("/?code=c&state={state}"));
     let environment = Environment::default();
     let now = jiff::Timestamp::now();
     let added = mail_core::account::add_receiving(
@@ -573,7 +575,11 @@ async fn an_account_here_under_its_login_name_is_signed_in_again_as_itself() {
         .expect("it is signed in again");
         assert_eq!((&again.account, again.updated), (&added.account, true));
         assert_eq!(accounts_of(&store).await.len(), 1);
+        let last = param(opened.lock().unwrap().last().unwrap(), "scope");
+        assert!(last.contains("IMAP.AccessAsUser.All"), "{last}");
     }
+    // Added, signed in again by name, then asked for Graph and asked again for its own.
+    assert_eq!(opened.lock().unwrap().len(), 4);
 }
 
 /// Whether `account` has a browser sign-in kept.

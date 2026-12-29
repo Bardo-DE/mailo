@@ -933,7 +933,7 @@ struct AccountAddWords {
     /// The login, when it is not the whole address
     #[arg(long, value_name = "NAME", requires = "server")]
     login: Option<String>,
-    /// A work or school Microsoft 365 mailbox on its own domain
+    /// A Microsoft mailbox, such as a Microsoft 365 one on its own domain
     #[arg(long, conflicts_with_all = ["server", "smtp"])]
     microsoft: bool,
     /// How a Microsoft 365 mailbox is read; through Graph unless this or --send says otherwise
