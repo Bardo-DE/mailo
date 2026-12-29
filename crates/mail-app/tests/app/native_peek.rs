@@ -206,6 +206,10 @@ fn a_calendar_a_card_and_a_forward_open_in_peek_and_the_arrows_move_between_them
         until(harness, "the strip", |h| {
             h.count(".attachments .att-tile") == 3
         });
+        // The files are shown, and stand still, once the page over them is measured.
+        until(harness, "the measured page", |h| {
+            h.count(".message-page[data-settled=\"true\"]") == 1
+        });
         let tile = format!("{} .att-mark", item(1));
         until(harness, "the calendar's tile", |h| h.count(&tile) == 1);
         let at = centre(harness, &tile);

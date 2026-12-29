@@ -37,6 +37,14 @@ fn at_root(settings: &Harness) -> bool {
     settings.count(".ds-pane-stack-page") == 1 && settings.count(BACK) == 0
 }
 
+/// Wait for the account page's keys: they are read once it is drawn, and their group moves what is
+/// under it.
+fn keys_read(settings: &mut Harness) {
+    until(settings, "the page's keys are read", |h| {
+        h.count("[aria-label=\"Make a key for me@example.test\"]") >= 1
+    });
+}
+
 /// The `n`th row (from 1) of the Spaces' own list, the one that can be reordered.
 fn space_row(n: usize) -> String {
     format!("[data-reorder=\"grip\"] > .ds-list-item:nth-child({n})")
@@ -209,6 +217,7 @@ fn settings_rebinds_a_key_for_the_open_window_pushes_an_account_and_orders_the_s
         // Escape on the Remove question answers it and stays on the page.
         window.in_settings(copy::titles::ACCOUNT, |settings| {
             sizes_hold(settings, copy::titles::ACCOUNT);
+            keys_read(settings);
             // Remove Account… is the page's last part, below Advanced.
             scroll_to(settings, ".settings-scroll", ".acct-actions button");
             click(settings, ".acct-actions button");
@@ -416,6 +425,7 @@ fn an_account_s_page_names_pauses_and_shows_its_servers() {
             });
 
             // Its servers are on Advanced, pushed over it; Escape comes back to the row.
+            keys_read(settings);
             scroll_to(settings, ".settings-scroll", ADVANCED);
             click(settings, ADVANCED);
             until(settings, "Advanced is pushed", |h| {
