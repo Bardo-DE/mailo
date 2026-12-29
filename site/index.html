@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mailo: keep your mail close</title>
-<meta name="description" content="mailo keeps all your mail on your own computer, so it opens fast and works offline. Free for Mac, Windows and Linux.">
-<meta property="og:title" content="mailo: keep your mail close">
-<meta property="og:description" content="mailo keeps all your mail on your own computer, so it opens fast and works offline. Free for Mac, Windows and Linux.">
+<title>mailo: all your email in one calm place</title>
+<meta name="description" content="mailo is a free email app for Mac, Windows and Linux. Gmail, Outlook, iCloud and the rest arrive in one place, with no ads.">
+<meta property="og:title" content="mailo: all your email in one calm place">
+<meta property="og:description" content="mailo is a free email app for Mac, Windows and Linux. Gmail, Outlook, iCloud and the rest arrive in one place, with no ads.">
 <meta property="og:image" content="https://bardo-de.github.io/mailo/looks/harbour-dark.webp">
 <meta name="theme-color" content="#0b718d">
 <link rel="icon" href="icon.png">
@@ -26,50 +26,35 @@
 
 <main>
   <section class="hero">
-    <h1>Keep your mail close</h1>
+    <h1>All your email in one calm place</h1>
     <div class="offer">
-      <p>mailo keeps all of it on your own computer. Gmail, Outlook, iCloud and the rest, in one fast app.</p>
+      <p>mailo is a free email app for Mac, Windows and Linux. Gmail, Outlook, iCloud and the rest arrive in one place, with no ads.</p>
       <a class="download" id="download" href="https://github.com/Bardo-DE/mailo/releases"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span id="download-label">Download</span></a>
-      <p class="note"><span id="note"></span><a href="#downloads">Other systems</a></p>
+      <p class="note"><span id="note"></span><a href="#downloads">All downloads</a></p>
       <p class="first-open" id="first-open" role="status" hidden></p>
     </div>
     <img class="window" src="looks/harbour-dark.webp" width="2240" height="1400" alt="mailo's window with sample mail: accounts and places on the left, the inbox in the middle, and an open newsletter on the right.">
   </section>
 
-  <section class="speed">
-    <h2><span>50,000 emails</span> <span>searched in</span> <span>0.2 seconds</span></h2>
+  <section class="everyone">
+    <h2>Stop checking four inboxes</h2>
     <div>
-      <p>Your mail is already here, so there’s no website to wait for. mailo itself opens in under half a second.</p>
-      <p class="how">The slowest of 36 test searches on a desktop PC took 0.18 seconds. We timed the opening on a Mac.</p>
+      <p>See them all together, or press one to see only its mail.</p>
+      <ul>
+        <li>Gmail</li><li>Outlook</li><li>iCloud</li><li>Yahoo</li><li>Fastmail</li><li>GMX</li><li>Your shop or company address</li>
+      </ul>
+      <p class="aside"><a href="#setup">A few need extra setup</a></p>
+    </div>
+  </section>
+
+  <section class="speed">
+    <h2>You know that email is in there somewhere</h2>
+    <div>
+      <p>Type a word you remember. mailo keeps your mail on your computer, so there’s no website to wait for.</p>
+      <p class="fact"><b>0.2 seconds</b> to search 50,000 emails</p>
+      <p class="how">Our slowest try, on a desktop PC.</p>
     </div>
     <img src="search.webp" width="800" height="490" loading="lazy" alt="Searching for cabin in mailo: two emails, with the word marked in each.">
-  </section>
-
-  <section class="nowhere">
-    <div>
-      <h2>Answer from the middle of nowhere</h2>
-      <p>With no internet, mailo keeps going. Your replies go out when you’re back.</p>
-    </div>
-    <ul>
-      <li>Read</li>
-      <li>Search</li>
-      <li>Reply</li>
-      <li>Tidy up</li>
-    </ul>
-  </section>
-
-  <section class="honest">
-    <div class="unseen">
-      <h2>They won’t know you opened it</h2>
-      <p>Many emails hide a picture that tells the sender when you read them. mailo loads no pictures from the internet until you say so.</p>
-    </div>
-    <div class="lying">
-      <img src="link.webp" width="1212" height="880" loading="lazy" alt="A made-up scam email. mailo says: A link goes to example.net, not example.com. You will be asked before it opens.">
-      <div>
-        <h2>That link is lying</h2>
-        <p>It says one site and opens another. mailo tells you before you go there.</p>
-      </div>
-    </div>
   </section>
 
   <section class="places" id="places">
@@ -83,8 +68,8 @@
       <div class="scene stone" id="stone"><img class="window" src="looks/stone-dark.webp" width="2240" height="1400" alt="mailo in Stone, its dark version" loading="lazy"></div>
       <div class="scene harbour" id="harbour"><img class="window" src="looks/harbour-dark.webp" width="2240" height="1400" alt="mailo in Harbour, its dark version" loading="lazy"></div>
       <div class="say">
-        <h2>Work here, family there</h2>
-        <p>Give each part of your life a Space, with its own accounts and its own color. One look tells you where you are.</p>
+        <h2>Leave work at work</h2>
+        <p>Keep work and home apart, each with its own color. On Saturday, open Home and the work emails aren’t there.</p>
       </div>
       <div class="names" role="group" aria-label="Colors">
         <button type="button" class="orchard" data-scene="orchard" aria-current=true><i></i>Orchard</button>
@@ -99,28 +84,49 @@
     </div>
   </section>
 
+  <section class="honest">
+    <div class="lying">
+      <img src="link.webp" width="1212" height="880" loading="lazy" alt="A made-up scam email. mailo says: A link goes to example.net, not example.com. You will be asked before it opens.">
+      <div>
+        <h2>Is that really your bank?</h2>
+        <p>A link can say one place and open another. mailo tells you where it really goes before you follow it.</p>
+      </div>
+    </div>
+    <div class="unseen">
+      <h2>They won’t know you opened it</h2>
+      <p>Some senders hide a tiny picture that tells them when you read their email. mailo keeps it out unless you choose to load pictures.</p>
+    </div>
+  </section>
+
   <section class="habits">
     <div class="later">
       <div>
-        <h2>Not now is a fine answer</h2>
-        <p>Snooze an email and it comes back when you said.</p>
+        <h2>Deal with it on Monday</h2>
+        <p>Put an email away and it comes back on the day you pick.</p>
       </div>
       <img src="snooze.webp" width="864" height="496" loading="lazy" alt="Picking tomorrow at 09:00 on a wheel, over the inbox.">
     </div>
-    <div class="pair">
-      <div><h2>Start it here, finish it on your phone</h2><p>Drafts are saved with your email provider, so your phone’s mail app has them too.</p></div>
-      <div><h2>Oh no, not that one</h2><p>Take back an email in the first seconds after you press Send. Archiving and deleting can be undone too.</p></div>
+    <div class="small">
+      <div><h3>Take it back</h3><p>You have five seconds to stop an email after you press Send, or up to 30 if you like. Archiving and deleting can be undone too.</p></div>
+      <div><h3>Works without signal</h3><p>On a train or a plane, keep reading and replying. Everything goes out when you’re back online.</p></div>
+      <div><h3>Your drafts, on your phone too</h3><p>Start an email here and finish it in the mail app on your phone.</p></div>
     </div>
   </section>
 
-  <section class="everyone">
-    <h2>Gmail, Outlook, iCloud, Yahoo, Fastmail, GMX <span>and the address on your own domain</span></h2>
-    <p>All in one inbox, or one at a time. Outlook <a href="https://github.com/Bardo-DE/mailo#google-and-microsoft-accounts">needs some extra setup</a> for now.</p>
+  <section class="questions">
+    <h2>Questions</h2>
+    <dl>
+      <div><dt>What does it cost?</dt><dd>Nothing. There are no ads, no AI and nothing to buy. mailo is open source, which means anyone can use it and <a href="https://github.com/Bardo-DE/mailo">see how it’s made</a>.</dd></div>
+      <div id="setup"><dt>Is it hard to set up?</dt><dd>Gmail, iCloud and Yahoo ask for an app password: a separate password you make once on their website. Outlook and Microsoft 365 need <a href="https://github.com/Bardo-DE/mailo#google-and-microsoft-accounts">more setup</a> for now, and it’s fiddly.</dd></div>
+      <div><dt>Will my old emails be there?</dt><dd>Yes. mailo brings in a copy, and the originals stay where they are.</dd></div>
+      <div><dt>Does it work on my phone?</dt><dd>There’s no mailo for phones yet. Keep the mail app you have there. What you read or delete in one changes in the other.</dd></div>
+      <div><dt>What if I don’t like it?</dt><dd>Delete the app. Your mail is still in Gmail, Outlook or wherever it was.</dd></div>
+    </dl>
   </section>
 
   <section class="nobody">
-    <h2>Nobody in between, not even us</h2>
-    <p>Mail goes from your provider straight to your computer. There’s no mailo account, no ads and no AI. <a href="https://github.com/Bardo-DE/mailo">The code is public</a>, so you can check.</p>
+    <h2>We can’t see your mail</h2>
+    <p>It goes straight from Gmail or Outlook to your computer. There’s no mailo account to make. Your computer keeps your passwords, and they never come to us.</p>
   </section>
 
   <section id="downloads" class="downloads">
