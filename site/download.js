@@ -1,4 +1,4 @@
-// The page's script: the newest downloads, and the color picked under the window.
+// The page's script: the newest downloads, and the walk through the places.
 // Points every download at the newest release's own file, so one click downloads it. Until
 // GitHub answers, and when it does not, every link goes to the releases page.
 "use strict";
@@ -71,19 +71,43 @@ newest()
   })
   .catch((why) => console.warn("The newest release could not be looked up:", why));
 
-// The color picked: the page's ground at once, the pictured window as soon as its picture is here.
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const looks = byId("looks");
-const shown = byId("window");
-looks.hidden = false;
-looks.querySelector(`[value="${dark.matches ? "harbour" : "orchard"}"]`).checked = true;
-looks.addEventListener("change", async ({ target: { value } }) => {
-  document.documentElement.dataset.look = value;
-  const file = (scheme) => `looks/${value}-${scheme}.webp`;
-  const next = new Image();
-  next.src = file(dark.matches ? "dark" : "light");
-  await next.decode().catch((why) => console.warn("The picture did not load:", why));
-  if (looks.querySelector(":checked").value !== value) return;
-  shown.querySelector("source").srcset = file("dark");
-  shown.querySelector("img").src = file("light");
-});
+// The places: scrolling through the section walks from one to the next, and a name goes straight
+// to its place. Without scrolling room (reduced motion, no script) the first one stands still.
+const places = byId("places");
+const scenes = [...places.querySelectorAll(".scene")];
+const names = [...places.querySelectorAll(".names button")];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+function show(at) {
+  scenes.forEach((scene, i) => scene.classList.toggle("on", i <= at));
+  names.forEach((name, i) => (i === at ? name.setAttribute("aria-current", "true") : name.removeAttribute("aria-current")));
+}
+
+const room = () => places.offsetHeight - innerHeight;
+
+function walk() {
+  if (still.matches) return;
+  const gone = (scrollY - places.offsetTop) / room();
+  show(Math.min(scenes.length - 1, Math.max(0, Math.floor(gone * scenes.length))));
+}
+
+// Every place's pictures are fetched well before the section arrives, so none is reached unloaded.
+new IntersectionObserver(
+  ([seen], watch) => {
+    if (!seen.isIntersecting) return;
+    for (const picture of places.querySelectorAll("img")) picture.loading = "eager";
+    watch.disconnect();
+  },
+  { rootMargin: "250% 0px" },
+).observe(places);
+
+places.classList.add("walks");
+addEventListener("scroll", walk, { passive: true });
+addEventListener("resize", walk);
+names.forEach((name, i) =>
+  name.addEventListener("click", () => {
+    if (still.matches) return show(i);
+    scrollTo({ top: places.offsetTop + (room() * (i + 0.5)) / scenes.length, behavior: "instant" });
+  }),
+);
+walk();
