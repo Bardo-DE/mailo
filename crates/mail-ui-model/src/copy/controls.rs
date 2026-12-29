@@ -55,8 +55,6 @@ pub const QUIT: &str = "Quit";
 pub const SEND_NOW: &str = "Send Now";
 /// Quits with mail still waiting to leave.
 pub const QUIT_ANYWAY: &str = "Quit Anyway";
-/// The update banner's button: mailo quits, the new one is put in place and opened.
-pub const RESTART_TO_UPDATE: &str = "Restart to Update";
 /// The find card's steps to the match before and the match after.
 pub const PREVIOUS: &str = "Previous";
 pub const NEXT: &str = "Next";

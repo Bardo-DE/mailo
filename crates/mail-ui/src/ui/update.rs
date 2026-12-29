@@ -1,6 +1,6 @@
 //! mailo updating itself ([`mail_os::update`]): a newer release on the channel Settings names is
 //! looked for a minute after the window first opens and every six hours after, downloaded and
-//! checked in the background, and said at the sidebar's foot once it is ready. It is put in place
+//! checked in the background, and marked at the sidebar's foot once it is ready. It is put in place
 //! as mailo quits ([`at_quit`]): at once by Restart to Update, or at whatever quit comes next.
 //!
 //! The looking is the process's, not a window's: one worker on the network runtime, started by
@@ -15,7 +15,7 @@
 use crate::ui::style::css;
 use dioxus::prelude::*;
 use mail_os::update::{Channel, Failure, Running, fetch, install, manifest};
-use mail_ui_kit::banner::BannerButton;
+use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use mail_ui_model::settings::{MailSettings, UpdateChannel};
 use std::path::{Path, PathBuf};
@@ -23,7 +23,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::prelude::*;
+use ui_components::style::icon::url::IconUrl;
 
 /// How long after the first window opens the first look waits, so it is not in the launch's way.
 const FIRST: Duration = Duration::from_secs(60);
@@ -68,11 +70,11 @@ fn channel_of(channel: UpdateChannel) -> Channel {
     }
 }
 
-/// The version staged for the channel chosen now, for the banner.
+/// The version staged for the channel chosen now, for the foot's mark.
 #[derive(Clone, Copy)]
 pub(super) struct Ready(Signal<Option<String>>);
 
-/// Start the process's updater once, and keep this window's banner and channel in step with it.
+/// Start the process's updater once, and keep this window's mark and channel in step with it.
 pub(super) fn use_updates() {
     let settings = use_hook(try_consume_context::<Signal<MailSettings>>);
     let running = use_signal(try_consume_context::<Running>);
@@ -245,43 +247,61 @@ fn set_relaunch(relaunch: bool) {
     }
 }
 
-/// The sidebar's banner while a newer mailo is ready: Restart to Update quits, unless mail still
-/// to send or a window with unsaved work is asked about first, and the quit puts it in place and
-/// opens it.
+/// An arrow up in a circle, drawn as the UI kit draws its glyphs: a newer mailo to go up to.
+const ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5L12 8l3.5 3.5"/></svg>"#;
+
+/// The mark's arrow, in the ink of the marks beside it.
+fn arrow() -> IconSource {
+    IconSource::Symbolic(ExternalIcon {
+        url: IconUrl::svg(ARROW),
+        size: IconSize::Base,
+    })
+}
+
+/// The foot's mark while a newer mailo is ready, beside Sync's: its tip says what a press does and
+/// names the version. A press quits, unless mail still to send or a window with unsaved work is
+/// asked about first, and the quit puts the newer mailo in place and opens it.
 #[component]
-pub(super) fn UpdateBanner() -> Element {
+pub(super) fn UpdateMark() -> Element {
     let Some(Ready(ready)) = try_use_context::<Ready>() else {
         return rsx! {};
     };
     let Some(version) = ready() else {
         return rsx! {};
     };
-    let restart = move || {
-        set_relaunch(true);
-        if let Some(ending) = try_consume_context::<mail_ui_kit::ending::Ending>() {
-            // A later plain quit must not open mailo again.
-            ending.quit_requested_or(|| set_relaunch(false));
-        }
-    };
+    let name = copy::tooltips::restart_to_update(&version);
     rsx! {
-        div { class: css::update_banner,
-            InlineBanner {
-                severity: Severity::Info,
-                text: copy::status::update_ready(&version),
-                actions: rsx! {
-                    BannerButton {
-                        label: copy::controls::RESTART_TO_UPDATE,
-                        onpress: move |()| restart(),
-                    }
-                },
+        span { class: css::update_mark,
+            // The foot's right click is the Space's menu; here it is nobody's.
+            oncontextmenu: move |event: MouseEvent| {
+                event.prevent_default();
+                event.stop_propagation();
+            },
+            Button {
+                bezel: Bezel::Toolbar,
+                image: ImagePosition::Only,
+                label: name.clone(),
+                icon: Some(arrow()),
+                title: Some(name),
+                onclick: on_primary(restart),
             }
         }
     }
 }
 
+/// Quit, for the newer mailo to be put in place and opened.
+fn restart() {
+    set_relaunch(true);
+    if let Some(ending) = try_consume_context::<mail_ui_kit::ending::Ending>() {
+        // A later plain quit must not open mailo again.
+        ending.quit_requested_or(|| set_relaunch(false));
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Channel, EVERY, choose, wait};
+    use super::{Channel, EVERY, Ready, UpdateMark, choose, wait};
+    use dioxus::prelude::*;
     use tokio::sync::watch;
     use tokio::time::Instant;
 
@@ -300,5 +320,29 @@ mod tests {
         choose(&channel, Channel::Stable);
         wait(&mut chosen, EVERY).await;
         assert!(from.elapsed() < EVERY, "another channel wakes the worker");
+    }
+
+    #[component]
+    fn Foot(staged: Option<String>) -> Element {
+        use_context_provider(|| Ready(Signal::new(staged)));
+        rsx! {
+            UpdateMark {}
+        }
+    }
+
+    #[test]
+    fn the_mark_is_there_only_while_a_newer_mailo_is_ready_and_names_it() {
+        let drawn = |staged: Option<&str>| {
+            let staged = staged.map(ToOwned::to_owned);
+            let mut dom = VirtualDom::new_with_props(Foot, FootProps { staged });
+            dom.rebuild_in_place();
+            dioxus_ssr::render(&dom)
+        };
+        assert!(!drawn(None).contains("<button"), "{}", drawn(None));
+        let ready = drawn(Some("0.2.0"));
+        assert!(
+            ready.contains(&mail_ui_model::copy::tooltips::restart_to_update("0.2.0")),
+            "{ready}"
+        );
     }
 }

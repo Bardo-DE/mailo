@@ -10,6 +10,11 @@ pub fn sync_saying(said: &str) -> String {
     format!("{SYNC} · {said}")
 }
 
+/// The update mark, while a newer mailo waits to be put in place: a press quits and opens it.
+pub fn restart_to_update(version: &str) -> String {
+    format!("Restart to Update · mailo {version}")
+}
+
 /// The sync mark while the person has paused every account listed: a press opens the switch.
 pub const PAUSED: &str = "Syncing is paused";
 

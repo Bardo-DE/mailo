@@ -254,11 +254,9 @@ pub(super) fn Places(
             // right that opens Tidy Up…, Settings and the sidebar's toggle (`foot::MoreMenu`). The foot's
             // own `+` is left out: the Space's menu holds New Space. Sync's mark says how fresh
             // the mail is, and warns when it is not (`sync`); beside it, a moon while a vacation
-            // reply is on. Each end is a hold of mailo's own,
+            // reply is on, and an arrow while a newer mailo is ready (`update`). Each end is a hold of mailo's own,
             // as wide as the other (`style/shell.css`), so the dots stand at the foot's centre
-            // whatever either end holds.
-            // A newer mailo ready to put in place, over the foot (`update`).
-            crate::ui::update::UpdateBanner {}
+            // while each end fits its half; with every mark up in a narrow sidebar they give way.
             div { oncontextmenu: space_menu,
                 SpacesFoot {
                     handle,
@@ -266,6 +264,7 @@ pub(super) fn Places(
                         div { class: css::foot_lead,
                             sync::SyncMark { shell }
                             mail_ui_kit::vacation_mark::VacationMark { shell }
+                            crate::ui::update::UpdateMark {}
                         }
                     },
                     trailing: rsx! {
