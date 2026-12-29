@@ -9,8 +9,7 @@
 //! asked in the UI kit's alert; several are asked in a sheet with a row, and a Sign In, for each.
 //!
 //! The one other thing only the person can answer is asked the same way, after any sign-in: a
-//! work or school Microsoft account whose organisation switched IMAP off is offered Microsoft
-//! Graph, which signs it in again for Graph in the browser. Everything else a connection can
+//! Microsoft account read over IMAP, where that is switched off, is offered Microsoft Graph, which signs it in again for Graph in the browser. Everything else a connection can
 //! suffer it retries by itself, and the sidebar foot's mark says while it does.
 
 use crate::ui::style::css;

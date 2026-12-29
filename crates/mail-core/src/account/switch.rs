@@ -1,5 +1,5 @@
-//! Setting a Microsoft account that reads over IMAP up again over Microsoft Graph, for an
-//! organisation that switched IMAP off.
+//! Setting a Microsoft account that reads over IMAP up again over Microsoft Graph, where IMAP is
+//! switched off.
 //!
 //! Thunderbird migrates nothing: an account whose server will not take it over IMAP is removed
 //! and added again as a Graph one. Here it stays the same account, because everything that would
@@ -10,20 +10,16 @@
 //! moved is. Nothing is done unasked: a pass that Microsoft refuses says so and offers this
 //! ([`graph_offer`]), and the person chooses it.
 
-use super::{Added, Credentials, Receive, Requested, add_receiving, microsoft_account_of};
+use super::{Added, Credentials, Receive, Requested, add_receiving};
 use crate::account::AccountError;
 use crate::error::CoreError;
 use mail_domain::AccountId;
-use mail_domain::presets::MicrosoftAccount;
 use mail_domain::{AccountPlan, AuthPlan, Outgoing};
 use mail_logic::remedy::Offer;
 use mail_store::Store;
 
 /// What the window offers beside a pass that ended with the protocol refused: Graph, for a
-/// work or school Microsoft account that reads over IMAP, and nothing for any other.
-///
-/// A personal account is not offered it: its IMAP is not the organisation's to switch off, and
-/// what refused it is something Graph would not mend.
+/// Microsoft account that reads over IMAP, and nothing for any other.
 pub fn graph_offer(plan: &AccountPlan) -> Option<Offer> {
     let microsoft = matches!(
         plan.auth,
@@ -33,8 +29,7 @@ pub fn graph_offer(plan: &AccountPlan) -> Option<Offer> {
         }
     );
     let imap = plan.incoming.caps().writes_mailboxes;
-    let organisation = microsoft_account_of(&plan.address, None) == MicrosoftAccount::Organisation;
-    (microsoft && imap && organisation).then_some(Offer::UseGraph)
+    (microsoft && imap).then_some(Offer::UseGraph)
 }
 
 /// Set `account` up again to read and send through Microsoft Graph, and sign it in for Graph.
@@ -347,16 +342,20 @@ mod tests {
         assert_eq!(scopes, graph);
     }
 
-    /// Only a work or school Microsoft account on IMAP is moved; anything else is refused and
+    /// Only a Microsoft account on IMAP is moved; anything else is refused and
     /// left as it was.
     #[tokio::test]
-    async fn only_a_work_account_on_imap_is_offered_graph_or_switched() {
+    async fn only_a_microsoft_account_on_imap_is_offered_graph_or_switched() {
         let microsoft = |address: &str| mail_domain::presets::microsoft_preset(address, now()).plan;
         assert_eq!(
             graph_offer(&microsoft("me@contoso.example")),
             Some(Offer::UseGraph)
         );
-        assert_eq!(graph_offer(&microsoft("me@outlook.com")), None, "personal");
+        assert_eq!(
+            graph_offer(&microsoft("me@outlook.com")),
+            Some(Offer::UseGraph),
+            "personal"
+        );
         let graph = mail_domain::presets::receive_through_graph(
             mail_domain::presets::microsoft_preset("me@contoso.example", now()),
         );

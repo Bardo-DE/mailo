@@ -89,9 +89,6 @@ passwords = "refused"
 files_sent = true
 icon = "https://outlook.live.com/favicon.ico"
 max_connections = 4
-# The `tid` a token carries for every personal Microsoft account (outlook.com, hotmail.com,
-# live.com, msn.com); a work or school account carries its organisation's own.
-consumer_tenant = "9188040d-6c67-4c5b-b112-36a304b66dad"
 imap = { host = "outlook.office365.com", port = 993, tls = "implicit" }
 # Port 587 with a mandatory STARTTLS: Exchange Online offers no implicit TLS for SMTP AUTH.
 smtp = { host = "smtp.office365.com", port = 587, tls = "start_tls_required" }

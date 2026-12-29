@@ -45,11 +45,11 @@ pub enum AccountError {
     /// No password is stored for a login.
     #[error("no password stored for {login}")]
     NoServicePassword { login: String },
-    /// An account that is not a work or school Microsoft account reading over IMAP has nothing to
+    /// An account that is not a Microsoft account reading over IMAP has nothing to
     /// move to Microsoft Graph.
     #[error(
-        "{address} is not a work or school Microsoft account reading over IMAP, so there is \
-         nothing to move to Microsoft Graph"
+        "{address} is not a Microsoft account reading over IMAP, so there is nothing to move to \
+         Microsoft Graph"
     )]
     NotMicrosoftImap { address: String },
     #[error("no JMAP session URL for {address}")]

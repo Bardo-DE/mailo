@@ -116,16 +116,13 @@ pub fn gmail(address: &str, now: Timestamp) -> Preset {
 
 /// How `address` is set up at `provider` when it signs in in the browser; `None` when it does not.
 ///
-/// Microsoft's is a work or school account's, which reads and sends through Graph
-/// ([`microsoft_for`]): discovery sets a personal Microsoft address up itself, or refuses it, before
-/// it gets here, so every address that does is an organisation's. A caller that may hold a personal one, such as
-/// a sign-in that learns the address only afterwards, asks [`microsoft_for`] with what it knows.
+/// Microsoft's reads and sends through Graph ([`microsoft_for`]).
 ///
 /// One a person added starts from the capabilities of a server nobody has met.
 pub fn in_the_browser(provider: &Provider, address: &str, now: Timestamp) -> Option<Preset> {
     Some(match provider.issuer.as_ref()? {
         OAuthIssuer::Google => gmail(address, now),
-        OAuthIssuer::Microsoft => microsoft_for(MicrosoftAccount::Organisation, address, now),
+        OAuthIssuer::Microsoft => microsoft_for(address, now),
         OAuthIssuer::Named(_) => Preset {
             plan: oauth_plan(provider, address),
             expected_caps: unmet(now),
@@ -328,69 +325,21 @@ pub fn manual_pop3(address: &str, manual: &ManualPop3) -> Preset {
 /// A Microsoft mailbox over IMAP and SMTP, for an address the table cannot recognise.
 ///
 /// Public because a custom tenant domain is the common case and `--microsoft --receive imap` is
-/// how the user says so. A work or school account is otherwise set up over Graph
+/// how the user says so. An account is otherwise set up over Graph
 /// ([`microsoft_for`]); this is what [`send_through_graph`] and [`receive_through_graph`] start
-/// from, and what a personal account keeps.
+/// from.
 pub fn microsoft_preset(address: &str, now: Timestamp) -> Preset {
     microsoft(address, now)
 }
 
-/// Which kind of Microsoft account an address is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MicrosoftAccount {
-    /// A personal Microsoft account: outlook.com, hotmail.com, live.com, msn.com and the rest of
-    /// Microsoft's consumer domains.
-    Personal,
-    /// A work or school account, in an organisation's Microsoft Entra ID tenant.
-    Organisation,
-}
-
-/// Which kind of Microsoft account signed in: the tenant the sign-in named when it named one,
-/// otherwise what the address's domain says (`by_domain`).
+/// How a Microsoft account is set up: reading and sending through Microsoft Graph, a person's own
+/// and an organisation's alike.
 ///
-/// The tenant first because it is the issuer's own word and the domain is only a guess from
-/// a name: a personal account may sign in with any address it was created with, and an
-/// organisation may use any domain it owns. Microsoft gives every personal account the one
-/// consumer tenant (`consumer_tenant` in the provider table); any other tenant is an
-/// organisation's.
-pub fn microsoft_account(tenant: Option<&str>, by_domain: MicrosoftAccount) -> MicrosoftAccount {
-    let consumer = providers::microsoft().consumer_tenant.as_deref();
-    match tenant.map(str::trim) {
-        Some(tid) if consumer.is_some_and(|consumer| tid.eq_ignore_ascii_case(consumer)) => {
-            MicrosoftAccount::Personal
-        }
-        Some(tid) if !tid.is_empty() => MicrosoftAccount::Organisation,
-        _ => by_domain,
-    }
-}
-
-/// How a Microsoft account of `kind` is set up.
-///
-/// A work or school account reads and sends through Microsoft Graph, as Thunderbird and
-/// Evolution set up Microsoft 365: an organisation can switch IMAP off per mailbox, and it is
-/// off by default on some plans, while Graph is what Microsoft keeps for mail clients. A personal
-/// account keeps IMAP and SMTP.
-pub fn microsoft_for(kind: MicrosoftAccount, address: &str, now: Timestamp) -> Preset {
-    match kind {
-        MicrosoftAccount::Personal => microsoft(address, now),
-        MicrosoftAccount::Organisation => receive_through_graph(microsoft(address, now)),
-    }
-}
-
-/// What a Microsoft sign-in asks for when the kind of account is not known until it is done:
-/// both plans' scopes, IMAP's first, so either plan finds its consent in hand afterwards.
-///
-/// IMAP's resource first because the code is redeemed for the first one named: a personal
-/// account then holds an IMAP token at once, and an organisation's mints its Graph token from
-/// the refresh token as every Graph account does.
-pub fn microsoft_either_scopes() -> Vec<String> {
-    let mut scopes = providers::microsoft().scopes.clone();
-    for scope in &providers::graph().scopes {
-        if !scopes.contains(scope) {
-            scopes.push(scope.clone());
-        }
-    }
-    scopes
+/// An organisation can switch IMAP off per mailbox, and it is off until the person turns it on in
+/// an outlook.com mailbox, while Graph needs nothing switched on and is what Microsoft keeps for
+/// mail clients.
+pub fn microsoft_for(address: &str, now: Timestamp) -> Preset {
+    receive_through_graph(microsoft(address, now))
 }
 
 /// `preset`, sending through Microsoft Graph instead of SMTP.
@@ -444,8 +393,8 @@ pub fn graph_poll_every(folders: usize) -> Duration {
 
 /// `preset`, receiving and sending through Microsoft Graph instead of IMAP and SMTP.
 ///
-/// How a work or school account is set up ([`microsoft_for`]), and the way out for a tenant that
-/// switched IMAP off. Every scope the sign-in asks for is Graph's (`providers::graph().scopes`), so one
+/// How a Microsoft account is set up ([`microsoft_for`]), and the way out for one over IMAP whose
+/// tenant switched that off. Every scope the sign-in asks for is Graph's (`providers::graph().scopes`), so one
 /// token serves both directions: there is no second resource to exchange the refresh token for.
 ///
 /// The capabilities are what Graph offers every mailbox, not a guess about one: folders rather
@@ -699,70 +648,13 @@ mod tests {
         assert_eq!(issuer_for_server("imap.example.net"), None);
     }
 
-    /// Personal or organisational, from the tenant when the sign-in named one and from the
-    /// domain when it did not; and how each is set up.
-    #[test]
-    fn a_microsoft_account_is_told_apart_by_its_tenant_then_its_domain() {
-        use MicrosoftAccount::{Organisation, Personal};
-        let tenant = "0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d";
-        let consumer = providers::microsoft().consumer_tenant.as_deref();
-        // (tenant the sign-in named, what the domain says, what it is)
-        let cases = [
-            (consumer, Organisation, Personal),
-            (consumer, Personal, Personal),
-            (
-                Some("9188040D-6C67-4C5B-B112-36A304B66DAD"),
-                Organisation,
-                Personal,
-            ),
-            (Some(tenant), Personal, Organisation),
-            (Some(tenant), Organisation, Organisation),
-            (None, Personal, Personal),
-            (None, Organisation, Organisation),
-            (Some(""), Personal, Personal),
-            (Some("  "), Organisation, Organisation),
-        ];
-        for (tid, by_domain, want) in cases {
-            assert_eq!(
-                microsoft_account(tid, by_domain),
-                want,
-                "{tid:?} {by_domain:?}"
-            );
-        }
-
-        // (kind, incoming, outgoing)
-        let imap = Incoming::Imap(Endpoint {
-            host: "outlook.office365.com".to_owned(),
-            port: 993,
-            tls: Tls::Implicit,
-        });
-        let smtp = Outgoing::Smtp(Endpoint {
-            host: "smtp.office365.com".to_owned(),
-            port: 587,
-            tls: Tls::StartTlsRequired,
-        });
-        let plans = [
-            (Personal, imap, smtp),
-            (Organisation, Incoming::Graph, Outgoing::Graph),
-        ];
-        for (kind, incoming, outgoing) in plans {
-            let preset = microsoft_for(kind, "me@contoso.example", at());
-            assert_eq!(preset.plan.incoming, incoming, "{kind:?}");
-            assert_eq!(preset.plan.outgoing, outgoing, "{kind:?}");
-            assert_eq!(preset.plan.address, "me@contoso.example");
-        }
-        assert_eq!(
-            microsoft_for(MicrosoftAccount::Organisation, "me@contoso.example", at()),
-            microsoft_for(Organisation, "me@contoso.example", at()),
-            "discovery refuses a personal address, so what reaches the issuer's preset is work"
-        );
-    }
-
-    /// A work or school account signs in for Thunderbird's five Graph permissions, and nothing of
+    /// A Microsoft account signs in for Thunderbird's five Graph permissions, and nothing of
     /// IMAP's or SMTP's.
     #[test]
-    fn an_organisations_account_signs_in_for_graph_alone() {
-        let preset = microsoft_for(MicrosoftAccount::Organisation, "me@contoso.example", at());
+    fn a_microsoft_account_signs_in_for_graph_alone() {
+        let preset = microsoft_for("me@contoso.example", at());
+        assert_eq!(preset.plan.incoming, Incoming::Graph);
+        assert_eq!(preset.plan.outgoing, Outgoing::Graph);
         let AuthPlan::OAuth { issuer, scopes } = &preset.plan.auth else {
             panic!("{:?}", preset.plan.auth)
         };
@@ -780,30 +672,6 @@ mod tests {
                 "offline_access",
             ]
         );
-    }
-
-    /// A sign-in that learns the kind of account only afterwards consents to both plans once
-    /// each, IMAP's resource first.
-    #[test]
-    fn either_kinds_scopes_are_both_plans_once_each() {
-        let either = microsoft_either_scopes();
-        assert_eq!(
-            either[0],
-            "https://outlook.office.com/IMAP.AccessAsUser.All"
-        );
-        for kind in [MicrosoftAccount::Personal, MicrosoftAccount::Organisation] {
-            let AuthPlan::OAuth { scopes, .. } = microsoft_for(kind, "", at()).plan.auth else {
-                panic!("an OAuth plan");
-            };
-            assert!(
-                scopes.iter().all(|s| either.contains(s)),
-                "{kind:?}: {scopes:?}"
-            );
-        }
-        let mut unique = either.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), either.len(), "{either:?}");
     }
 
     /// `(host, the warning it gets, or None for no warning)`.

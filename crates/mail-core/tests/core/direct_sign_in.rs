@@ -254,11 +254,11 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
     .await
     .expect("the account is added");
     assert_eq!(added.address, "you@example.test");
-    // The page asks for the profile beside the mail scopes, and the code is redeemed for mail.
+    // The page asks for the profile beside the mail permissions, all of them Graph's.
     let scope = param(&opened.lock().unwrap()[0], "scope");
     assert!(scope.contains("User.Read"), "{scope}");
-    // An address no person's own Microsoft domain covers, and a token that names no tenant:
-    // a work or school account, which reads and sends through Graph (Thunderbird's rule).
+    assert!(scope.contains("Mail.ReadWrite"), "{scope}");
+    assert!(!scope.contains("outlook.office.com"), "{scope}");
     let stored = in_read!(store, |read| mail_store::account::by_address(
         &mut read,
         "you@example.test"
@@ -269,7 +269,7 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
     assert_eq!(
         stored.plan.incoming,
         mail_domain::Incoming::Graph,
-        "a work or school account reads through Graph"
+        "a Microsoft account reads through Graph"
     );
     let asked = asked.lock().unwrap();
     let requests: Vec<&str> = asked.iter().map(|(request, _)| request.as_str()).collect();
@@ -277,11 +277,6 @@ async fn a_microsoft_sign_in_reads_the_address_from_graph_with_a_profile_token()
     assert_eq!(
         requests,
         ["POST /token", "POST /token", "GET /me", "POST /token"]
-    );
-    assert!(
-        asked[0].1.contains("IMAP.AccessAsUser.All"),
-        "{}",
-        asked[0].1
     );
     assert!(
         asked[1].1.contains("grant_type=refresh_token"),

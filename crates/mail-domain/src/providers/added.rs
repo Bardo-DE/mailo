@@ -195,7 +195,6 @@ impl Row {
             icon: None,
             max_connections: None,
             smtp_scope: None,
-            consumer_tenant: None,
             imap: Some(self.imap),
             smtp: Some(self.smtp),
             folders: Vec::new(),

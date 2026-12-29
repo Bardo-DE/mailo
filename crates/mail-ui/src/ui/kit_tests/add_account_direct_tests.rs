@@ -67,13 +67,9 @@ fn each_offered_provider_goes_where_its_sign_in_does() {
 fn an_account_signs_in_again_where_its_plan_says() {
     let now = jiff::Timestamp::now();
     let gmail = mail_domain::presets::gmail("you@gmail.com", now).plan.auth;
-    let outlook = mail_domain::presets::microsoft_for(
-        mail_domain::presets::MicrosoftAccount::Organisation,
-        "you@outlook.com",
-        now,
-    )
-    .plan
-    .auth;
+    let outlook = mail_domain::presets::microsoft_for("you@outlook.com", now)
+        .plan
+        .auth;
     let password = AuthPlan::Password {
         username: mail_domain::Username::SameAsAddress,
         sasl: Vec::new(),

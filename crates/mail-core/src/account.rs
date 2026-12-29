@@ -43,7 +43,7 @@ pub enum Receive {
     Imap,
     /// Through Microsoft Graph, named so. Sends through Graph too.
     Graph,
-    /// Neither named: through Graph for a work or school account that is new here, as
+    /// Neither named: through Graph for a Microsoft account that is new here, as
     /// Thunderbird and Evolution set Microsoft 365 up, and as it already does for one that is
     /// here ([`add_receiving`] never moves an account off IMAP unasked).
     Usual,
@@ -326,11 +326,7 @@ pub async fn add_receiving(
         // `--microsoft` names a work or school account, which reads through Graph unless its
         // sending was named too: that is a choice only an IMAP account has.
         _ if microsoft && receive == crate::account::Receive::Usual && !graph => {
-            mail_domain::presets::microsoft_for(
-                mail_domain::presets::MicrosoftAccount::Organisation,
-                &address,
-                now,
-            )
+            mail_domain::presets::microsoft_for(&address, now)
         }
         _ if microsoft && graph => mail_domain::presets::send_through_graph(
             mail_domain::presets::microsoft_preset(&address, now),
@@ -654,7 +650,7 @@ pub(crate) async fn sign_in_first(
 /// `found`, unless the account is already here reading a Microsoft mailbox over IMAP and Graph
 /// was not asked for by name: then its own plan, with what `found` expects of the server.
 ///
-/// Discovery now offers a work or school address Graph, so adding such an account again — to
+/// Discovery now offers a Microsoft address Graph, so adding such an account again — to
 /// sign in again, the way every refusal says to — would otherwise move it off IMAP without a
 /// word. Thunderbird does not migrate an account either: a new type is the person's choice,
 /// made with [`switch_to_graph`] or `--receive graph`.
@@ -686,34 +682,6 @@ fn kept_on_imap(
         };
     }
     found
-}
-
-/// Which kind of Microsoft account `address` is: by the tenant `credential` was issued in, when
-/// it has been signed in and its token says ([`tokens::tenant_of`]), else by the address's
-/// domain ([`mail_discover::microsoft_domain`]).
-pub fn microsoft_account_of(
-    address: &str,
-    credential: Option<&Credential>,
-) -> mail_domain::presets::MicrosoftAccount {
-    let tenant = credential.and_then(tokens::tenant_of);
-    mail_domain::presets::microsoft_account(
-        tenant.as_deref(),
-        mail_discover::microsoft_domain(address),
-    )
-}
-
-/// How a Microsoft account at `address` is set up: over Graph for a work or school account, over
-/// IMAP and SMTP for a personal one ([`mail_domain::presets::microsoft_for`]).
-///
-/// The one choice every path that adds a Microsoft account makes, for a caller that may not
-/// know which kind it has until the sign-in is done: a sign-in straight in the browser learns
-/// the address from the issuer, and the tenant from the token it was given.
-pub fn microsoft_preset_for(
-    address: &str,
-    credential: Option<&Credential>,
-    now: jiff::Timestamp,
-) -> mail_domain::presets::Preset {
-    mail_domain::presets::microsoft_for(microsoft_account_of(address, credential), address, now)
 }
 
 /// A preset's capabilities as an account is stored with them: an expectation, never an
@@ -1156,7 +1124,7 @@ mod tests {
             .await
             .expect("capabilities stored");
         assert_eq!(caps.observed_at, jiff::Timestamp::UNIX_EPOCH);
-        let expected = microsoft_preset_for(address, None, now()).expected_caps;
+        let expected = mail_domain::presets::microsoft_for(address, now()).expected_caps;
         assert_eq!(caps, super::unobserved(&expected), "nothing else changed");
     }
 
@@ -1241,57 +1209,5 @@ mod tests {
         .unwrap();
         assert_eq!(incoming().await, Incoming::Graph, "asked for by name");
         assert_eq!(moved.account, id, "the same account");
-    }
-
-    /// The kind of Microsoft account follows the tenant a token names over the address's domain,
-    /// and the domain when no token says.
-    #[test]
-    fn a_microsoft_account_is_personal_by_its_tenant_or_else_its_domain() {
-        use mail_domain::presets::MicrosoftAccount::{Organisation, Personal};
-        let jwt = |tid: &str| {
-            use base64::Engine as _;
-            let claims = format!(r#"{{"tid":"{tid}"}}"#);
-            Credential::OAuth {
-                access: SecretText::new(format!(
-                    "e30.{}.sig",
-                    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims)
-                )),
-                refresh: SecretText::new("r".to_owned()),
-                expires_at: jiff::Timestamp::UNIX_EPOCH,
-                granted: None,
-            }
-        };
-        let consumer = jwt(mail_domain::providers::microsoft()
-            .consumer_tenant
-            .as_deref()
-            .expect("Microsoft names its consumer tenant"));
-        let work = jwt("0b5f3c2e-1d4a-4f6b-9c8d-7e6f5a4b3c2d");
-        let cases = [
-            ("me@outlook.com", None, Personal),
-            ("me@hotmail.com", None, Personal),
-            ("me@contoso.example", None, Organisation),
-            ("me@contoso.onmicrosoft.com", None, Organisation),
-            // A personal account signed in with an address on any domain.
-            ("me@example.test", Some(&consumer), Personal),
-            ("me@outlook.com", Some(&work), Organisation),
-        ];
-        for (address, credential, want) in cases {
-            assert_eq!(microsoft_account_of(address, credential), want, "{address}");
-        }
-        assert_eq!(
-            microsoft_preset_for("me@outlook.com", None, now())
-                .plan
-                .incoming,
-            mail_domain::presets::microsoft_preset("me@outlook.com", now())
-                .plan
-                .incoming,
-            "a personal account keeps IMAP"
-        );
-        assert_eq!(
-            microsoft_preset_for("me@contoso.example", None, now())
-                .plan
-                .incoming,
-            Incoming::Graph
-        );
     }
 }

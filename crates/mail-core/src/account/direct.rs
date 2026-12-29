@@ -135,9 +135,6 @@ pub async fn sign_in_with(
     };
     let scopes = match &kept {
         Some(preset) => scopes_of(&preset.plan.auth),
-        // Whether a Microsoft account is a person's own or an organisation's is only known once
-        // it has signed in (its token's tenant), so the sign-in asks for what either plan needs.
-        None if issuer == OAuthIssuer::Microsoft => presets::microsoft_either_scopes(),
         None => scopes_of(&fresh("")?.plan.auth),
     };
     let mut scopes = with_identity(scopes, &issuer);
@@ -192,11 +189,6 @@ pub async fn sign_in_with(
     };
     let preset = match kept {
         Some(preset) => preset,
-        // A work or school account reads through Graph, a person's own keeps IMAP: the same
-        // rule every other way of adding one goes through.
-        _ if issuer == OAuthIssuer::Microsoft => {
-            super::microsoft_preset_for(&signed_as, Some(&credential), now)
-        }
         // Whose account it was is that server's word alone, so it is taken only for the addresses
         // its row is for: a home server that knows its person by their Gmail address would
         // otherwise turn the Gmail account here into one of its own.

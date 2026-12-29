@@ -45,7 +45,6 @@ reqwest.workspace = true
 jiff.workspace = true
 url.workspace = true
 uuid.workspace = true
-base64.workspace = true
 thiserror.workspace = true
 # Diagnostics a library has no business writing to a terminal: the binary installs the logger.
 log.workspace = true

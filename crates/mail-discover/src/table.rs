@@ -3,7 +3,7 @@
 use crate::found::{Failed, Gap};
 use crate::host::domain_of;
 use jiff::Timestamp;
-use mail_domain::presets::{self, Manual, MicrosoftAccount, Preset};
+use mail_domain::presets::{self, Manual, Preset};
 use mail_domain::providers::{self, Claim, Provider, Providers};
 use mail_domain::{OAuthIssuer, Outgoing};
 
@@ -16,11 +16,9 @@ pub enum PersonalMicrosoft {
     Accepted,
 }
 
-/// What a personal Microsoft mailbox is told: it no longer takes a password, and the client
-/// supports work and school Microsoft 365 mailboxes only.
+/// What a personal Microsoft mailbox is told where no client signs it in.
 const PERSONAL_MICROSOFT: &str = "this is a personal Microsoft mailbox. Those no longer accept \
-    passwords, and recent ones refuse client sending even with OAuth; this client supports work \
-    and school Microsoft 365 mailboxes only";
+    passwords, and mailo has no Microsoft client id here that personal accounts can sign in with";
 
 /// The provider whose own domain `address` is at (`gmail.com` is Google's). A domain no provider
 /// lists, someone's own, is nobody's here: only a lookup finds whose it is.
@@ -28,19 +26,6 @@ pub fn claimed_by<'a>(providers: &'a Providers, address: &str) -> Option<&'a Pro
     providers
         .claiming(&domain_of(address)?)
         .map(|(provider, _)| provider)
-}
-
-/// What `address`'s domain says of a Microsoft account: personal when it is one of Microsoft's own
-/// consumer domains (`outlook.com`, `hotmail.com`, `live.com`, `msn.com`), and an organisation's
-/// otherwise.
-///
-/// Only a guess from a name, so it comes second to the tenant a sign-in names
-/// (`presets::microsoft_account`).
-pub fn microsoft_domain(address: &str) -> MicrosoftAccount {
-    match domain_of(address).as_deref().and_then(providers::claiming) {
-        Some((provider, claim)) if personal(provider, claim) => MicrosoftAccount::Personal,
-        _ => MicrosoftAccount::Organisation,
-    }
 }
 
 /// The built-in table: what an address alone proves, so that nothing is looked up and nothing
@@ -52,7 +37,7 @@ pub fn microsoft_domain(address: &str) -> MicrosoftAccount {
 /// its address and goes through [`crate::search`], which shows what it found and asks. Nor is a
 /// provider that signs in with a password: its hosts are shown for a yes first. A personal
 /// Microsoft domain is not here either: the search says why, or, where a client signs personal
-/// accounts in ([`PersonalMicrosoft`]), sets it up as a personal account.
+/// accounts in ([`PersonalMicrosoft`]), sets it up.
 ///
 /// The address is kept exactly as typed; only the lookup folds case.
 pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
@@ -65,10 +50,8 @@ pub fn known(address: &str, now: Timestamp) -> Option<Preset> {
 
 /// Whether an address `provider` claims so is a personal Microsoft one, not a tenant's.
 ///
-/// Basic authentication was retired on personal Outlook.com on 2024-09-16, and recently created
-/// personal mailboxes are reported to have SMTP client authentication permanently off, failing
-/// even under OAuth. So such an address is set up only where a client signs personal accounts in,
-/// and is otherwise told why not, rather than configured to fail at sending.
+/// Basic authentication was retired on personal Outlook.com on 2024-09-16. So such an address is
+/// set up only where a client signs personal accounts in, and is otherwise told why not.
 fn personal(provider: &Provider, claim: Claim) -> bool {
     provider.issuer == Some(OAuthIssuer::Microsoft) && claim == Claim::Own
 }
@@ -82,8 +65,12 @@ pub(crate) fn preset_at(
     microsoft: PersonalMicrosoft,
     now: Timestamp,
 ) -> Result<Preset, Failed> {
-    if claim.is_some_and(|claim| personal(provider, claim)) {
-        return personal_preset(address, microsoft, now);
+    if microsoft == PersonalMicrosoft::Refused && claim.is_some_and(|c| personal(provider, c)) {
+        return Err(Failed::no_servers(
+            address,
+            Gap::PersonalMicrosoft,
+            PERSONAL_MICROSOFT,
+        ));
     }
     if let Some(preset) = presets::in_the_browser(provider, address, now) {
         return Ok(preset);
@@ -109,35 +96,20 @@ pub(crate) fn preset_at(
     Ok(preset)
 }
 
-/// The preset of `provider`, which signs in in the browser, for `address`, except that a personal Microsoft address is never given
-/// an organisation's, however it was reached.
+/// The preset of `provider`, which signs in in the browser, for `address`, however it was
+/// reached: a personal Microsoft address is refused here too where no client signs it in.
 pub(crate) fn preset_of(
     provider: &Provider,
     address: &str,
     microsoft: PersonalMicrosoft,
     now: Timestamp,
 ) -> Result<Preset, Failed> {
-    let claim = (microsoft_domain(address) == MicrosoftAccount::Personal).then_some(Claim::Own);
+    let claim = domain_of(address)
+        .as_deref()
+        .and_then(providers::claiming)
+        .filter(|(claimant, claim)| personal(claimant, *claim))
+        .map(|(_, claim)| claim);
     preset_at(provider, claim, address, microsoft, now)
-}
-
-fn personal_preset(
-    address: &str,
-    microsoft: PersonalMicrosoft,
-    now: Timestamp,
-) -> Result<Preset, Failed> {
-    match microsoft {
-        PersonalMicrosoft::Accepted => Ok(presets::microsoft_for(
-            MicrosoftAccount::Personal,
-            address,
-            now,
-        )),
-        PersonalMicrosoft::Refused => Err(Failed::no_servers(
-            address,
-            Gap::PersonalMicrosoft,
-            PERSONAL_MICROSOFT,
-        )),
-    }
 }
 
 #[cfg(test)]

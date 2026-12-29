@@ -957,7 +957,7 @@ enum SendBy {
 }
 
 read_as!(AccountAddWords => AccountAdd, |words| {
-    // A work or school account reads through Graph unless it is told otherwise, as Thunderbird
+    // A Microsoft account reads through Graph unless it is told otherwise, as Thunderbird
     // and Evolution set Microsoft 365 up: `--receive imap` keeps IMAP, and so does naming how it
     // sends, which is a choice only an IMAP account has.
     let receive = match (words.receive, words.send) {

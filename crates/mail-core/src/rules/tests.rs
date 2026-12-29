@@ -39,22 +39,17 @@ fn a_vacation_reply_goes_where_the_account_s_server_keeps_one() {
         "https://jmap.example/.well-known/jmap".parse().unwrap(),
         mail_domain::HttpAuth::Basic,
     );
-    let organisation = presets::microsoft_for(
-        presets::MicrosoftAccount::Organisation,
-        "me@contoso.example",
-        now,
-    );
-    let personal =
-        presets::microsoft_for(presets::MicrosoftAccount::Personal, "me@outlook.com", now);
+    let microsoft = presets::microsoft_for("me@contoso.example", now);
+    let over_imap = presets::microsoft_preset("me@contoso.example", now);
     let cases = [
         (
             presets::manual("me@nowhere.example", &manual, now).plan,
             Some(AwayServer::Sieve),
         ),
         (jmap.plan, Some(AwayServer::Jmap)),
-        (organisation.plan, Some(AwayServer::Graph)),
+        (microsoft.plan, Some(AwayServer::Graph)),
         // Over IMAP, Microsoft has no ManageSieve and the reply is not set through Graph.
-        (personal.plan, None),
+        (over_imap.plan, None),
     ];
     for (plan, on) in cases {
         assert_eq!(away_server(&plan).ok(), on, "{:?}", plan.incoming);

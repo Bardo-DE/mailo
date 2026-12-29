@@ -90,9 +90,6 @@ pub struct Provider {
     /// The one of `scopes` that asks for sending over SMTP, which sending through an API replaces.
     #[serde(default)]
     pub smtp_scope: Option<String>,
-    /// The `tid` every personal account carries.
-    #[serde(default)]
-    pub consumer_tenant: Option<String>,
     /// Its IMAP server.
     #[serde(default)]
     pub imap: Option<Endpoint>,
@@ -620,7 +617,7 @@ mod tests {
                 );
                 let oauth = provider.oauth.as_ref().expect(id);
                 assert!(https(&oauth.authorize) && https(&oauth.token), "{id}");
-                for pages in &oauth.everyone {
+                if let Some(pages) = &oauth.everyone {
                     assert!(https(&pages.authorize) && https(&pages.token), "{id}");
                 }
             } else {
@@ -645,9 +642,6 @@ mod tests {
                     provider.imap.is_some() && provider.smtp.is_some(),
                     "{id}: no servers"
                 );
-            }
-            if let Some(tenant) = &provider.consumer_tenant {
-                assert!(uuid::Uuid::parse_str(tenant).is_ok(), "{id}: {tenant}");
             }
             assert!(provider.max_connections != Some(0), "{id}");
             for folder in &provider.folders {

@@ -3,7 +3,7 @@
 use super::*;
 use crate::Standing;
 use crate::testing::{document, outcomes, server, written};
-use mail_domain::presets::{self, MicrosoftAccount};
+use mail_domain::presets;
 use mail_domain::providers;
 use mail_domain::{AuthPlan, Endpoint, Incoming, OAuthIssuer, Username};
 use serde_json::{Value, json};
@@ -468,8 +468,6 @@ fn a_pop3_only_domain_is_read_over_pop3_with_the_login_it_names() {
 
 #[test]
 fn a_personal_microsoft_mailbox_is_set_up_only_where_a_client_takes_it() {
-    let personal =
-        |address: &str| presets::microsoft_for(MicrosoftAccount::Personal, address, now());
     for address in ["me@outlook.com", "me@Hotmail.com", "me@live.com"] {
         let net = Net::default();
         assert!(
@@ -483,17 +481,16 @@ fn a_personal_microsoft_mailbox_is_set_up_only_where_a_client_takes_it() {
             "{address}"
         );
         let (found, _) = net.run(address, PersonalMicrosoft::Accepted);
-        assert_eq!(found.expect(address).preset, personal(address));
+        assert_eq!(
+            found.expect(address).preset,
+            presets::microsoft_for(address, now())
+        );
     }
     for microsoft in [PersonalMicrosoft::Refused, PersonalMicrosoft::Accepted] {
         let (tenant, _) = Net::default().run("me@contoso.onmicrosoft.com", microsoft);
         assert_eq!(
             tenant.expect("a tenant").preset,
-            presets::microsoft_for(
-                presets::MicrosoftAccount::Organisation,
-                "me@contoso.onmicrosoft.com",
-                now()
-            )
+            presets::microsoft_for("me@contoso.onmicrosoft.com", now())
         );
     }
 }

@@ -121,8 +121,8 @@ pub const REPLY_NOT_STARTED: &str = "Kept on this computer, but this server canâ
     by date. Keep it again on the day it starts.";
 
 /// Under [`super::titles::use_graph`]: why it is asked.
-pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because its \
-    organisation turned it off. Microsoft Graph still works.";
+pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because it is \
+    turned off. Microsoft Graph still works.";
 
 /// A link's card, when the link's text names another place than the one it goes to.
 pub fn link_goes_elsewhere(goes_to: &str, claims: &str) -> String {
