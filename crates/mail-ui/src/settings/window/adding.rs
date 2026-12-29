@@ -3,6 +3,7 @@
 
 use dioxus::prelude::*;
 use mail_ui_kit::add_account::Join;
+use mail_ui_kit::add_account::direct::AddRow;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use ui_components::components::fields::field_row::FieldRow;
@@ -12,10 +13,10 @@ use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
 
 /// The Add Account… the pages that need an account offer: its press, the menu of the providers
-/// that sign in straight in the browser while it is open, and the element it hangs from.
+/// while it is open, and the element it hangs from.
 #[derive(Clone, Copy)]
 pub struct Adding {
-    offered: Signal<Option<Vec<(mail_domain::OAuthIssuer, String)>>>,
+    offered: Signal<Option<Vec<AddRow>>>,
     anchor: Signal<Option<MountedRef>>,
 }
 
@@ -51,13 +52,13 @@ impl Adding {
 
     /// The menu while it is open.
     pub fn menu(mut self) -> Element {
-        let Some(redirects) = (self.offered)() else {
+        let Some(rows) = (self.offered)() else {
             return rsx! {};
         };
         rsx! {
             mail_ui_kit::add_account::direct::AddMenu {
                 anchor: (self.anchor)(),
-                redirects,
+                rows,
                 join: Join::Nowhere,
                 on_close: move |()| self.offered.set(None),
             }

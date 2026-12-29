@@ -339,10 +339,10 @@ fn html_sheet() -> String {
 /// (`crate::reader::sanitize`: no class, id or selector of the sender's starts `mailo-`).
 const INSET_CLASS: &str = "mailo-inset";
 
-/// The inset's style (padding 18px, the reader's `--s-18`, the gutter its header and every other
-/// part of a message are drawn at, so a message's first line starts under the sender's name),
-/// the same for an HTML message and a plain-text one, so every message's
-/// words line up. On an element of the frame's own, never the sender's `<body>`: Gmail and Mail
+/// The inset's style (padding 18px, the reader's `--s-18`: with the box the frame is drawn in,
+/// `--s-10` in, a message's first line starts under the reader's subject), the same for an HTML
+/// message and a plain-text one, so every message's words line up. On an element of the frame's
+/// own, never the sender's `<body>`: Gmail and Mail
 /// keep a gutter whatever a sender's body says, and a sender's `margin: 0; padding: 0` on the
 /// body is for a browser window, where the window's edge is the page's. It is written inline on
 /// the element with `!important` on every property that shapes the gutter, so no rule of the

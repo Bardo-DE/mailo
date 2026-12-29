@@ -52,6 +52,8 @@ pub fn Sandbox(
     let settings = use_hook(try_consume_context::<Signal<mail_ui_model::settings::MailSettings>>);
     let text = settings.map_or(1.0, |settings| settings.read().reading.text_zoom.factor());
     let mut height = use_signal(|| None::<f32>);
+    // Whether the page has been measured, or cannot be: until then its box has no size to show.
+    let mut settled = use_signal(|| false);
     let selections = use_hook(try_consume_context::<mail_ui_kit::frame_selection::Selections>);
     {
         let selections = selections.clone();
@@ -117,13 +119,21 @@ pub fn Sandbox(
             task.cancel();
         }
         fitting.set(Some(spawn(async move {
+            let mut settle = move || {
+                if !*settled.peek() {
+                    settled.set(true);
+                }
+            };
             let Some(handle) = super::subdoc::free(&mounted).await else {
+                settle();
                 return;
             };
             if let Some(drawing) = drawing {
                 super::tone::dress(handle, tone, drawing);
             }
-            let Some(measured) = super::fit::fit(handle, text, plain) else {
+            let measured = super::fit::fit(handle, text, plain);
+            settle();
+            let Some(measured) = measured else {
                 return;
             };
             if !plain {
@@ -160,86 +170,82 @@ pub fn Sandbox(
             }
         });
     }
-    let style = match (fit, height()) {
-        (true, Some(px)) => format!("height: {px}px;"),
-        (false, Some(px)) => format!("--page-height: {px}px;"),
-        (_, None) => String::new(),
-    };
+    let style = height().map(|px| format!("--page-height: {px}px;"));
     let keys = use_keys();
     // Kept with the document it was taken in (`key`): a frame given other html is a new
     // document, whose nodes and offsets are not these.
     let mut held = use_signal(|| None::<(u64, words::Held)>);
     rsx! {
-        iframe {
-            class: css::html,
-            "data-plain": plain,
-            "data-dark": tone == Tone::Dark,
-            "data-lit": window_dark && tone == Tone::Light,
-            "data-fit": fit,
-            style,
-            onmounted: move |event: MountedEvent| {
-                let mounted = event.data();
-                frame.set(Some(mounted.clone()));
-                if let (Some(found), Some(message)) = (&found, message) {
-                    found.drawn(message, mounted.clone());
-                }
-                if let (Some(selections), Some(message)) = (&selections, message) {
-                    selections.hold(message, &mounted);
-                }
-            },
-            onresize: move |event: ResizeEvent| {
-                // A host that cannot say a size says nothing new.
-                if let Ok(size) = event.data().get_content_box_size() {
-                    let now = size.width as f32;
-                    if (*width.peek() - now).abs() >= 0.5 {
-                        width.set(now);
+        div { class: css::message_page, "data-fit": fit, "data-settled": settled(), style,
+            iframe {
+                class: css::html,
+                "data-plain": plain,
+                "data-dark": tone == Tone::Dark,
+                "data-lit": window_dark && tone == Tone::Light,
+                onmounted: move |event: MountedEvent| {
+                    let mounted = event.data();
+                    frame.set(Some(mounted.clone()));
+                    if let (Some(found), Some(message)) = (&found, message) {
+                        found.drawn(message, mounted.clone());
                     }
-                }
-            },
-            onpointerup: move |event: PointerEvent| {
-                if event.trigger_button() == Some(MouseButton::Primary) {
-                    let Some(mounted) = frame.peek().clone() else {
-                        return;
-                    };
-                    spawn(async move {
-                        held.set(words::selected(&mounted).await.map(|words| (key, words)));
-                        match super::follow::pressed_in(&mounted).await {
-                            Some(super::follow::Pressed::Quote) => changed += 1,
-                            Some(super::follow::Pressed::Fragment(fragment)) => {
-                                super::follow::follow(&mounted, &fragment).await;
-                            }
-                            None => {}
+                    if let (Some(selections), Some(message)) = (&selections, message) {
+                        selections.hold(message, &mounted);
+                    }
+                },
+                onresize: move |event: ResizeEvent| {
+                    // A host that cannot say a size says nothing new.
+                    if let Ok(size) = event.data().get_content_box_size() {
+                        let now = size.width as f32;
+                        if (*width.peek() - now).abs() >= 0.5 {
+                            width.set(now);
                         }
-                    });
-                }
-            },
-            onkeydown: move |event: KeyboardEvent| {
-                let said = mail_ui_kit::actions::heard(keys, &event, false);
-                if said == Some(mail_ui_kit::actions::Heard::Standard(StandardAction::SelectAll)) {
-                    event.stop_propagation();
-                    let Some(mounted) = frame.peek().clone() else {
+                    }
+                },
+                onpointerup: move |event: PointerEvent| {
+                    if event.trigger_button() == Some(MouseButton::Primary) {
+                        let Some(mounted) = frame.peek().clone() else {
+                            return;
+                        };
+                        spawn(async move {
+                            held.set(words::selected(&mounted).await.map(|words| (key, words)));
+                            match super::follow::pressed_in(&mounted).await {
+                                Some(super::follow::Pressed::Quote) => changed += 1,
+                                Some(super::follow::Pressed::Fragment(fragment)) => {
+                                    super::follow::follow(&mounted, &fragment).await;
+                                }
+                                None => {}
+                            }
+                        });
+                    }
+                },
+                onkeydown: move |event: KeyboardEvent| {
+                    let said = mail_ui_kit::actions::heard(keys, &event, false);
+                    if said == Some(mail_ui_kit::actions::Heard::Standard(StandardAction::SelectAll)) {
+                        event.stop_propagation();
+                        let Some(mounted) = frame.peek().clone() else {
+                            return;
+                        };
+                        spawn(async move {
+                            held.set(words::select_all(&mounted).await.map(|words| (key, words)));
+                        });
+                    }
+                },
+                oncontextmenu: move |_| {
+                    let (Some(mut asked), Some(mounted), Some(words)) = (
+                        asked,
+                        frame.peek().clone(),
+                        held.peek().clone().filter(|(of, _)| *of == key).map(|(_, words)| words),
+                    ) else {
                         return;
                     };
-                    spawn(async move {
-                        held.set(words::select_all(&mounted).await.map(|words| (key, words)));
-                    });
-                }
-            },
-            oncontextmenu: move |_| {
-                let (Some(mut asked), Some(mounted), Some(words)) = (
-                    asked,
-                    frame.peek().clone(),
-                    held.peek().clone().filter(|(of, _)| *of == key).map(|(_, words)| words),
-                ) else {
-                    return;
-                };
-                asked.set(Some(words.text.clone()));
-                spawn(async move { words::reselect(&mounted, &words).await });
-            },
-            "data-frame-tag": tag,
-            "sandbox": "",
-            srcdoc: "{html}",
-            title: "The message as the sender laid it out",
+                    asked.set(Some(words.text.clone()));
+                    spawn(async move { words::reselect(&mounted, &words).await });
+                },
+                "data-frame-tag": tag,
+                "sandbox": "",
+                srcdoc: "{html}",
+                title: "The message as the sender laid it out",
+            }
         }
     }
 }

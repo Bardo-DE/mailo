@@ -82,7 +82,7 @@ fn a_saved_attachment_is_listed_opened_shown_and_cleared() {
             h.text_of(".reader .attachments")
                 .is_some_and(|rows| rows.contains(NAME))
         });
-        // The attachment is a tile: its paperclip stands over its name.
+        // The attachment is a tile: its paperclip, then its name.
         let mark = window
             .harness
             .rect(".reader .att-tile > :first-child")
@@ -92,8 +92,8 @@ fn a_saved_attachment_is_listed_opened_shown_and_cleared() {
             .rect(".reader .att-tile .att-text")
             .expect("no name");
         assert!(
-            mark.origin.y.0 + mark.size.height.0 <= name.origin.y.0 + 0.5,
-            "the paperclip is not over the name: {mark:?} {name:?}"
+            mark.origin.x.0 + mark.size.width.0 <= name.origin.x.0 + 0.5,
+            "the paperclip is not before the name: {mark:?} {name:?}"
         );
         // The tile's own button: Save, as the part is here.
         window.click(".reader .att-tile > .ds-button");
@@ -309,7 +309,7 @@ fn save_all_writes_every_part_into_the_folder_chosen() {
         window.until("the reader shows the three tiles", |h| {
             h.count(".reader .att-tile") == 3
         });
-        window.click(".reader .att-head .ds-button");
+        window.click(".reader .att-all .ds-button");
         let written = |name: &str| chosen.path().join(name);
         // (file, what it holds)
         let want = [

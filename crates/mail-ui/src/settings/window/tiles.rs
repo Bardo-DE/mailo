@@ -65,10 +65,10 @@ pub fn AccountTiles(shell: Signal<Shell>) -> Element {
             add: PinAdd {
                 label: copy::aria::ADD_ACCOUNT.to_owned(),
                 hint: Some(copy::tooltips::ADD_ACCOUNT.to_owned()),
+                mounted: adding.mounted(),
                 onadd: EventHandler::new(move |()| adding.start()),
             },
             onpick: move |account: AccountId| pick(shell, on.as_ref(), account),
-            common: Common { mounted: Some(adding.mounted()), ..Common::default() },
         }
         if let Some(row) = current {
             div { class: css::account_picked, "data-dimmed": dimmed.then_some("true"), {row.shown()} }

@@ -65,7 +65,7 @@ fn add(title: &str) -> (String, Check, bool) {
 #[test]
 fn accounts_are_checked_by_the_space_s_accounts_and_stay_open_on_a_pick() {
     let all = named(&[1, 2, 3]);
-    let shown = rows(&accounts_menu(&ids(&[1, 3]), &all, &[]));
+    let shown = rows(&accounts_menu(&ids(&[1, 3]), &all, Vec::new()));
     assert_eq!(
         shown,
         [
@@ -81,21 +81,20 @@ fn accounts_are_checked_by_the_space_s_accounts_and_stay_open_on_a_pick() {
 #[test]
 fn add_account_ends_the_accounts_menu() {
     assert_eq!(
-        rows(&accounts_menu(&[], &[], &[])),
+        rows(&accounts_menu(&[], &[], Vec::new())),
         [add(mail_ui_model::copy::menus::ADD_ACCOUNT)]
     );
-    let google = (mail_domain::OAuthIssuer::Google, "Google".to_owned());
+    let google = AddPick::Redirect(mail_domain::OAuthIssuer::Google);
+    let adding = vec![MenuItem::new(google, "Google")];
     assert_eq!(
-        rows(&accounts_menu(&ids(&[1]), &named(&[1]), &[google])),
+        rows(&accounts_menu(&ids(&[1]), &named(&[1]), adding)),
         [
             ("a1@example.test".to_owned(), Check::On, true),
             add("-"),
             add("Add Account > Google"),
-            add("Add Account > -"),
-            add("Add Account > Other Account\u{2026}"),
         ]
     );
-    let menu = accounts_menu(&[], &[], &[]);
+    let menu = accounts_menu(&[], &[], Vec::new());
     let [MenuItem::Submenu { children, .. }] = menu.as_slice() else {
         panic!("not one Accounts submenu");
     };
@@ -106,7 +105,7 @@ fn add_account_ends_the_accounts_menu() {
             _ => None,
         })
         .collect();
-    assert_eq!(picks, [AccountPick::Add(AddPick::Other)]);
+    assert_eq!(picks, [AccountPick::Add(AddPick::List)]);
 }
 
 #[test]

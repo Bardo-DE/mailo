@@ -74,6 +74,8 @@ pub struct PinAdd {
     pub label: String,
     /// The hover hint ("Add Account").
     pub hint: Option<String>,
+    /// Its element, for a menu it opens to hang from.
+    pub mounted: EventHandler<MountedEvent>,
     /// It was pressed.
     pub onadd: EventHandler<()>,
 }
@@ -233,10 +235,11 @@ pub fn PinTiles<K: Clone + PartialEq + 'static>(
             onpointerleave: move |_| leave(),
             ..data,
             {tiles}
-            if let Some(PinAdd { label, hint, onadd }) = add {
+            if let Some(PinAdd { label, hint, mounted, onadd }) = add {
                 PinTile {
                     key: "{ADD_KEY}",
                     face: PinFace::Add { label, hint },
+                    common: Common { mounted: Some(mounted), ..Common::default() },
                     onclick: move |_| onadd.call(()),
                 }
             }

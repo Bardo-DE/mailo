@@ -9,13 +9,16 @@ pub mod direct;
 use crate::space::{self, SpaceId, Spaces};
 use dioxus::prelude::*;
 use mail_domain::AccountId;
+use mail_domain::providers::ProviderId;
 use std::sync::{Arc, OnceLock};
 
 /// What the window opens with: the address of an account being signed in again, already typed,
-/// and which Space an account added there joins.
+/// the provider picked for a new one, whose form it opens at, and which Space an account added
+/// there joins.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Ask {
     pub address: Option<String>,
+    pub provider: Option<ProviderId>,
     pub join: Join,
 }
 
@@ -61,6 +64,7 @@ pub fn open() {
 pub fn open_for(address: String) {
     request(Ask {
         address: Some(address),
+        provider: None,
         join: Join::Nowhere,
     });
 }

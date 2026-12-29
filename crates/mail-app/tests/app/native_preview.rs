@@ -317,9 +317,9 @@ fn a_stored_picture_and_pdf_show_thumbnails_that_open_peek() {
             "the picture's thumbnail: {src}"
         );
         let rect = harness.rect(&thumb).unwrap();
-        // 400 × 200 fitted into 56 × 56 at its own aspect.
+        // 400 × 200 fitted into 32 × 32 at its own aspect.
         assert!(
-            (rect.size.width.0 - 56.0).abs() < 1.0 && (rect.size.height.0 - 28.0).abs() < 1.0,
+            (rect.size.width.0 - 32.0).abs() < 1.0 && (rect.size.height.0 - 16.0).abs() < 1.0,
             "the thumbnail is drawn at {:?}",
             rect.size
         );
@@ -466,10 +466,12 @@ fn a_remote_part_an_oversized_picture_and_an_svg_draw_no_preview() {
             0,
             "the remote part has a note"
         );
-        assert!(
-            harness.text_of(&item(1)).unwrap().contains("Download"),
-            "the remote part's row: {}",
-            harness.text_of(&item(1)).unwrap()
+        assert_eq!(
+            harness
+                .attr(&format!("{} > .ds-button", item(1)), "aria-label")
+                .as_deref(),
+            Some("Download big.png"),
+            "what the remote part's button does"
         );
         assert_eq!(
             window

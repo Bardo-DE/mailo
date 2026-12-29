@@ -2,9 +2,10 @@
 //!
 //! On the web, "Sign in with Google" goes to Google's page and comes back signed in. A provider
 //! whose accounts sign in with an OAuth redirect needs nothing more here either, so Add Account in
-//! the Space's menu and in Settings is a small menu: each such provider by name
-//! (which of them, [`entry`] decides from its provider and whether a client is at hand),
-//! then Other Account…, which opens the add-account window for every provider that needs a form.
+//! the sidebar, in the Space's menu and in Settings is a small menu of every provider mailo
+//! offers, each by its name and logo. A pick goes to the provider's page in the browser, or opens
+//! the add-account window at its form ([`entry`] decides, from its sign-in and whether a client is
+//! at hand).
 //!
 //! The sign-in itself is `mail_core::client::account::sign_in_with`. What is here is its one-at-a-time
 //! state ([`Phase`], shared by every window on the event loop's thread) and what the main window
@@ -28,14 +29,19 @@ use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::account::direct::WAIT;
 use mail_core::client::account::{Mode, SignInError};
-use mail_domain::providers::{Provider, Providers, SignIn};
+use mail_core::client::provider::Provider;
+use mail_core::client::provider::icon::Loaded;
+use mail_domain::providers::{self, ProviderId, Providers, SignIn};
 use mail_domain::{AuthPlan, OAuthIssuer};
+use mail_ui_model::add_account::choices;
 use tokio::sync::watch;
+use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
 use super::{Ask, Join};
 use crate::motion::{Deed, Follow};
+use crate::provider_chip::{self, MarkAt, logo, mark_of};
 use crate::space::Spaces;
 
 /// Where an add-account entry goes.
@@ -49,8 +55,9 @@ pub enum Entry {
 }
 
 /// Where `provider`'s accounts are added: in the browser when they sign in with an OAuth redirect
-/// and `has_client` says the issuer's client is at hand; in the window otherwise, whose list explains a missing client.
-pub fn entry(provider: &Provider, has_client: &dyn Fn(&OAuthIssuer) -> bool) -> Entry {
+/// and `has_client` says the issuer's client is at hand; in the window otherwise, whose form for it
+/// explains a missing client.
+pub fn entry(provider: &providers::Provider, has_client: &dyn Fn(&OAuthIssuer) -> bool) -> Entry {
     match provider.sign_in() {
         SignIn::Browser(issuer) => redirect_if(issuer, has_client),
         SignIn::AppPassword | SignIn::Password => Entry::Window,
@@ -74,40 +81,63 @@ fn redirect_if(issuer: OAuthIssuer, has_client: &dyn Fn(&OAuthIssuer) -> bool) -
     }
 }
 
-/// The providers mailo offers that go straight to the browser, by name, in the list's order.
-pub fn redirects(
-    providers: &Providers,
-    has_client: &dyn Fn(&OAuthIssuer) -> bool,
-) -> Vec<(OAuthIssuer, String)> {
-    providers
-        .offered()
-        .filter_map(|provider| match entry(provider, has_client) {
-            Entry::Redirect(issuer) => Some((issuer, provider.label().to_owned())),
-            Entry::Window => None,
-        })
-        .collect()
-}
-
 /// What a row of the add menu asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddPick {
     /// Sign in with this issuer in the browser.
     Redirect(OAuthIssuer),
-    /// The add-account window.
-    Other,
+    /// The add-account window at this provider's form.
+    Form(ProviderId),
+    /// The add-account window at its list.
+    List,
 }
 
-/// The add menu's rows: each provider that goes straight to the browser, then Other Account….
-pub fn add_menu(redirects: &[(OAuthIssuer, String)]) -> Vec<MenuItem<AddPick>> {
-    let mut rows: Vec<MenuItem<AddPick>> = redirects
-        .iter()
-        .map(|(issuer, label)| MenuItem::new(AddPick::Redirect(issuer.clone()), label.clone()))
-        .collect();
-    if !rows.is_empty() {
-        rows.push(MenuItem::Separator);
-    }
-    rows.push(MenuItem::new(AddPick::Other, "Other Account\u{2026}"));
-    rows
+/// A row of the add menu: a provider mailo offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddRow {
+    pub pick: AddPick,
+    pub label: String,
+    /// Whose logo it wears; none for the row that takes any server.
+    pub provider: Option<Provider>,
+}
+
+/// A row for each provider mailo offers, in the add-account window's order and words.
+pub fn rows(providers: &Providers, has_client: &dyn Fn(&OAuthIssuer) -> bool) -> Vec<AddRow> {
+    choices(providers)
+        .into_iter()
+        .zip(providers.offered())
+        .map(|(choice, provider)| AddRow {
+            pick: match entry(provider, has_client) {
+                Entry::Redirect(issuer) => AddPick::Redirect(issuer),
+                Entry::Window => AddPick::Form(choice.id.clone()),
+            },
+            provider: (!choice.is_other()).then(|| Provider::by_id(&choice.id)),
+            label: choice.listed_as(),
+        })
+        .collect()
+}
+
+/// The add menu's items for `rows`: each provider by its logo among `icons`, or by its letter while
+/// none is cached.
+pub fn add_menu(rows: &[AddRow], icons: &Loaded) -> Vec<MenuItem<AddPick>> {
+    rows.iter()
+        .map(|row| {
+            let image = match row.provider {
+                None => MenuImage::Icon(Icon::Mail),
+                Some(provider) => logo(icons, provider, MarkAt::Menu).map_or_else(
+                    || {
+                        let face = mark_of(provider).avatar(AvatarSize::Size16);
+                        MenuImage::Avatar(AvatarFace {
+                            initial: row.label.chars().next().unwrap_or(face.initial), // a name is never empty
+                            ..face
+                        })
+                    },
+                    MenuImage::Source,
+                ),
+            };
+            MenuItem::new(row.pick.clone(), row.label.clone()).with_image(image)
+        })
+        .collect()
 }
 
 /// A direct sign-in, as the world is reached for one: a root context. The launched program's
@@ -191,11 +221,11 @@ fn runner() -> Option<DirectSignIns> {
     try_consume_context::<DirectSignIns>()
 }
 
-/// The providers the add menu lists by name now. Empty when no direct sign-in can start here,
-/// and then "+" opens the window as it always did.
-pub fn offered_redirects() -> Vec<(OAuthIssuer, String)> {
+/// The rows of the add menu now. Empty when no direct sign-in can start here, and then "+" opens
+/// the window.
+pub fn offered() -> Vec<AddRow> {
     match runner() {
-        Some(runner) => redirects(&runner.0.providers(), &|issuer| runner.0.has_client(issuer)),
+        Some(runner) => rows(&runner.0.providers(), &|issuer| runner.0.has_client(issuer)),
         None => Vec::new(),
     }
 }
@@ -300,11 +330,12 @@ fn end_with(run: Option<u64>, outcome: Result<String, SignInError>) {
 fn window_ask(mode: &Mode, join: Join) -> Ask {
     match mode {
         Mode::Add => Ask {
-            address: None,
             join,
+            ..Ask::default()
         },
         Mode::Again { address } => Ask {
             address: Some(address.clone()),
+            provider: None,
             join: Join::Nowhere,
         },
     }
@@ -499,12 +530,12 @@ async fn settle(
     }
 }
 
-/// The add menu, hung from `anchor`: each provider that goes straight to the browser, then Other
-/// Account…, and a pick does what it says; an account added joins the Space `join` names.
+/// The add menu, hung from `anchor`, the control that was pressed: every provider mailo offers, and
+/// a pick does what it says; an account added joins the Space `join` names.
 #[component]
 pub fn AddMenu(
     anchor: Option<MountedRef>,
-    redirects: Vec<(OAuthIssuer, String)>,
+    rows: Vec<AddRow>,
     join: Join,
     on_close: EventHandler<()>,
 ) -> Element {
@@ -512,7 +543,7 @@ pub fn AddMenu(
         Menu::<AddPick> {
             placement: MenuPlacement::default(),
             anchor: crate::menu::anchor_for(anchor, None),
-            items: add_menu(&redirects),
+            items: add_menu(&rows, &provider_chip::current()),
             onpick: move |pick: AddPick| {
                 picked(pick, join);
                 on_close.call(());
@@ -527,17 +558,21 @@ pub fn AddMenu(
 pub fn picked(pick: AddPick, join: Join) {
     match pick {
         AddPick::Redirect(issuer) => start(issuer, Mode::Add, join),
-        AddPick::Other => super::request(window_ask(&Mode::Add, join)),
+        AddPick::Form(provider) => super::request(Ask {
+            provider: Some(provider),
+            ..window_ask(&Mode::Add, join)
+        }),
+        AddPick::List => super::request(window_ask(&Mode::Add, join)),
     }
 }
 
-/// The add menu's way in, for a control that adds an account: the menu when some provider goes
-/// straight to the browser (`open_menu` is told them), else the window. An account added joins
-/// the Space `join` names.
-pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<(OAuthIssuer, String)>)) {
-    let offered = offered_redirects();
+/// The add menu's way in, for a control that adds an account: the menu of providers
+/// (`open_menu` is told its rows), or the window where there is none. An account added joins the
+/// Space `join` names.
+pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<AddRow>)) {
+    let offered = offered();
     if offered.is_empty() {
-        super::request(window_ask(&Mode::Add, join));
+        picked(AddPick::List, join);
     } else {
         open_menu(offered);
     }

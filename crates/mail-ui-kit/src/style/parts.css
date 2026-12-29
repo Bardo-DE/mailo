@@ -401,3 +401,10 @@
   width: calc(100% - 2 * var(--s-18));
   margin: var(--s-12) var(--s-18) 0;
 }
+/* A menu row's picture, a provider's logo: as large as the glyph beside other rows and in the
+   middle of its column. The UI kit's fills a box it gives no height. */
+.ds-menu-image[data-image="image"] {
+  width: var(--s-16);
+  height: var(--s-16);
+  margin: 0 var(--s-3);
+}

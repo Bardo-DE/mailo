@@ -16,6 +16,7 @@ use dioxus::core::Task;
 use dioxus::prelude::*;
 use futures_util::StreamExt as _;
 use mail_core::client::Client;
+use mail_domain::providers::ProviderId;
 
 use super::Join;
 use super::size;
@@ -63,9 +64,14 @@ impl Wiring {
 /// The window as the UI kit opens it: the settings watched as the first window's root
 /// watches them, then [`AddAccountShell`].
 #[component]
-pub(super) fn AddAccountWindow(wiring: Wiring, prefill: Option<String>, join: Join) -> Element {
+pub(super) fn AddAccountWindow(
+    wiring: Wiring,
+    prefill: Option<String>,
+    provider: Option<ProviderId>,
+    join: Join,
+) -> Element {
     mail_ui_kit::prefs::use_window_settings();
-    rsx! { AddAccountShell { wiring, prefill, join } }
+    rsx! { AddAccountShell { wiring, prefill, provider, join } }
 }
 
 /// What a test hands the window as a root context: how it signs in, and who is being signed in
@@ -97,11 +103,16 @@ pub fn add_account_root() -> Element {
         prefill,
         join,
     } = consume_context::<Opened>();
-    rsx! { AddAccountShell { wiring, prefill, join } }
+    rsx! { AddAccountShell { wiring, prefill, provider: None, join } }
 }
 
 #[component]
-fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Element {
+fn AddAccountShell(
+    wiring: Wiring,
+    prefill: Option<String>,
+    provider: Option<ProviderId>,
+    join: Join,
+) -> Element {
     // The provider icons as the first window read them, fetched here too when any is missing:
     // the list offers every known provider before an account is on one.
     let loaded =
@@ -125,8 +136,9 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     });
     let mut flow = use_signal({
         let providers = Arc::clone(&wiring.0.seams.providers);
-        move || Flow::new(providers, prefill)
+        move || Flow::new(providers, prefill).at(provider.as_ref())
     });
+    let mut joins = use_signal(|| join);
     let mut running = use_hook(|| CopyValue::new(None::<Task>));
     // What a job says, handed on in the order it is said.
     let said = use_hook(|| CopyValue::new(None::<Callback<Event>>));
@@ -176,7 +188,7 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
                     if let Some(address) = added
                         && let Some(account) = mail_ui_kit::add_account::account_at(&address).await
                     {
-                        mail_ui_kit::add_account::into_scope(&mut spaces, account, join);
+                        mail_ui_kit::add_account::into_scope(&mut spaces, account, *joins.peek());
                     }
                     if let Some(handle) = &handle {
                         handle.close();
@@ -188,6 +200,19 @@ fn AddAccountShell(wiring: Wiring, prefill: Option<String>, join: Join) -> Eleme
     use_hook(move || {
         let mut said = said;
         said.set(Some(send));
+    });
+
+    // A provider picked in another window while this one is open; what is typed here is kept.
+    use_future(move || async move {
+        let mut asked = super::asked_since();
+        while asked.changed().await.is_ok() {
+            let ask = asked.borrow_and_update().clone();
+            if flow.peek().is_free() {
+                joins.set(ask.join);
+                let now = std::mem::take(&mut *flow.write());
+                flow.set(now.at(ask.provider.as_ref()));
+            }
+        }
     });
 
     let on_screen = flow.read();

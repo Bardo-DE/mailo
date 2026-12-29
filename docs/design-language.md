@@ -152,9 +152,11 @@ These decide most open questions. Apply them in order.
 
 ## 3. Layout
 
-- **One leading edge per pane.** Every line of text in a pane starts on the same x, the pane's content inset (`--s-18`). Title, metadata and body all align on it. Nothing is indented to "look nested" unless it is nested.
+- **One leading edge per pane.** Every line of text in a pane starts on the same x, the pane's content inset (`--s-18`). Metadata and controls align on it. In the reader, what was written (the subject and the message) stands `--s-10` further in than who wrote it, so the two read apart. Nothing is indented to "look nested" unless it is nested.
 - **Label columns align.** When a form has labels, each label starts on the pane's leading edge, in one column as wide as the widest label, and every value starts at the same x past it. (A right-aligned column indents short labels such as "To" off the edge the subject and body share.) Labels have no colons. ("From" not "From:".) Where a field explains itself through its placeholder, it has no label at all.
 - **One ground per pane.** A pane is one surface. No grey band behind a header inside content: the reader's message header and the composer's subject sit on the same ground as the text below them. A hairline (`--hair`) may separate regions; a change of fill does not.
+- **One box per message.** What a sender sent is one box under who sent it: the invitation, the message, its files, in that order, with a soft hairline (`--line-soft`) between them and around them, and corners of `--r-media`. Nothing inside it has a box, a ground or a shadow of its own but the sender's page and a notice about it (a banner). It ends where the message does; its page is never under 88px (three lines).
+- **Two other boxes, each with one meaning.** An outlined surface with a shadow asks for something or says what happened (a banner, a toast). A `--surface-2` ground with a soft outline is text shown as it is (code, a message's source). A thing that is neither has no box.
 - **Separators only between regions,** never between items that spacing already separates. A list of rows needs no rule between them.
 - **Bars are one height.** The toolbar of the list, the reader and the composer share one height and one baseline, so the three panes' titles and buttons line up across the window.
 - **Rows have one pitch.** A list row is the height of what it shows. A row with no snippet is shorter; it does not leave a gap where the snippet would be.

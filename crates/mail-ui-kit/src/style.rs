@@ -21,6 +21,7 @@ const _: &[&str] = &[
     css::ds_row_title,
     css::ds_row_detail,
     css::ds_inline_banner,
+    css::ds_menu_image,
 ];
 
 /// The UI kit's classes that mailo's own elements wear to look like one of its parts.

@@ -6,18 +6,20 @@ use crate::ui::fixtures::{dispatching, empty, rebuild_settled};
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
 use mail_core::client::account::SignInError;
+use mail_core::client::provider::Provider;
+use mail_core::client::provider::icon::Loaded;
 use mail_core::client::testing::core::{ClientRegistry, Environment};
 use mail_domain::AuthPlan;
 use mail_domain::OAuthIssuer;
 use mail_domain::providers::Providers;
 use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
-    AddPick, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry, entry_for_plan,
-    offered_redirects, picked, redirects, told,
+    AddPick, AddRow, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry,
+    entry_for_plan, offered, picked, rows, told,
 };
 use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
 use std::sync::{Arc, Mutex};
-use ui_components::prelude::MenuItem;
+use ui_components::prelude::{MenuImage, MenuItem};
 
 fn with_clients(clients: &'static [OAuthIssuer]) -> impl Fn(&OAuthIssuer) -> bool {
     move |issuer| clients.contains(issuer)
@@ -104,34 +106,59 @@ fn an_account_signs_in_again_where_its_plan_says() {
     }
 }
 
-/// The menu: each redirect provider by name, a rule, Other Account…; with none, Other alone.
-#[test]
-fn the_add_menu_names_the_redirects_then_other() {
-    let offered = redirects(
-        &Providers::default(),
-        &with_clients(&[OAuthIssuer::Google, OAuthIssuer::Microsoft]),
-    );
-    let rows = add_menu(&offered);
-    assert_eq!(rows.len(), 4, "{rows:?}");
-    assert_eq!(
-        rows[0],
-        MenuItem::new(AddPick::Redirect(OAuthIssuer::Google), "Google")
-    );
-    assert_eq!(
-        rows[1],
-        MenuItem::new(AddPick::Redirect(OAuthIssuer::Microsoft), "Microsoft")
-    );
-    assert_eq!(rows[2], MenuItem::Separator);
-    assert_eq!(
-        rows[3],
-        MenuItem::new(AddPick::Other, "Other Account\u{2026}")
-    );
+/// Each row's words and what it asks for.
+fn told_rows(rows: &[AddRow]) -> Vec<(&str, AddPick)> {
+    rows.iter()
+        .map(|row| (row.label.as_str(), row.pick.clone()))
+        .collect()
+}
 
-    let alone = add_menu(&redirects(&Providers::default(), &with_clients(&[])));
+fn form(id: &str) -> AddPick {
+    AddPick::Form(mail_domain::providers::by_id(id).unwrap().id.clone())
+}
+
+/// The menu: every provider offered, by name, each straight to the browser when it can be and to
+/// its form otherwise, and any server last.
+#[test]
+fn the_add_menu_names_every_provider() {
+    let google_only = with_clients(&[OAuthIssuer::Google]);
+    let offered = rows(&Providers::default(), &google_only);
     assert_eq!(
-        alone,
-        vec![MenuItem::new(AddPick::Other, "Other Account\u{2026}")]
+        told_rows(&offered),
+        [
+            ("Google", AddPick::Redirect(OAuthIssuer::Google)),
+            ("Microsoft", form("microsoft")),
+            ("Fastmail", form("fastmail")),
+            ("iCloud", form("icloud")),
+            ("Yahoo Mail", form("yahoo")),
+            ("GMX", form("gmx")),
+            ("IMAP or POP3", form("generic-imap")),
+        ]
     );
+}
+
+/// A provider wears its logo once it is cached and its letter until then; the row for any server
+/// has none of its own.
+#[test]
+fn a_row_wears_its_providers_logo_or_its_letter() {
+    let offered = rows(&Providers::default(), &with_clients(&[]));
+    let icons = Loaded::default().with(
+        Provider::Gmx,
+        vec![(32, "data:image/png;base64,iVBORw0KGgo=".to_owned())],
+    );
+    let worn: Vec<String> = add_menu(&offered, &icons)
+        .into_iter()
+        .map(|item| match item {
+            MenuItem::Item { image, .. } => match image {
+                Some(MenuImage::Source(_)) => "logo".to_owned(),
+                Some(MenuImage::Avatar(face)) => face.initial.to_string(),
+                Some(MenuImage::Icon(_)) => "glyph".to_owned(),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(worn, ["G", "M", "F", "i", "Y", "logo", "glyph"]);
 }
 
 /// A provider the person added that signs in in the browser is a row like Google's.
@@ -151,9 +178,12 @@ fn an_added_provider_with_a_sign_in_page_is_in_the_menu() {
         scopes = ["mail"]
         client_id = "mailo-at-home"
     "#;
-    let offered = redirects(&Providers::with(row).unwrap(), &|_| true);
-    let names: Vec<&str> = offered.iter().map(|(_, name)| name.as_str()).collect();
-    assert_eq!(names, ["Google", "Microsoft", "Home Server"]);
+    let offered = rows(&Providers::with(row).unwrap(), &|_| true);
+    let home = offered.iter().find(|row| row.label == "Home Server");
+    assert!(
+        matches!(home.map(|row| &row.pick), Some(AddPick::Redirect(_))),
+        "{offered:?}"
+    );
 }
 
 /// What the toast says at the end, and what its button offers.
@@ -199,6 +229,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
                 "Mail has no sign-in set up for Google.",
                 Some(Retry::Window(Ask {
                     address: Some("you@example.test".to_owned()),
+                    provider: None,
                     join: Join::Nowhere,
                 })),
             )),
@@ -286,13 +317,9 @@ impl OpenAddAccount for Windows {
 /// The Space menu's Add Account, as the window offers it now: its rows' words and what each
 /// asks for.
 fn add_rows(dom: &VirtualDom) -> Vec<(String, AddPick)> {
-    let offered = dom.in_scope(ScopeId::APP, offered_redirects);
-    add_menu(&offered)
+    dom.in_scope(ScopeId::APP, offered)
         .into_iter()
-        .filter_map(|row| match row {
-            MenuItem::Item { title, value, .. } => Some((title, value)),
-            _ => None,
-        })
+        .map(|row| (row.label, row.pick))
         .collect()
 }
 
@@ -305,10 +332,6 @@ fn pick_add(dom: &VirtualDom, name: &str) {
         .map(|(_, pick)| pick.clone())
         .unwrap_or_else(|| panic!("no Add Account row is named {name:?}: {rows:?}"));
     dom.in_scope(ScopeId::APP, || picked(pick, Join::OnScreen));
-}
-
-fn names(rows: &[(String, AddPick)]) -> Vec<&str> {
-    rows.iter().map(|(title, _)| title.as_str()).collect()
 }
 
 #[tokio::test]
@@ -326,8 +349,6 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
 
-    // Add Account is a menu: Google, which has a client, then Other Account….
-    assert_eq!(names(&add_rows(&dom)), ["Google", "Other Account\u{2026}"]);
     pick_add(&dom, "Google");
     settle_quiet_seen(&mut dom).await;
 
@@ -460,7 +481,7 @@ async fn an_account_added_joins_the_space_it_was_added_from_or_none() {
 }
 
 #[tokio::test]
-async fn other_account_and_a_provider_without_a_client_open_the_window() {
+async fn a_provider_that_needs_a_form_and_one_without_a_client_open_the_window() {
     dispatching();
     let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
@@ -473,12 +494,16 @@ async fn other_account_and_a_provider_without_a_client_open_the_window() {
         .with_root_context(AddAccountWindows(Arc::new(windows.clone())));
     let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
-    pick_add(&dom, "Other Account\u{2026}");
+    pick_add(&dom, "iCloud");
     settle_quiet_seen(&mut dom).await;
+    let icloud = mail_domain::providers::by_id("icloud").map(|row| row.id.clone());
     assert_eq!(
         *windows.0.lock().unwrap(),
-        [Ask::default()],
-        "Other Account…"
+        [Ask {
+            provider: icloud,
+            ..Ask::default()
+        }],
+        "iCloud opens the window at its own form"
     );
 
     // Microsoft has no client here: no page, the window instead, which says why.
@@ -515,7 +540,7 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
         }
         let _ = rebuild_settled(&mut dom).await;
         settle_quiet_seen(&mut dom).await;
-        let offered = dom.in_scope(ScopeId::APP, offered_redirects);
+        let offered = dom.in_scope(ScopeId::APP, offered);
         assert!(offered.is_empty(), "{name}: offered {offered:?}");
         // The keys' seams too: no lookup and no keyring of the user's.
         let looking = dom.in_scope(ScopeId::APP, || {
@@ -527,8 +552,7 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
             continue;
         }
         // Add Account is the window, with no menu, and so is a sign-in asked for by name.
-        assert_eq!(names(&add_rows(&dom)), ["Other Account\u{2026}"], "{name}");
-        pick_add(&dom, "Other Account\u{2026}");
+        dom.in_scope(ScopeId::APP, || picked(AddPick::List, Join::OnScreen));
         settle_quiet_seen(&mut dom).await;
         dom.in_scope(ScopeId::APP, || {
             mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, Join::OnScreen);

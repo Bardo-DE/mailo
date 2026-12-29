@@ -304,9 +304,9 @@ pub const NOTE_PLACEHOLDER: &str = "Add a note (optional)";
 pub const SEARCH_PROVIDERS: &str = "Search providers";
 pub const SEARCH: &str = "Search";
 pub const PROVIDERS: &str = "Providers";
-/// The row for any server that speaks the open protocols, and what its server is called in a
-/// sentence.
-pub const OTHER_PROVIDER: &str = "Other…";
+/// The row for any server that speaks the open protocols, in the list and in the add menu, and
+/// what its server is called in a sentence.
+pub const ANY_SERVER: &str = "IMAP or POP3";
 pub const YOUR_EMAIL_SERVER: &str = "your email server";
 
 // Add Account: the forms' labels, each with what its empty field shows.

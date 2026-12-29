@@ -20,7 +20,7 @@ fn _url_takes_a_provider(provider: Provider) -> Option<&'static str> {
 }
 
 #[test]
-fn the_table_is_exactly_those_five_addresses() {
+fn the_table_is_exactly_those_six_addresses() {
     const EXPECTED: &[(Provider, Option<&str>)] = &[
         (
             Provider::Google,
@@ -36,6 +36,7 @@ fn the_table_is_exactly_those_five_addresses() {
         ),
         (Provider::Icloud, Some("https://www.icloud.com/favicon.ico")),
         (Provider::Yahoo, Some("https://mail.yahoo.com/favicon.ico")),
+        (Provider::Gmx, Some("https://www.gmx.net/favicon.ico")),
         (Provider::Imap, None),
     ];
     assert_eq!(Provider::ALL.len(), EXPECTED.len());

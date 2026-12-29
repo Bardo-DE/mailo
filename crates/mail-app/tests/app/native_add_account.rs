@@ -256,11 +256,11 @@ fn asked(w: &Window) -> Vec<Extent> {
 /// The protocol's pop-up, first in the form of typed servers, which no other step has.
 const PROTOCOL: &str = ".ds-form > .ds-form-section:first-child .ds-popup .ds-button";
 
-/// Pick "Other…", type an address and a password: the lookup finds no server (`found: false`)
+/// Pick the row for any server, type an address and a password: the lookup finds no server (`found: false`)
 /// and the form of servers typed by hand comes.
 fn to_server_form(w: &mut Window) {
     on_step(w, "providers");
-    // Nothing matches, so the cursor is on the list's own "Other…".
+    // Nothing matches, so the cursor is on the list's own row for any server.
     type_text(w, "zz");
     w.harness.key(Key::Enter);
     on_step(w, "sign-in");
@@ -752,7 +752,7 @@ fn each_step_names_its_parts_to_a_screen_reader() {
                 "input[aria-label='Search providers']",
                 "[role='listbox'][aria-label='Providers']",
                 "[role='option'][aria-label='Google']",
-                "[role='option'][aria-label='Other…']",
+                "[role='option'][aria-label='IMAP or POP3']",
             ],
         );
         type_text(&mut w, "google");

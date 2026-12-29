@@ -45,9 +45,17 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// Whether this is "Other…": any address, at any server.
+    /// Whether this is the row for any address, at any server.
     pub fn is_other(&self) -> bool {
         self.domains.is_empty()
+    }
+
+    /// What it is called where the providers are listed.
+    pub fn listed_as(&self) -> String {
+        match self.is_other() {
+            true => crate::copy::fields::ANY_SERVER.to_owned(),
+            false => self.label.clone(),
+        }
     }
 }
 
@@ -275,6 +283,41 @@ impl Flow {
             typed: None,
             step: listing(),
         }
+    }
+
+    /// The sheet at the form of a provider picked outside it, for a new account, with the list
+    /// behind Back; as it was for none, or for one that is not offered.
+    #[must_use]
+    pub fn at(mut self, provider: Option<&ProviderId>) -> Flow {
+        let choice = provider.and_then(|id| self.choices.iter().find(|choice| choice.id == *id));
+        if let Some(choice) = choice {
+            self.step = picked(choice, None);
+            self.prefill = None;
+        }
+        self
+    }
+
+    /// Whether a provider picked outside the sheet may take its place: nothing is under way, and
+    /// nothing typed in it would be lost.
+    pub fn is_free(&self) -> bool {
+        match &self.step {
+            Step::Providers { .. } => true,
+            // Back and Try Again keep the address of one that failed.
+            Step::Failed { address, .. } => self.is_given(address),
+            Step::SignIn {
+                address, password, ..
+            } => self.is_given(address) && password.as_ref().is_none_or(Password::is_empty),
+            Step::Servers { .. }
+            | Step::Looking { .. }
+            | Step::Browser { .. }
+            | Step::Adding { .. }
+            | Step::Closed => false,
+        }
+    }
+
+    /// Whether `address` is none, or the one the sheet came with: not something typed in it.
+    fn is_given(&self, address: &str) -> bool {
+        address.is_empty() || self.prefill.as_deref() == Some(address)
     }
 
     /// Whether what was started is still wanted. Once it is not, it is dropped, which ends it.
@@ -591,7 +634,7 @@ impl Flow {
 }
 
 /// The rows a search for `query` keeps, in their order: the providers whose name holds it, and
-/// "Other…", which any search keeps.
+/// the one for any server, which any search keeps.
 pub fn listed<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
     let wanted = query.trim().to_lowercase();
     choices
@@ -740,7 +783,7 @@ pub(super) fn takes_app_password(provider: &Provider) -> bool {
 }
 
 /// What to say when `address` is at another provider's own domain than `picked`'s; `None` when
-/// it may be `picked`'s: one of its domains, someone's own domain, or any address for "Other…".
+/// it may be `picked`'s: one of its domains, someone's own domain, or any address for the row of any server.
 fn elsewhere(providers: &Providers, picked: &Choice, address: &str) -> Option<String> {
     if picked.is_other() {
         return None;

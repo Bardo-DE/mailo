@@ -18,6 +18,7 @@ use mail_domain::AccountId;
 use mail_domain::MailboxRole;
 use mail_logic::mailbox_filter::{for_role, unread_in};
 use mail_ui_kit::account_face::{account_face, colour_of};
+use mail_ui_kit::add_account::direct::AddRow;
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::menu::Floating;
@@ -30,7 +31,6 @@ use mail_ui_model::fetching::status::{StatusLine, Tone};
 use ui_components::components::content::provider_mark::MarkStyle;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::Point;
-use ui_components::root::common::Common;
 
 /// One account's tile, as the client has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -131,11 +131,11 @@ pub(super) fn AccountTiles(
     handle: Handle,
     rows: Vec<TileRow>,
 ) -> Element {
-    // The "+" menu while it is open: the accounts it offers, hung from the row of tiles.
+    // The "+" menu while it is open: the accounts it offers, hung from the "+".
     let mut joining = use_signal(|| None::<Vec<(AccountId, String)>>);
-    // The add menu while it is open: the providers that sign in straight in the browser.
-    let mut adding = use_signal(|| None::<Vec<(mail_domain::OAuthIssuer, String)>>);
-    let mut row_at = use_signal(|| None::<MountedRef>);
+    // The add menu while it is open: the providers it offers.
+    let mut adding = use_signal(|| None::<Vec<AddRow>>);
+    let mut plus_at = use_signal(|| None::<MountedRef>);
     // A tile's right-click menu while it is open: which tile (`None` for All), and where.
     let mut menu = use_signal(|| None::<(Option<AccountId>, Point)>);
     let several = rows.len() > 1;
@@ -182,6 +182,9 @@ pub(super) fn AccountTiles(
             add: PinAdd {
                 label: copy::aria::ADD_ACCOUNT.to_owned(),
                 hint: Some(copy::tooltips::ADD_ACCOUNT.to_owned()),
+                mounted: EventHandler::new(move |event: MountedEvent| {
+                    plus_at.set(Some(MountedRef(event.data())));
+                }),
                 onadd: EventHandler::new(move |()| {
                     let shown = shown.clone();
                     spawn(async move {
@@ -199,12 +202,6 @@ pub(super) fn AccountTiles(
                         }
                     });
                 }),
-            },
-            common: Common {
-                mounted: Some(EventHandler::new(move |event: MountedEvent| {
-                    row_at.set(Some(MountedRef(event.data())));
-                })),
-                ..Common::default()
             },
             onmenu: Some(EventHandler::new(move |asked: PinMenu<Option<AccountId>>| {
                 menu.set(Some((asked.key, asked.at)));
@@ -246,7 +243,7 @@ pub(super) fn AccountTiles(
         }
         if let Some(outside) = joining() {
             Floating {
-                anchor: row_at(),
+                anchor: plus_at(),
                 title: copy::titles::ADD_TO_SPACE.to_owned(),
                 items: join::items(&outside, colour_of),
                 on_pick: move |key: String| {
@@ -261,10 +258,10 @@ pub(super) fn AccountTiles(
                 on_close: move |_| joining.set(None),
             }
         }
-        if let Some(redirects) = adding() {
+        if let Some(rows) = adding() {
             crate::ui::add_account::AddMenu {
-                anchor: row_at(),
-                redirects,
+                anchor: plus_at(),
+                rows,
                 join: crate::ui::add_account::Join::OnScreen,
                 on_close: move |()| adding.set(None),
             }

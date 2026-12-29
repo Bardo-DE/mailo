@@ -809,8 +809,11 @@ pub fn Reader(
             if finding_card() {
                 div { class: css::find_room }
             }
-            for (at, (((message, body, ..), attached), fold)) in shown.into_iter().zip(attached).zip(folds).enumerate() {
+            for (at, (((message, body, ..), (files, attached)), fold)) in shown.into_iter().zip(attached.into_iter().map(|rows| (!rows.is_empty(), rows))).zip(folds).enumerate() {
                 article { key: "{message.id}", class: css::frame,
+                    // What is in the message's box (`reader.css`): its page, then its files.
+                    "data-page": !matches!(body.as_deref(), Some(FrameBody::NotFetched)),
+                    "data-files": files,
                     oncontextmenu: {
                         let id = message.id;
                         move |event: MouseEvent| {
@@ -895,10 +898,10 @@ pub fn Reader(
                     }
                     if fold != fold::Fold::Folded {
                         match body.as_deref() {
-                            // Being rendered off the thread: the frame's own box, so nothing moves
-                            // when it lands, holding the same outline a download shows.
+                            // Being rendered off the thread: the page's box, its edges not drawn
+                            // yet, holding the same outline a download shows.
                             None => rsx! {
-                                div { key: "{message.id}-rendering", class: css::html, aria_busy: "true",
+                                div { key: "{message.id}-rendering", class: css::message_page, aria_busy: "true",
                                     {loading()}
                                 }
                             },

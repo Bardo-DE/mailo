@@ -35,6 +35,60 @@ fn send(id: &str, at: &str, secret: Option<&str>) -> Vec<Event> {
         .collect()
 }
 
+/// A provider picked outside the sheet is its form, for a new account, with the list behind Back.
+#[test]
+fn a_provider_named_from_outside_opens_at_its_form() {
+    let icloud = &mail_domain::providers::by_id("icloud").unwrap().id;
+    let on = |flow: &Flow| match &flow.step {
+        Step::SignIn {
+            choice, address, ..
+        } => (choice.id.as_str().to_owned(), address.clone()),
+        Step::Providers { .. } => ("list".to_owned(), String::new()),
+        other => panic!("{other:?}"),
+    };
+    let sheet = |prefill: Option<&str>| Flow::new(Arc::default(), prefill.map(str::to_owned));
+    let form = ("icloud".to_owned(), String::new());
+    assert_eq!(on(&sheet(None).at(None)).0, "list");
+    // The address of an account being signed in again is not the new one's.
+    for prefill in [None, Some("ada@gmail.com")] {
+        let flow = sheet(prefill).at(Some(icloud));
+        assert_eq!(on(&flow), form);
+        let (flow, _) = flow.update(Event::Back, jiff::Timestamp::now());
+        assert_eq!(on(&flow).0, "list");
+    }
+}
+
+/// It takes the place of a sheet that holds nothing of the person's, and of no other.
+#[test]
+fn a_sheet_with_something_typed_or_under_way_is_not_free() {
+    let again = Some("ada@fastmail.com");
+    let failed = || {
+        let refused = Event::Failed(Failure {
+            fault: Fault::Refused,
+            detail: None,
+        });
+        let mut events = send("fastmail", "ada@fastmail.com", Some("s"));
+        events.push(refused);
+        events
+    };
+    // (what was done in it, whose account is being signed in again, whether it is free)
+    let cases: Vec<(Vec<Event>, Option<&str>, bool)> = vec![
+        (vec![], None, true),
+        (vec![pick("yahoo")], None, true),
+        (vec![pick("fastmail")], again, true),
+        (vec![pick("yahoo"), address("ada")], None, false),
+        (vec![pick("fastmail"), password("s")], again, false),
+        (send("fastmail", "ada@fastmail.com", Some("s")), None, false),
+        (failed(), None, false),
+        (failed(), again, true),
+        (vec![Event::Cancel], None, false),
+    ];
+    for (events, prefill, free) in cases {
+        let (flow, _) = after(prefill, events);
+        assert_eq!(flow.is_free(), free, "{:?}", flow.step);
+    }
+}
+
 #[test]
 fn the_list_is_mails_own_with_other_last_and_each_form_asks_for_what_its_provider_takes() {
     let rows: Vec<(String, Takes)> = choices(&Providers::default())
@@ -101,7 +155,7 @@ fn a_form_is_sent_once_full_and_takes_no_second_send() {
 }
 
 /// iCloud picked with a Gmail address, as an Apple ID often is, says which address iCloud wants
-/// and looks nothing up. An address at no provider's own domain may be iCloud's, and "Other…"
+/// and looks nothing up. An address at no provider's own domain may be iCloud's, and the row for any server
 /// takes any.
 #[test]
 fn another_providers_address_is_said_and_followed_nowhere() {

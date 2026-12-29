@@ -182,6 +182,7 @@ exchangers = ["gmx.net"]
 # The account password, once IMAP is switched on in the mailbox's settings.
 imap = { host = "imap.gmx.com", port = 993, tls = "implicit" }
 smtp = { host = "mail.gmx.com", port = 465, tls = "implicit" }
+icon = "https://www.gmx.net/favicon.ico"
 
 # The last of the list: any other address, set up by hand.
 [[provider]]

@@ -1,8 +1,8 @@
 //! What a message has attached, and saving it.
 //!
 //! The parts are tiles under the body, wrapping to further rows: a thumbnail (`thumb.rs`) that opens Peek, or a
-//! paperclip for a part not yet here, over the name and the size, with Save or Download. The tile
-//! keeps its width and its one line of name however long the name is: the name is cut short
+//! paperclip for a part not yet here, then the name over the size, and Save or Download as an icon.
+//! The tile keeps its size and its one line of name however long the name is: the name is cut short
 //! before its extension, which stays.
 //!
 //! Save writes a part that is already here; Download fetches one still on the server and then
@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_components::components::content::label::{LabelRole, LabelStyle};
-use ui_components::components::controls::button_model::Bezel;
+use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::host::measure::{Anchor, RectProbe, use_rect};
 use ui_components::prelude::*;
@@ -213,8 +213,15 @@ pub(super) fn Attachments(
                     Label { text: row.size.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: classed(shared::truncate) }
                 }
                 Button {
-                    bezel: Bezel::Inline,
+                    bezel: Bezel::Toolbar,
                     label,
+                    // The spinner takes the icon's place: there is room for one.
+                    icon: (!busy).then_some(IconSource::Glyph(match kept {
+                        Kept::OnServer => Icon::CloudDownload,
+                        Kept::Here | Kept::Opened => Icon::Download,
+                    })),
+                    image: ImagePosition::Only,
+                    title: Some(label.to_owned()),
                     common: Common { aria_label: Some(format!("{label} {name}")), ..Common::default() },
                     availability: if busy { Availability::Busy } else { Availability::Enabled },
                     onclick: mail_ui_kit::press::on_primary(move || {
@@ -303,21 +310,23 @@ pub(super) fn Attachments(
     });
     rsx! {
         div { class: css::attachments,
-            if several {
-                div { class: css::att_head,
-                    Button {
-                        bezel: Bezel::Inline,
-                        label: copy::controls::SAVE_ALL,
-                        availability: if busy { Availability::Busy } else { Availability::Enabled },
-                        common: Common { id: Some(format!("{SAVE_ALL_ID}-{message}")), ..Common::default() },
-                        onclick: mail_ui_kit::press::on_primary({
-                            let parts = parts.clone();
-                            move || all.save_all_to(parts.clone())
-                        }),
+            div { class: css::att_strip, role: "list", aria_label: "Attachments",
+                {tiles.into_iter()}
+                if several {
+                    div { class: css::att_all, role: "none",
+                        Button {
+                            bezel: Bezel::Inline,
+                            label: copy::controls::SAVE_ALL,
+                            availability: if busy { Availability::Busy } else { Availability::Enabled },
+                            common: Common { id: Some(format!("{SAVE_ALL_ID}-{message}")), ..Common::default() },
+                            onclick: mail_ui_kit::press::on_primary({
+                                let parts = parts.clone();
+                                move || all.save_all_to(parts.clone())
+                            }),
+                        }
                     }
                 }
             }
-            div { class: css::att_strip, role: "list", aria_label: "Attachments", {tiles.into_iter()} }
             {failures.into_iter()}
             if let Some(held) = menu() {
                 TileMenu { held, several, menu, picked }

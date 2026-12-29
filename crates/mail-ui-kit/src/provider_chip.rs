@@ -7,6 +7,8 @@ use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::prelude::*;
+use ui_components::style::icon::render::IconPx;
+use ui_components::style::icon::url::IconUrl;
 use ui_components::style::tokens::control_size::ControlSize;
 
 use crate::data::AccountRow;
@@ -25,6 +27,8 @@ pub enum MarkAt {
     /// `ProviderMark` at `ControlSize::Regular`, the badge on an account tile: 14 px less its
     /// padding.
     Tile,
+    /// A row of a menu, in the box of its glyph: 16 px.
+    Menu,
     /// A row of Add Account's provider list: the settings-density row's leading box,
     /// `--row-avatar`, 32 px.
     List,
@@ -38,10 +42,11 @@ const SCALE: u32 = 2;
 
 impl MarkAt {
     /// The picture's side in CSS px.
-    pub(crate) const fn css(self) -> u32 {
+    pub(crate) const fn css(self) -> u8 {
         match self {
             MarkAt::Row => 10,
             MarkAt::Tile => 11,
+            MarkAt::Menu => 16,
             MarkAt::List => 32,
             MarkAt::Header => 48,
         }
@@ -49,14 +54,15 @@ impl MarkAt {
 
     /// The picture's side on a screen at [`SCALE`], in device px.
     pub(crate) const fn side(self) -> u32 {
-        self.css() * SCALE
+        self.css() as u32 * SCALE
     }
 }
 
 /// Every side a picture is drawn at, in device px: what [`read`] draws each cached icon at.
-pub(crate) const SIDES: [u32; 4] = [
+pub(crate) const SIDES: [u32; 5] = [
     MarkAt::Row.side(),
     MarkAt::Tile.side(),
+    MarkAt::Menu.side(),
     MarkAt::List.side(),
     MarkAt::Header.side(),
 ];
@@ -68,7 +74,7 @@ pub fn read(dir: &std::path::Path) -> Loaded {
 }
 
 /// The icon the chip should draw, subscribed to the startup load and to a refresh.
-pub(crate) fn current() -> Loaded {
+pub fn current() -> Loaded {
     let live = try_consume_context::<Signal<Loaded>>();
     let once = try_consume_context::<Loaded>();
     if let Some(icons) = live {
@@ -105,7 +111,7 @@ pub fn use_fetch_missing(mut icons: Signal<Loaded>) {
     });
 }
 
-/// the UI kit's name for `provider`: the two tables are the same six, letter for letter.
+/// The UI kit's name for `provider`; one it does not know wears the neutral mark's letter.
 pub fn mark_of(provider: Provider) -> MarkProvider {
     match provider {
         Provider::Google => MarkProvider::Google,
@@ -113,28 +119,8 @@ pub fn mark_of(provider: Provider) -> MarkProvider {
         Provider::Fastmail => MarkProvider::Fastmail,
         Provider::Icloud => MarkProvider::ICloud,
         Provider::Yahoo => MarkProvider::Yahoo,
-        Provider::Imap => MarkProvider::Imap,
+        Provider::Gmx | Provider::Imap => MarkProvider::Imap,
     }
-}
-
-/// mailo's provider behind the UI kit's `mark`: the inverse of [`mark_of`], over the five it names.
-/// IMAP and local folders have no icon of their own.
-pub(crate) fn provider_of_mark(mark: MarkProvider) -> Option<Provider> {
-    match mark {
-        MarkProvider::Google => Some(Provider::Google),
-        MarkProvider::Microsoft => Some(Provider::Microsoft),
-        MarkProvider::Fastmail => Some(Provider::Fastmail),
-        MarkProvider::ICloud => Some(Provider::Icloud),
-        MarkProvider::Yahoo => Some(Provider::Yahoo),
-        _ => None,
-    }
-}
-
-/// How the UI kit's `mark` is drawn: [`mark_style`] for the provider behind it, else the letter.
-/// For parts that name a mark rather than one of mailo's providers (Add Account's list and its
-/// steps).
-pub fn style_of_mark(mark: MarkProvider, at: MarkAt) -> MarkStyle {
-    provider_of_mark(mark).map_or(MarkStyle::Letter, |provider| mark_style(provider, at))
 }
 
 /// How `provider` is drawn: the cached icon when one is held, drawn for `at`, else the letter.
@@ -143,6 +129,16 @@ pub fn mark_style(provider: Provider, at: MarkAt) -> MarkStyle {
     current()
         .uri(provider, at.side())
         .map_or(MarkStyle::Letter, |uri| MarkStyle::Image(ImageSource(uri)))
+}
+
+/// `provider`'s icon among `icons`, at the size `at` paints it. `None` while none is cached, or
+/// for one that is no address a document can load: its place then draws the letter.
+pub fn logo(icons: &Loaded, provider: Provider, at: MarkAt) -> Option<IconSource> {
+    let url = IconUrl::parse(&icons.uri(provider, at.side())?).ok()?;
+    Some(IconSource::Image(ExternalIcon {
+        url,
+        size: IconSize::Px(IconPx(at.css())),
+    }))
 }
 
 /// The mark on a row or in a field: the cached icon, or the letter, at a row's size wherever it
@@ -192,24 +188,6 @@ pub fn ViaChip(via: AccountMark, #[props(default)] name: Option<String>) -> Elem
 mod tests {
     use super::*;
 
-    #[test]
-    fn quires_mark_names_the_same_provider_back() {
-        // Add Account names marks, not providers: every known provider must come back through
-        // its mark, or its list row would keep the letter while a row on the list has the icon.
-        for provider in Provider::ALL {
-            let back = provider_of_mark(mark_of(provider));
-            match provider {
-                Provider::Imap => assert_eq!(back, None),
-                _ => assert_eq!(back, Some(provider), "{provider:?}"),
-            }
-        }
-        assert_eq!(provider_of_mark(MarkProvider::Local), None);
-        assert_eq!(
-            style_of_mark(MarkProvider::Imap, MarkAt::Row),
-            MarkStyle::Letter
-        );
-    }
-
     #[tokio::test]
     async fn the_chip_draws_the_cached_icon_or_the_letter() {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
@@ -250,14 +228,20 @@ mod tests {
         std::fs::write(dir.path().join("google.png"), cached_png())
             .unwrap_or_else(|err| panic!("{err}"));
         let loaded = read(dir.path());
-        for at in [MarkAt::Row, MarkAt::Tile, MarkAt::List, MarkAt::Header] {
+        for at in [
+            MarkAt::Row,
+            MarkAt::Tile,
+            MarkAt::Menu,
+            MarkAt::List,
+            MarkAt::Header,
+        ] {
             let uri = loaded
                 .uri(Provider::Google, at.side())
                 .unwrap_or_else(|| panic!("{at:?}: no uri"));
             let image = decoded(&uri);
             assert_eq!(
                 (image.width(), image.height()),
-                (at.css() * 2, at.css() * 2),
+                (at.side(), at.side()),
                 "{at:?}"
             );
         }

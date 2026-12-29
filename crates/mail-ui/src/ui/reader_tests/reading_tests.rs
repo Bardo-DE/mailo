@@ -52,9 +52,9 @@ fn text_of(markup: &str, class: &str) -> String {
     rest[..end].to_owned()
 }
 
-/// Nothing wrapped the iframe. A `<div` between the article and the frame is a new parent,
-/// and a new parent reloads the document.
-fn no_div_between_article_and_iframe(markup: &str) {
+/// The iframe is in the message's box, always there, and in nothing else: a wrapper drawn only at
+/// times would be a new parent, and a new parent reloads the document.
+fn only_the_box_is_between_article_and_iframe(markup: &str) {
     let Some(start) = markup.find("<article") else {
         panic!("no article:\n{markup}");
     };
@@ -65,9 +65,10 @@ fn no_div_between_article_and_iframe(markup: &str) {
         panic!("no iframe:\n{markup}");
     };
     let between = &markup[start..start + rel];
+    let wrappers: Vec<&str> = between.split("<div").skip(1).collect();
     assert!(
-        !between.contains("<div"),
-        "a div between article and its iframe reparents the frame:\n{between}"
+        matches!(wrappers.as_slice(), [only] if only.starts_with(r#" class="message-page""#)),
+        "more than the message's box is between the article and its iframe:\n{between}"
     );
 }
 
@@ -102,7 +103,7 @@ async fn the_reader_does_not_offer_to_load_images_a_message_does_not_have() {
         markup.contains("sandbox=\"\""),
         "the frame is not sandboxed:\n{markup}"
     );
-    no_div_between_article_and_iframe(&markup);
+    only_the_box_is_between_article_and_iframe(&markup);
 }
 
 #[tokio::test]
@@ -124,7 +125,7 @@ async fn the_reader_offers_to_load_images_when_it_blocked_some() {
         !markup.contains("track.stripe.test"),
         "the blocked URL reached the document:\n{markup}"
     );
-    no_div_between_article_and_iframe(&markup);
+    only_the_box_is_between_article_and_iframe(&markup);
 }
 
 #[component]
@@ -191,13 +192,14 @@ fn attachment_tiles(markup: &str) -> Vec<&str> {
     // What follows the last tile is the rest of the message, not part of it.
     if let Some(last) = tiles.last_mut() {
         *last = last.split("<iframe").next().unwrap_or(last);
+        *last = last.split(r#"class="att-all""#).next().unwrap_or(last);
     }
     tiles
 }
 
 fn tile_has(tile: &str, name: &str, size: &str, action: &str) -> Result<(), String> {
-    // the UI kit's Button sets its label in a span.
-    let button = format!(">{action}</span></button>");
+    // An icon, whose words are read out: what it does, then to which file.
+    let button = format!("aria-label=\"{action} {name}\"");
     let mut missing = Vec::new();
     for needle in [name, size, button.as_str()] {
         if !tile.contains(needle) {

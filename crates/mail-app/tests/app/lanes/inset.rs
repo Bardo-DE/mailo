@@ -1,6 +1,6 @@
 //! A message's words keep a gutter from the frame's edge, whatever the sender's `<body>` says:
-//! a notice whose body is `margin:0;padding:0` is read 18 px in, as a plain-text message is, so
-//! every message lines up with the reader's header; and a sender's ground still reaches the
+//! a notice whose body is `margin:0;padding:0` is read as far in as a plain-text message is, so
+//! every message lines up with the reader's subject; and a sender's ground still reaches the
 //! frame's edges.
 
 use ui_components::prelude::{Point, Px};
@@ -130,7 +130,7 @@ fn a_flush_message_is_read_with_the_same_gutter_as_a_plain_one() {
 }
 
 #[test]
-fn a_sender_s_ground_still_reaches_the_frame_s_edges() {
+fn a_sender_s_ground_fills_the_panel_to_its_edges_and_not_past_its_round_corners() {
     crate::lane(async move {
         let mut window = Window::open(letters).await;
         open(&mut window, GROUND_SUBJECT, "#story");
@@ -144,19 +144,27 @@ fn a_sender_s_ground_still_reaches_the_frame_s_edges() {
         let top = frame.origin.y.0 + 2.0;
         let left = frame.origin.x.0 + 2.0;
         let right = frame.origin.x.0 + frame.size.width.0 - 3.0;
-        for (name, x, y) in [
-            ("top left", left, top),
-            ("top right", right, top),
-            ("left, halfway down", left, top + 60.0),
-        ] {
-            let seen = at(x, y);
-            let near = seen
+        let ground = |x: f32, y: f32| {
+            at(x, y)
                 .iter()
                 .zip(GROUND)
-                .all(|(seen, ground)| seen.abs_diff(ground) <= 3);
+                .all(|(seen, ground)| seen.abs_diff(ground) <= 3)
+        };
+        for (name, x, y) in [
+            ("top", (left + right) / 2.0, top),
+            ("left", left, top + 60.0),
+            ("right", right, top + 60.0),
+        ] {
             assert!(
-                near,
-                "the frame's {name} is {seen:?}, not the sender's ground"
+                ground(x, y),
+                "the frame's {name} is {:?}, not the sender's ground",
+                at(x, y)
+            );
+        }
+        for (name, x) in [("left", left), ("right", right)] {
+            assert!(
+                !ground(x, top),
+                "the sender's ground is square at the top {name} corner"
             );
         }
     });

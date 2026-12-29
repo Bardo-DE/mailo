@@ -28,7 +28,7 @@ use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
 /// The thumbnail's room, in logical pixels.
-const ROOM: f32 = 56.0;
+const ROOM: f32 = 32.0;
 
 /// How many thumbnails to remember. One is a PNG of at most 112 × 112.
 const KEPT: usize = 64;

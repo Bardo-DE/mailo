@@ -18,18 +18,20 @@ pub enum Provider {
     Fastmail,
     Icloud,
     Yahoo,
+    Gmx,
     /// Anything else, including a host that only resembles a known one.
     Imap,
 }
 
 impl Provider {
     /// Every provider, in the order an icon cache names its files.
-    pub const ALL: [Provider; 6] = [
+    pub const ALL: [Provider; 7] = [
         Provider::Google,
         Provider::Microsoft,
         Provider::Fastmail,
         Provider::Icloud,
         Provider::Yahoo,
+        Provider::Gmx,
         Provider::Imap,
     ];
 
@@ -42,8 +44,18 @@ impl Provider {
             Provider::Fastmail => "fastmail",
             Provider::Icloud => "icloud",
             Provider::Yahoo => "yahoo",
+            Provider::Gmx => "gmx",
             Provider::Imap => "imap",
         }
+    }
+
+    /// The provider whose entry in `providers.toml` goes by `id`; [`Provider::Imap`] for an entry
+    /// that is not one of these, a person's own among them.
+    pub fn by_id(id: &providers::ProviderId) -> Provider {
+        Provider::ALL
+            .into_iter()
+            .find(|provider| provider.id() == id.as_str())
+            .unwrap_or(Provider::Imap)
     }
 
     /// The entry of `providers.toml` for this provider.
@@ -104,12 +116,7 @@ fn from_host(plan: &AccountPlan) -> Provider {
     }
     // No host, so no provider to recognise: the generic mark.
     let served = plan.incoming.served_from().unwrap_or_default();
-    let found = providers::by_host(&served).and_then(|found| {
-        Provider::ALL
-            .into_iter()
-            .find(|provider| provider.id() == found.id.as_str())
-    });
-    found.unwrap_or(Provider::Imap)
+    providers::by_host(&served).map_or(Provider::Imap, |found| Provider::by_id(&found.id))
 }
 
 /// Icons read once from the cache directory, each drawn ahead at the sizes a window asks for, as
@@ -120,7 +127,7 @@ fn from_host(plan: &AccountPlan) -> Provider {
 /// `mail_core::provider::icon`'s.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Loaded {
-    uris: [Vec<(u32, String)>; 6],
+    uris: [Vec<(u32, String)>; 7],
 }
 
 impl Loaded {
@@ -150,7 +157,8 @@ fn slot(provider: Provider) -> usize {
         Provider::Fastmail => 2,
         Provider::Icloud => 3,
         Provider::Yahoo => 4,
-        Provider::Imap => 5,
+        Provider::Gmx => 5,
+        Provider::Imap => 6,
     }
 }
 

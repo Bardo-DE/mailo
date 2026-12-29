@@ -11,8 +11,11 @@
 .reader-head {
   padding: var(--s-16) var(--s-18) var(--s-12);
 }
+/* The subject and what is under it stand in from the gutter the sender's lines are at, where the
+   message's own words do: the panel's edge (`.html`) and the inset in it (`INSET_STYLE`,
+   `mail-logic`'s `reader/frame.rs`). */
 .reader-head h2 {
-  margin: 0;
+  margin: 0 var(--s-10);
   display: flex;
 }
 /* A subject that reads right to left starts at the right, its star with it. */
@@ -25,7 +28,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-4) var(--s-6);
-  margin-top: var(--s-6);
+  margin: var(--s-6) var(--s-10) 0;
 }
 .reader-tags[dir="rtl"] {
   direction: rtl;
@@ -153,9 +156,9 @@
 }
 /* the message body is an opaque sandboxed frame: we animate the container,
    never its contents, because we cannot reach inside it and must not try. */
-/* Each message is its header, what is said about it (seal, invitation, attachments) inset as the
-   head is, then its frame edge to edge across the reader. The last message's frame takes the
-   height left under it, so a single message fills the pane; the frame scrolls its own document. */
+/* Each message is its header, what is said about it (its seal, a warning) inset as the head is, then
+   the box of what was sent. The last message's page takes the height left under it, up to its own;
+   the frame scrolls its own document. */
 article.frame {
   display: flex;
   flex-direction: column;
@@ -164,9 +167,23 @@ article.frame {
 article.frame:last-of-type {
   flex: 1 0 auto;
 }
-article.frame > :not(.html) {
+article.frame > :not(.message-page) {
   margin-left: var(--s-18);
   margin-right: var(--s-18);
+}
+/* What the sender sent is one box: the invitation, the message's page, its files, with a soft line
+   between them. Each part draws the box's edge at its own end (`.invite`, `.message-page`, `.attachments`),
+   and closes it where nothing of the box is next to it. */
+article.frame > .invite,
+article.frame > .attachments {
+  margin-left: var(--s-10);
+  margin-right: var(--s-10);
+}
+article.frame[data-page="true"] > .invite {
+  margin-bottom: 0;
+  border-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 article.frame header {
   margin-top: var(--s-14);
@@ -177,21 +194,15 @@ article.frame header[data-detail="compact"] {
   margin-bottom: var(--s-10);
 }
 /* The newest message's header is the composer's lines (`.c-props`): From, To and Cc in one label
-   column, across the reader with the one hairline under them, the subject's band above it. */
+   column over the message's box, the subject's band above it. */
 article.frame header.reader-meta {
   display: grid;
   gap: var(--s-2);
   margin: 0 0 var(--s-12);
-  padding: 0 var(--s-18) var(--s-12);
-  border-bottom: var(--hair) solid var(--line-soft);
+  padding: 0 var(--s-18);
 }
 article.frame + article.frame header.reader-meta {
   padding-top: var(--s-12);
-}
-/* A sender's page has a ground of its own, which meets the header's rule: it takes back the
-   space the header leaves under itself, so there is no band between. */
-article.frame header.reader-meta + .html[data-plain="false"] {
-  margin-top: calc(-1 * var(--s-12));
 }
 /* An earlier message folded to one line: who, a snippet of what, and when; a press opens it. */
 .fold-line {
@@ -215,9 +226,6 @@ article.frame header.reader-meta + .html[data-plain="false"] {
   text-overflow: ellipsis;
   min-width: 0;
   unicode-bidi: plaintext;
-}
-article.frame + article.frame {
-  border-top: var(--hair) solid var(--line-soft);
 }
 /* Whatever else the reader puts under the messages (the inline reply) is inset as their heads are. */
 .reader-body > :not(.frame):not(.inline-reply) {
@@ -256,26 +264,61 @@ article.frame + article.frame {
   font-style: normal;
   color: var(--ink-soft);
 }
-/* An earlier message that is open is as tall as what it holds (`reading/fit.rs` sets its height
+/* An earlier message that is open is as tall as what it holds (`reading/fit.rs` measures it
    once its page is laid out, from a short start so a page that fills its viewport measures its
-   content); the last one takes the room left (a single message fills the pane), and where there
-   is little, 320px or what its page holds (`--page-height`) if that is less, so a short message
-   gives the reader nothing blank to scroll to. */
+   content); the last one takes the room left, up to what its page holds (`--page-height`), so its
+   box ends where the page does; and where there is little, 320px or the page's height if that is
+   less, so a short message gives the reader nothing blank to scroll to. No page is less than three
+   lines tall, 88px: one line would be slighter than what is boxed with it. */
+.message-page {
+  /* `--page-height` is the page's, which the border is outside of. */
+  box-sizing: content-box;
+  width: calc(100% - 2 * var(--s-10) - 2 * var(--hair));
+  height: 240px;
+  min-height: 88px;
+  flex: none;
+  margin: 0 var(--s-10) var(--s-10);
+  border: var(--hair) solid var(--line-soft);
+  border-radius: var(--r-media);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+/* Until its page is measured the box has no size to show, so its edge and the files under it wait:
+   a short message does not open as a tall box that shrinks. */
+.message-page:not([data-settled="true"]) {
+  border-color: transparent;
+}
+.message-page:not([data-settled="true"]) + .attachments {
+  visibility: hidden;
+}
+.message-page[data-fit="true"] {
+  height: var(--page-height, 48px);
+}
+article.frame:last-of-type > .message-page {
+  height: auto;
+  min-height: max(88px, min(320px, var(--page-height, 320px)));
+  max-height: var(--page-height, none);
+  flex: 1 0 min(320px, var(--page-height, 320px));
+}
+.invite + .message-page {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+article.frame[data-files="true"] > .message-page {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* The frame fills its box. The border is the box's, not the frame's: Blitz lays a frame's document
+   out as wide as the frame with its border, and draws it inside. */
 .html {
   width: 100%;
-  height: 240px;
-  flex: none;
+  min-height: 0;
+  flex: 1 1 0;
   border: 0;
   background: var(--foreign-ground);
   display: block;
-}
-.html[data-fit="true"] {
-  height: 48px;
-}
-article.frame:last-of-type .html {
-  height: auto;
-  min-height: min(320px, var(--page-height, 320px));
-  flex: 1 0 min(320px, var(--page-height, 320px));
 }
 /* A plain-text message has no page of its own: it sits on the reader's ground. */
 .html[data-plain="true"] {
@@ -289,48 +332,50 @@ article.frame:last-of-type .html {
 .html[data-plain="true"][data-lit="true"] {
   background: var(--foreign-ground);
 }
+/* The end of the message's box, low so that the message leads: a preview, the name over the size,
+   then Save. As many in a row as fit, and further rows after, so none is out of sight. */
 .attachments {
-  margin: var(--s-13) 0 0;
   display: grid;
   gap: var(--s-8);
+  margin: 0 0 var(--s-10);
+  padding: var(--s-6) var(--s-10);
+  border: var(--hair) solid var(--line-soft);
+  border-radius: var(--r-media);
 }
-/* Under the body, the tiles: a preview over the name and the size, then Save. They go on to further
-   rows where one is too narrow, so none is out of sight. */
-/* Save All… over the strip, at its end, when there is more than one part. */
-.att-head {
-  display: flex;
-  justify-content: flex-end;
+.message-page + .attachments {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 .att-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-10);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: 0 var(--s-10);
 }
 .att-tile {
-  border: var(--hair) solid var(--line);
-  border-radius: var(--r-media);
-  background: var(--surface-2);
-  flex: none;
-  width: 120px;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--s-4);
+  gap: var(--s-8);
   padding: var(--s-8);
 }
-/* The name and the size, one line each in the tile's width (a track of exactly that width, so a long
-   name cannot widen the tile or wrap to make it taller): the name's stem is cut short, its extension
-   kept, and the whole name is the tooltip of one that is cut (`attachments.rs`). */
+/* Save All… after the last tile, when there is more than one part. */
+.att-all {
+  display: flex;
+  align-items: center;
+  padding-left: var(--s-4);
+}
+/* The name and the size, one line each in the width the tile leaves them (a track of exactly
+   that, so a long name cannot widen the tile or wrap to make it taller): the name's stem is cut
+   short, its extension kept, and the whole name is the tooltip of one that is cut (`attachments.rs`). */
 .att-text {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  width: 100%;
+  flex: 1 1 0;
   min-width: 0;
-  text-align: center;
 }
 .att-name {
   display: flex;
-  justify-content: center;
   min-width: 0;
 }
 /* The stem, or the tooltip's target around it once it is cut, gives way to the extension. */
@@ -343,16 +388,16 @@ article.frame:last-of-type .html {
 }
 .att-mark,
 .att-away {
-  width: 56px;
-  height: 56px;
+  width: 32px;
+  height: 32px;
   flex: none;
   display: grid;
   place-items: center;
   color: var(--ink-soft);
 }
 .att-thumb {
-  width: 56px;
-  height: 56px;
+  width: 32px;
+  height: 32px;
   flex: none;
   display: grid;
   place-items: center;
@@ -480,10 +525,6 @@ article.frame:last-of-type .html {
   flex: 1;
   padding: var(--s-22);
 }
-/* The off-thread render keeps the frame's box, and the outline inside it stays inside. */
-.html[aria-busy="true"] {
-  overflow: hidden;
-}
 /* The centre and full peeks are the UI kit's `Peek`, drawn over the window: nothing here places them. */
 
 /* The reader's trust glyph popover. */
@@ -501,18 +542,16 @@ article.frame:last-of-type .html {
   margin-right: var(--s-8);
   color: var(--warn);
 }
-/* ---- a calendar invitation: a card at the top of the message, drawn by us, never inside the
+/* ---- a calendar invitation: the top of the message's box, drawn by us, never inside the
    sender's HTML. Layout only: the words are the UI kit's Label, the tag and the attendees its Chip,
    the three answers its SegmentedControl. ---- */
 .invite {
   display: grid;
   gap: var(--s-10);
-  margin: 0 0 var(--s-14);
-  padding: var(--s-12) var(--s-14);
-  border: var(--hair) solid var(--line);
+  margin: 0 0 var(--s-12);
+  padding: var(--s-12) var(--s-8) var(--s-12) var(--s-18);
+  border: var(--hair) solid var(--line-soft);
   border-radius: var(--r-media);
-  background: var(--surface);
-  box-shadow: var(--shadow-1);
 }
 /* The one row: the tag, what and when, the three answers, then Details. */
 .inv-row {

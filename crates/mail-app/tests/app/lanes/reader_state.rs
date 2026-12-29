@@ -182,11 +182,17 @@ fn a_page_s_fit_follows_the_pane_both_ways_however_long_it_has_been_open() {
             let pane = h.rect(FRAME).map_or(0.0, |rect| rect.size.width.0);
             inner(h) > 0.0 && inner(h) <= pane && inner(h) < 799.0
         });
-        // The page's own ground meets the header's rule.
+        // The message's box stands one step under the header (`--s-12`).
         let head = window.harness.rect(".reader-meta").expect("the header");
-        let page = window.harness.rect(FRAME).expect("the frame");
+        let page = window
+            .harness
+            .rect(".reader-body article.frame:last-of-type .message-page")
+            .expect("the message's box");
         let band = page.origin.y.0 - (head.origin.y.0 + head.size.height.0);
-        assert!(band.abs() < 1.0, "a band of {band} px above the page");
+        assert!(
+            (band - 12.0).abs() < 1.0,
+            "a band of {band} px above the box"
+        );
 
         window.harness.advance(ms(15_000));
         let opened = inner(&window.harness);

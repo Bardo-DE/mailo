@@ -4,10 +4,11 @@
 use crate::ui::style::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
+use mail_core::client::provider::Provider;
 use mail_domain::providers::ProviderId;
 use mail_logic::password::Password;
 use mail_ui_kit::common::refusal;
-use mail_ui_kit::provider_chip::{MarkAt, style_of_mark};
+use mail_ui_kit::provider_chip::{self, MarkAt};
 use mail_ui_model::add_account::flow::{
     Choice, Event, Failure, Fault, Page, Step, Takes, Toward, Why, listed,
 };
@@ -17,7 +18,7 @@ use mail_ui_model::add_account::form::{
 use mail_ui_model::copy::{controls, errors, fields, headers, status, titles};
 use ui_components::base::vocab::{Availability, RowState};
 use ui_components::components::content::avatar::{AvatarSize, face};
-use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
+use ui_components::components::content::provider_mark::MarkProvider;
 use ui_components::components::controls::button::Button;
 use ui_components::components::controls::button_model::Answers;
 use ui_components::components::controls::disclosure::Disclosure;
@@ -30,12 +31,10 @@ use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::focus::soon::focus_soon;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::{
-    ExternalIcon, FieldFocus, FieldKind, FieldText, Form, FormSection, IconSize, IconSource,
-    IconView, List, ListItem, Operation, PendingToken, Progress, ProgressIndicator, ProgressStyle,
-    Row, RowLeading, TextField, Validity,
+    FieldFocus, FieldKind, FieldText, Form, FormSection, IconSource, IconView, List, ListItem,
+    Operation, PendingToken, Progress, ProgressIndicator, ProgressStyle, Row, RowLeading,
+    TextField, Validity,
 };
-use ui_components::style::icon::render::IconPx;
-use ui_components::style::icon::url::IconUrl;
 use ui_components::style::tokens::control_size::ControlSize;
 
 /// The step's word, for its key and its `data-step`: steps that share one are the same step to
@@ -103,17 +102,14 @@ fn list(
     let items = listed(choices, query)
         .into_iter()
         .map(|choice| {
-            let title = match choice.is_other() {
-                true => fields::OTHER_PROVIDER.to_owned(),
-                false => choice.label.clone(),
-            };
+            let title = choice.listed_as();
             let id = choice.id.clone();
             let state = RowState {
                 selection: cursor == Some(&choice.id),
                 ..RowState::default()
             };
-            let (provider, style) = mark(choice, MarkAt::List);
-            let leading = match picture(provider, &style, MarkAt::List) {
+            let (provider, logo) = mark(choice, MarkAt::List);
+            let leading = match logo {
                 Some(source) => RowLeading::Source(source),
                 None => RowLeading::Avatar(provider.avatar(AvatarSize::Size28)),
             };
@@ -394,7 +390,7 @@ impl From<Pressed> for Event {
 #[component]
 fn Frame(
     #[props(into)] title: String,
-    #[props(default)] mark: Option<(MarkProvider, MarkStyle)>,
+    #[props(default)] mark: Option<Mark>,
     send: Callback<Event>,
     body: Element,
     actions: Element,
@@ -418,8 +414,8 @@ fn Frame(
                 }
             },
             div { class: css::add_account_header,
-                if let Some((provider, style)) = mark {
-                    match picture(provider, &style, MarkAt::Header) {
+                if let Some((provider, logo)) = mark {
+                    match logo {
                         Some(source) => rsx! {
                             span { class: css::add_account_disc, IconView { source } }
                         },
@@ -650,35 +646,13 @@ fn spoken(choice: &Choice) -> String {
     }
 }
 
-/// The mark `choice` wears: its own letter or picture, or the neutral one.
-fn mark(choice: &Choice, at: MarkAt) -> (MarkProvider, MarkStyle) {
-    let provider = match choice.id.as_str() {
-        "google" => MarkProvider::Google,
-        "microsoft" => MarkProvider::Microsoft,
-        "fastmail" => MarkProvider::Fastmail,
-        "icloud" => MarkProvider::ICloud,
-        "yahoo" => MarkProvider::Yahoo,
-        _ => MarkProvider::Imap,
-    };
-    (provider, style_of_mark(provider, at))
-}
+/// The mark `choice` wears: its provider's logo, or the letter it is drawn as without one.
+type Mark = (MarkProvider, Option<IconSource>);
 
-/// The picture `style` holds, at the size `at` paints it; `None` draws the letter.
-fn picture(provider: MarkProvider, style: &MarkStyle, at: MarkAt) -> Option<IconSource> {
-    let px = match at {
-        MarkAt::List => 32,
-        _ => 48,
-    };
-    match style {
-        MarkStyle::Image(source) if provider != MarkProvider::Local => {
-            // A picture that is no address a document can load is drawn as the letter.
-            IconUrl::parse(&source.0).ok().map(|url| {
-                IconSource::Image(ExternalIcon {
-                    url,
-                    size: IconSize::Px(IconPx(px)),
-                })
-            })
-        }
-        MarkStyle::Image(_) | MarkStyle::Letter => None,
-    }
+fn mark(choice: &Choice, at: MarkAt) -> Mark {
+    let provider = Provider::by_id(&choice.id);
+    (
+        provider_chip::mark_of(provider),
+        provider_chip::logo(&provider_chip::current(), provider, at),
+    )
 }

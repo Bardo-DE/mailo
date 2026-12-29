@@ -397,8 +397,7 @@ fn a_message_in_a_wide_cell_is_drawn_at_the_text_size_not_shrunk_to_the_cell() {
     let page = document("max-width: 480px; margin: 0 auto", NOTICE);
     for window in [700_u32, 900] {
         let harness = drawn(&page, window);
-        // At the text size the message is the 440 px it is laid out at (the body's 480 less the
-        // inset's two 18 px); shrunk to fit a 960 px cell it would be 0.4 to 0.7 of that.
+        // At the text size the message is the 440 px its sender's cell gives it; shrunk to fit a 960 px cell it would be 0.4 to 0.7 of that.
         let message = frame_width(&harness, ".copy");
         assert!(
             (message - 440.0).abs() < 1.0,
