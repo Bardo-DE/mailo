@@ -22,17 +22,14 @@
 
 use crate::reader::css;
 use mail_core::client::Client;
-use mail_ui_kit::style as shared;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::menus::item::item::MenuItem;
-use ui_components::host::measure::{Anchor, RectProbe, use_rect};
+use ui_components::host::measure::Anchor;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
-use ui_components::style::icon::render::Glyph;
 
 use dioxus::prelude::*;
 use mail_core::client::fetch::{Download, DownloadEffect, DownloadEvent};
@@ -42,11 +39,11 @@ use mail_domain::{BlobHash, Inline, Message, MessageId, Retry};
 use super::fetch::{self, Again};
 use super::thumb::Thumb;
 use mail_ui_kit::banner::BannerButton;
-use mail_ui_kit::common::classed;
 use mail_ui_kit::pick::{Ask, choose};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
 use mail_ui_kit::text::{AttachmentRow, Kept, attachment_rows};
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::file_tile::{self, FileMark, FileWords};
 use mail_ui_model::copy;
 
 type Downloads = Signal<HashMap<usize, Download>>;
@@ -180,10 +177,7 @@ pub(super) fn Attachments(
                 rsx! { Thumb { message, index, name: name.clone(), shell } },
                 true,
             ),
-            Kept::OnServer | Kept::Opened => (
-                rsx! { div { class: css::att_away, Glyph { icon: Icon::Paperclip, size: IconSize::Compact } } },
-                false,
-            ),
+            Kept::OnServer | Kept::Opened => (rsx! { FileMark {} }, false),
         };
         let held_part = Part {
             index,
@@ -191,7 +185,7 @@ pub(super) fn Attachments(
             name: name.clone(),
         };
         tiles.push(rsx! {
-            div { key: "{index}", class: css::att_tile, role: "listitem",
+            div { key: "{index}", class: file_tile::TILE, role: "listitem",
                 oncontextmenu: move |event: MouseEvent| {
                     event.prevent_default();
                     event.stop_propagation();
@@ -202,15 +196,14 @@ pub(super) fn Attachments(
                     }));
                 },
                 {face}
-                div {
-                    class: css::att_text,
+                FileWords {
+                    name: name.clone(),
+                    size: row.size.clone(),
                     onclick: move |_| {
                         if opens {
                             super::peek::open(shell, message, index);
                         }
                     },
-                    Name { name: name.clone() }
-                    Label { text: row.size.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote, common: classed(shared::truncate) }
                 }
                 Button {
                     bezel: Bezel::Toolbar,
@@ -310,7 +303,7 @@ pub(super) fn Attachments(
     });
     rsx! {
         div { class: css::attachments,
-            div { class: css::att_strip, role: "list", aria_label: "Attachments",
+            div { class: file_tile::STRIP, role: "list", aria_label: copy::aria::ATTACHMENTS,
                 {tiles.into_iter()}
                 if several {
                     div { class: css::att_all, role: "none",
@@ -460,62 +453,6 @@ fn save_all(saver: &Saver, parts: Vec<Part>, dir: PathBuf) {
     });
 }
 
-/// A tile's name: the stem, cut short where it does not fit, then the extension. The whole name is
-/// its tooltip while it is cut, and only then: a name drawn whole says all a tip would. It is cut
-/// when the stem and the extension take the row's whole width, which a name that fits leaves room
-/// in (it is centred); each is measured as laid out.
-#[component]
-fn Name(name: String) -> Element {
-    let row = use_rect();
-    let stem_at = use_rect();
-    let extension_at = use_rect();
-    let width = |probe: RectProbe| probe.rect().map(|rect| rect.size.width.0);
-    let cut = match (width(row), width(stem_at)) {
-        (Some(row), Some(stem)) => stem + width(extension_at).unwrap_or(0.0) >= row - 0.5,
-        _ => false,
-    };
-    let (stem, extension) = split_name(&name);
-    let stem = rsx! {
-        Label {
-            text: stem.to_owned(),
-            style: LabelStyle::Footnote,
-            common: Common {
-                mounted: Some(EventHandler::new(move |event| stem_at.on_mounted(event))),
-                ..classed(shared::truncate)
-            },
-        }
-    };
-    rsx! {
-        div { class: css::att_name, onmounted: move |event| row.on_mounted(event),
-            if cut {
-                Tooltip { text: name.clone(), {stem} }
-            } else {
-                {stem}
-            }
-            if !extension.is_empty() {
-                Label {
-                    text: extension.to_owned(),
-                    style: LabelStyle::Footnote,
-                    common: Common {
-                        mounted: Some(EventHandler::new(move |event| extension_at.on_mounted(event))),
-                        ..Common::default()
-                    },
-                }
-            }
-        }
-    }
-}
-
-/// A name as its tile shows it: what is cut short when it does not fit, and the extension, kept
-/// whole so a long name still says what kind of file it is (`report-…final.pdf`). A name with no
-/// extension, or a dot file, is all stem.
-fn split_name(name: &str) -> (&str, &str) {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 && (2..=6).contains(&(name.len() - dot)) => name.split_at(dot),
-        _ => (name, ""),
-    }
-}
-
 /// Move one row's download by `event`; what the machine asks for is returned.
 fn send(mut downloads: Downloads, index: usize, event: DownloadEvent) -> Option<DownloadEffect> {
     let from = downloads
@@ -647,30 +584,5 @@ mod meant_tests {
         );
         assert_eq!(files_meant(&[(a, 0), (b, 0)], None), None);
         assert_eq!(files_meant(&[], None), None);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::split_name;
-
-    /// A name keeps its extension apart, and one with no extension is all stem.
-    #[test]
-    fn a_name_is_split_at_its_extension() {
-        const CASES: &[(&str, (&str, &str))] = &[
-            ("minutes.pdf", ("minutes", ".pdf")),
-            ("photos.tar.gz", ("photos.tar", ".gz")),
-            ("Report v2.docx", ("Report v2", ".docx")),
-            ("README", ("README", "")),
-            (".profile", (".profile", "")),
-            ("ends with a dot.", ("ends with a dot.", "")),
-            (
-                "v1.0 notes for the meeting",
-                ("v1.0 notes for the meeting", ""),
-            ),
-        ];
-        for (name, parts) in CASES {
-            assert_eq!(split_name(name), *parts, "{name:?}");
-        }
     }
 }

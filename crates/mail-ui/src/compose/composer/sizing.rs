@@ -19,6 +19,7 @@ use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
 use super::page::{Float, Guard, Page};
+use crate::compose::css;
 use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::menu::{Floating, MenuItem, Right};
 use mail_ui_kit::press::on_primary;
@@ -114,8 +115,9 @@ pub fn items(measured: &Measured, chosen: PictureSize) -> Vec<MenuItem> {
         .collect()
 }
 
-/// The end of the attachment strip: Picture Size while the draft carries a picture, what the
-/// message comes to, and, while a picture goes smaller, that it goes without its location.
+/// Under the files: Picture Size while the draft carries a picture, what the message comes to
+/// where the files' own sizes do not say it, and, while a picture goes smaller, that it goes
+/// without its location.
 #[component]
 pub(super) fn Sizing(page: Signal<Page>) -> Element {
     let mut at = use_signal(|| None::<MountedRef>);
@@ -125,12 +127,22 @@ pub(super) fn Sizing(page: Signal<Page>) -> Element {
     };
     let chosen = read.pictures;
     let open = read.float == Float::Pictures;
+    let several = read.attached.len() > 1;
+    let too_large = over(&read).is_some();
     drop(read);
     let pictures = measured.weight.pictures() > 0;
     let size = human_size(measured.weight.against(chosen, measured.limit));
     let label = copy::controls::picture_size(name(chosen));
     let menu = items(&measured, chosen);
+    // One that already fits goes as it was.
+    let smaller = pictures && measured.weight.resizes_at(chosen);
+    // One file sent as it is says its size on its own tile.
+    let says_size = several || too_large || smaller;
+    if !(pictures || says_size) {
+        return rsx! {};
+    }
     rsx! {
+        div { class: css::c_sizing,
         if pictures {
             Button {
                 bezel: Bezel::Inline,
@@ -169,18 +181,20 @@ pub(super) fn Sizing(page: Signal<Page>) -> Element {
                 }
             }
         }
-        Label {
-            text: copy::status::message_size(&size),
-            role: LabelRole::Secondary,
-            style: LabelStyle::Footnote,
+        if says_size {
+            Label {
+                text: copy::status::message_size(&size),
+                role: LabelRole::Secondary,
+                style: LabelStyle::Footnote,
+            }
         }
-        // Only when a picture is made smaller: one that already fits goes as it was.
-        if pictures && measured.weight.resizes_at(chosen) {
+        if smaller {
             Label {
                 text: copy::status::PICTURES_WITHOUT_LOCATION.to_owned(),
                 role: LabelRole::Secondary,
                 style: LabelStyle::Footnote,
             }
+        }
         }
     }
 }

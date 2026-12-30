@@ -23,6 +23,11 @@ pub static KIT: Kit = Kit {
             after: "level_indicator",
         },
         Sheet {
+            name: "file_tile",
+            css: include_str!("widgets/file_tile.css"),
+            after: "link_pill",
+        },
+        Sheet {
             name: "pin_tile",
             css: include_str!("widgets/pin_tile.css"),
             after: "peek",

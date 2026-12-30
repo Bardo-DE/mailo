@@ -19,16 +19,13 @@ use std::sync::Mutex;
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::MessageId;
-use ui_components::components::content::pdf_thumb::PdfPage;
 use ui_components::prelude::*;
 use ui_components::style::icon::render::Glyph;
 
-use mail_core::client::attachment_image::{self, Kind, Picture, Unavailable};
+use mail_core::client::attachment_image::Unavailable;
 use mail_ui_kit::view::Shell;
+use mail_ui_kit::widgets::file_tile::{self, Drawn, FilePreview, drawn};
 use mail_ui_model::copy;
-
-/// The thumbnail's room, in logical pixels.
-const ROOM: f32 = 32.0;
 
 /// How many thumbnails to remember. One is a PNG of at most 112 × 112.
 const KEPT: usize = 64;
@@ -43,8 +40,7 @@ const KEPT_LOOKED: usize = 8;
 pub(super) enum Shown {
     /// Nothing to preview: the paperclip.
     Nothing,
-    Image(Picture),
-    Pdf(PdfPage),
+    Drawn(Drawn),
     /// A picture anyview made of a part mailo does not decode.
     #[cfg(feature = "anyview")]
     Looked(super::anyview::Looked),
@@ -99,33 +95,19 @@ async fn beyond_mailo(_store: &Client, _message: MessageId, _index: usize) -> Sh
     Shown::Nothing
 }
 
-/// The picture or PDF thumbnail of `bytes`, decoded.
-fn decoded(kind: Kind, bytes: Vec<u8>) -> Shown {
-    match kind {
-        Kind::Pdf => Shown::Pdf(ui_blitz::pdf_thumb_bytes(
-            bytes,
-            ui_blitz::DeviceBox {
-                width: attachment_image::SMALL.width,
-                height: attachment_image::SMALL.height,
-            },
-        )),
-        kind => match attachment_image::picture(&bytes, kind, attachment_image::SMALL) {
-            Ok(picture) => Shown::Image(picture),
-            Err(refusal) => Shown::Refused(refusal.sentence()),
-        },
-    }
-}
-
 /// Attachment `index` of `message` as the strip draws it: read here, decoded on a blocking thread.
 pub(super) async fn thumbnail(client: &Client, message: MessageId, index: usize) -> Shown {
     if let Some(had) = cached((message, index)) {
         return had;
     }
     let shown = match client.preview().load(message, index).await {
-        Ok((kind, bytes)) => tokio::task::spawn_blocking(move || decoded(kind, bytes))
-            .await
-            // A decode that panicked draws nothing, and is not remembered.
-            .unwrap_or(Shown::Nothing),
+        Ok((kind, bytes)) => tokio::task::spawn_blocking(move || match drawn(kind, bytes) {
+            Ok(drawn) => Shown::Drawn(drawn),
+            Err(why) => Shown::Refused(why),
+        })
+        .await
+        // A decode that panicked draws nothing, and is not remembered.
+        .unwrap_or(Shown::Nothing),
         Err(Unavailable::Refused(refusal)) => Shown::Refused(refusal.sentence()),
         // Not remembered: a part downloaded later is drawn when the strip is drawn again.
         Err(Unavailable::NotHere | Unavailable::Store(_)) => return Shown::Nothing,
@@ -150,27 +132,19 @@ pub(super) fn Thumb(
     });
     let shown = shown.read().clone().unwrap_or(Shown::Nothing);
     let mut cell = use_signal(|| None::<Rc<MountedData>>);
-    let room = Size {
-        width: Px(ROOM),
-        height: Px(ROOM),
-    };
     // The paperclip stands in a thumbnail's room, so every name in the list starts in line.
     let (class, face) = match &shown {
         Shown::Nothing | Shown::Refused(_) => (
-            css::att_mark,
+            file_tile::MARK,
             rsx! { Glyph { icon: Icon::Paperclip, size: IconSize::Compact } },
         ),
-        Shown::Image(picture) => (
-            css::att_thumb,
-            rsx! { img { alt: "{name}", src: "{picture.uri}" } },
-        ),
-        Shown::Pdf(page) => (
-            css::att_thumb,
-            rsx! { PdfThumb { page: page.clone(), size: room, label: Some(name.clone()) } },
+        Shown::Drawn(drawn) => (
+            file_tile::THUMB,
+            rsx! { FilePreview { drawn: drawn.clone(), name: name.clone() } },
         ),
         #[cfg(feature = "anyview")]
         Shown::Looked(looked) => (
-            css::att_thumb,
+            file_tile::THUMB,
             rsx! {
                 // Its picture alone: a tile has no room for facts.
                 anyview_card::Card {

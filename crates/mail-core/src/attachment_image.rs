@@ -23,8 +23,8 @@ use mail_logic::attachment_image::{Fit, Kind, Page, Picture, Refusal, Unavailabl
 
 use anyview::{ErrorKind, Fact, Size, View};
 use image::{ImageFormat, Limits};
-use mail_domain::MessageId;
-use mail_store::{Store, blob};
+use mail_domain::{BlobHash, MessageId};
+use mail_store::{Store, Write, blob};
 
 /// The most bytes of an image read to preview it. A photograph from a phone is a few MB.
 pub const MAX_IMAGE_BYTES: u64 = 32 << 20;
@@ -74,24 +74,40 @@ pub async fn load(
             crate::CoreError::Attachment(AttachError::OnServer { .. }) => Unavailable::NotHere,
             other => Unavailable::Store(other.to_string()),
         })?;
-    let head = blob::head(&mut write, &blob, SNIFF)
+    let read = read(&mut write, &blob).await?;
+    // The copy of a part decoded out of its message is kept for the next look.
+    write.commit().await.map_err(|e| unavailable(&e))?;
+    Ok(read)
+}
+
+/// [`load`], for a file a draft carries, which is stored as `blob`.
+pub async fn load_file(store: &Store, blob: &BlobHash) -> Result<(Kind, Vec<u8>), Unavailable> {
+    let mut write = store
+        .write()
+        .await
+        .map_err(|e| Unavailable::Store(e.to_string()))?;
+    read(&mut write, blob).await
+}
+
+/// The bytes of `blob`, if they are a kind that is drawn and not too large to read.
+async fn read(write: &mut Write, blob: &BlobHash) -> Result<(Kind, Vec<u8>), Unavailable> {
+    let unavailable = |e: &dyn std::fmt::Display| Unavailable::Store(e.to_string());
+    let head = blob::head(write, blob, SNIFF)
         .await
         .map_err(|e| unavailable(&e))?
         .ok_or(Unavailable::NotAPicture)?;
     let kind = sniff(&head).ok_or(Unavailable::NotAPicture)?;
-    let size = blob::size(&mut write, &blob)
+    let size = blob::size(write, blob)
         .await
         .map_err(|e| unavailable(&e))?
         .ok_or(Unavailable::NotAPicture)?;
     if size > max_bytes_of(kind) {
         return Err(Unavailable::Refused(Refusal::TooManyBytes(size)));
     }
-    let bytes = blob::get(&mut write, &blob)
+    let bytes = blob::get(write, blob)
         .await
         .map_err(|e| unavailable(&e))?
         .ok_or(Unavailable::NotAPicture)?;
-    // The copy of a part decoded out of its message is kept for the next look.
-    write.commit().await.map_err(|e| unavailable(&e))?;
     Ok((kind, bytes))
 }
 

@@ -28,4 +28,13 @@ impl Preview<'_> {
             })
             .await
     }
+
+    /// `crate::attachment_image::load_file`.
+    pub async fn load_file(&self, blob: BlobHash) -> Result<(Kind, Vec<u8>), Unavailable> {
+        self.0
+            .on_runtime(async move |client| {
+                crate::attachment_image::load_file(client.store(), &blob).await
+            })
+            .await
+    }
 }

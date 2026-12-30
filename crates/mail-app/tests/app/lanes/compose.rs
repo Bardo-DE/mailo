@@ -24,7 +24,7 @@ const FIELD: &str = ".ds-search-card input";
 /// The composer's To field.
 const TO: &str = ".c-props [data-row=to] .c-pin input";
 /// The attached files' chips.
-const ATTACHED: &str = ".c-attached .ds-chip";
+const ATTACHED: &str = ".c-attached .att-tile";
 /// The send pill's Undo.
 const UNDO: &str = ".send-at .ds-send-pill-undo";
 
@@ -680,7 +680,7 @@ fn a_long_file_name_is_cut_and_its_size_is_not() {
             (rect.origin.x.0 + rect.size.width.0, rect.size.width.0)
         };
         let (strip, _) = right(".c-attached");
-        let (size, width) = right(".c-attached .ds-chip-trail");
+        let (size, width) = right(".c-attached .att-text > :last-child");
         assert!(width > 0.0, "the size is not drawn");
         assert!(
             size <= strip,

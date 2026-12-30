@@ -40,7 +40,7 @@ crates/mail-ui/src/reader/invite/draw.rs 21
 crates/mail-ui/src/reader/print/mod.rs 10
 crates/mail-ui/src/reader/print/paper.rs 1
 crates/mail-ui/src/reader/print/tool.rs 3
-crates/mail-ui/src/reader/reading/attachments.rs 2
+crates/mail-ui/src/reader/reading/attachments.rs 1
 crates/mail-ui/src/reader/reading/blocks.rs 1
 crates/mail-ui/src/reader/reading/fetch.rs 11
 crates/mail-ui/src/reader/reading/mod.rs 1
@@ -55,7 +55,7 @@ crates/mail-ui/src/compose/composer/items.rs 6
 crates/mail-ui/src/compose/composer/later.rs 1
 crates/mail-ui/src/compose/composer/page.rs 3
 crates/mail-ui/src/compose/composer/pill.rs 5
-crates/mail-ui/src/compose/composer/props.rs 6
+crates/mail-ui/src/compose/composer/props.rs 5
 crates/mail-ui/src/compose/composer/protection.rs 22
 crates/mail-ui/src/compose/composer/receipt.rs 4
 crates/mail-ui/src/compose/composer/recipients.rs 3

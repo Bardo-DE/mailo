@@ -347,66 +347,11 @@ article.frame[data-files="true"] > .message-page {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
-.att-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
-  gap: 0 var(--s-10);
-}
-.att-tile {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--s-8);
-  padding: var(--s-8);
-}
 /* Save All… after the last tile, when there is more than one part. */
 .att-all {
   display: flex;
   align-items: center;
   padding-left: var(--s-4);
-}
-/* The name and the size, one line each in the width the tile leaves them (a track of exactly
-   that, so a long name cannot widen the tile or wrap to make it taller): the name's stem is cut
-   short, its extension kept, and the whole name is the tooltip of one that is cut (`attachments.rs`). */
-.att-text {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  flex: 1 1 0;
-  min-width: 0;
-}
-.att-name {
-  display: flex;
-  min-width: 0;
-}
-/* The stem, or the tooltip's target around it once it is cut, gives way to the extension. */
-.att-name > :first-child {
-  min-width: 0;
-}
-.att-name > :last-child:not(:first-child) {
-  flex: none;
-  white-space: nowrap;
-}
-.att-mark,
-.att-away {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: var(--ink-soft);
-}
-.att-thumb {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-.att-thumb img {
-  max-width: 100%;
-  max-height: 100%;
-  display: block;
 }
 .att-note {
   color: var(--ink-soft);

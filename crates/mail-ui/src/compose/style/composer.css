@@ -464,13 +464,21 @@
 .held-text {
   white-space: pre-wrap;
 }
-/* the files on the draft: one strip at the body's end, then Picture Size and what it all comes to */
+/* The files on the draft end the message's box, as they do in the reader (`.attachments`): across
+   the box under a soft line, then Picture Size and what it all comes to. */
 .c-attached {
+  display: grid;
+  gap: var(--s-4);
+  margin: var(--s-14) calc(-1 * var(--s-18)) calc(-1 * var(--s-18));
+  padding: var(--s-6) var(--s-10);
+  border-top: var(--hair) solid var(--line-soft);
+}
+.c-sizing {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-6);
-  margin-top: var(--s-14);
+  gap: var(--s-8);
+  padding: 0 var(--s-8) var(--s-6);
 }
 /* the foot: a banner when it matters, then Attach, ⋯, and Send ▾ at the right edge */
 .c-foot {

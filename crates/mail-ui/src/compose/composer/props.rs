@@ -141,19 +141,20 @@ fn row_of(list: List) -> &'static str {
 }
 
 /// A chip whose cross was pressed: its place, and how many chips there were.
-type Landing = Signal<Option<(usize, usize)>>;
+pub(super) type Landing = Signal<Option<(usize, usize)>>;
 
 /// Note that the chip at `place` of `count` is being taken off, for [`use_landing`].
-fn taking(mut landing: Landing, place: usize, count: usize) {
+pub(super) fn taking(mut landing: Landing, place: usize, count: usize) {
     landing.set(Some((place, count)));
 }
 
-/// Where the keyboard goes once a chip [`taking`] named has left the `row` of `count` chips: to
-/// the cross of the chip now in its place, else to `field`. Asked after the render that takes it
+/// Where the keyboard goes once a chip [`taking`] named has left the row of `count` chips: to
+/// the chip now in its place, whose cross is at the selector `cross` gives for its place from one,
+/// else to `field`. Asked after the render that takes it
 /// away, so it is not the leaving chip that is found.
-fn use_landing(
+pub(super) fn use_landing(
     count: impl Fn() -> usize + 'static,
-    row: &'static str,
+    cross: impl Fn(usize) -> String + 'static,
     field: &'static str,
 ) -> Landing {
     let mut landing: Landing = use_signal(|| None);
@@ -167,10 +168,7 @@ fn use_landing(
         }
         landing.set(None);
         if place < now {
-            mail_ui_kit::host::Host::focus_built(format!(
-                "[data-row={row}] .ds-hover-target:nth-of-type({}) .ds-chip-remove",
-                place + 1
-            ));
+            mail_ui_kit::host::Host::focus_built(cross(place + 1));
         } else {
             mail_ui_kit::host::Host::focus_next_frame(field);
         }
@@ -494,51 +492,6 @@ pub fn pick_sends(page: &mut Page, key: &str) {
     page.float = Float::Closed;
 }
 
-/// The files on the draft, as one strip at the end of the body: each its name and size.
-#[component]
-pub(super) fn Attached(page: Signal<Page>) -> Element {
-    let landing = use_landing(move || page.read().attached.len(), "attached", ".c-body");
-    let attached = page.read().attached.clone();
-    if attached.is_empty() {
-        return rsx! {};
-    }
-    rsx! {
-        div { class: css::c_attached, role: "group", aria_label: "Attachments", "data-row": "attached",
-            for (index, file) in attached.iter().cloned().enumerate() {
-                {
-                    // How many the strip shows of this file, which is what a press on its cross
-                    // was made over.
-                    let copies = attached
-                        .iter()
-                        .filter(|other| other.blob == file.blob && other.name == file.name)
-                        .count();
-                    let pressed = file.clone();
-                    rsx! {
-                        Chip {
-                            key: "{index}-{file.name}",
-                            variant: ChipVariant::Neutral,
-                            text: format!("{} · {}", kind_of(&file.name), file.name),
-                            trailing: Some(file.size.clone()),
-                            onremove: move |()| {
-                                taking(landing, index, page.peek().attached.len());
-                                super::attach::remove(page, pressed.clone(), copies);
-                            },
-                        }
-                    }
-                }
-            }
-            super::sizing::Sizing { page }
-        }
-    }
-}
-
-/// The short kind a file chip shows: its extension, upper-cased.
-fn kind_of(name: &str) -> String {
-    name.rsplit_once('.')
-        .map(|(_, ext)| ext.chars().take(4).collect::<String>().to_uppercase())
-        .unwrap_or_else(|| "FILE".to_owned())
-}
-
 /// The chips of one list, the field beside them, and the people menu under it.
 #[component]
 fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
@@ -549,7 +502,12 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
     });
     let landing = use_landing(
         move || page.read().list(list).len(),
-        row_of(list),
+        move |nth| {
+            format!(
+                "[data-row={}] .ds-hover-target:nth-of-type({nth}) .ds-chip-remove",
+                row_of(list)
+            )
+        },
         field_of(list),
     );
     // The field's box, which the people menu floats under.

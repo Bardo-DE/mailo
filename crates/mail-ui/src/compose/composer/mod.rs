@@ -14,6 +14,7 @@
 // The adapter from the UI kit's `EditSurface` to the editor core, and the surface: the body.
 pub mod adapt;
 pub mod attach;
+mod attached;
 pub mod body;
 pub mod desk;
 pub mod emoji;
@@ -55,10 +56,11 @@ use mail_core::client::Client;
 use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 
 use attach::Attach;
+use attached::Attached;
 use foot::{MoreButton, SendButton};
 use life::{Anyway, Claim, Sent};
 use page::{Fold, Guard, Lacking, Notice, Phase, Saved};
-use props::{Attached, Props};
+use props::Props;
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 
 /// The body, on its own: Settings writes a signature in it.

@@ -336,6 +336,13 @@ pub const PARAGRAPH: &str = "Paragraph";
 /// Settings › Contacts: the button beside the search, which makes either.
 pub const ADD_CONTACT_OR_GROUP: &str = "Add Contact or Group";
 
+/// The files a message has, or one being written carries.
+pub const ATTACHMENTS: &str = "Attachments";
+/// The cross on a file of the message being written.
+pub fn remove_file(name: &str) -> String {
+    format!("Remove {name}")
+}
+
 /// A member's remove button on a group's page.
 pub fn remove_member(who: &str) -> String {
     format!("Remove {who} from the group")
