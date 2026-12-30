@@ -53,6 +53,7 @@ const SET_BEGUN: &str = include_str!("../sql/outbox/set_begun.sql");
 const BEGUN: &str = include_str!("../sql/outbox/begun.sql");
 const LEFT_ACCOUNTS: &str = include_str!("../sql/outbox/left_accounts.sql");
 const FOLDER_WORK: &str = include_str!("../sql/outbox/folder_work.sql");
+const FAILED_SENDS: &str = include_str!("../sql/outbox/failed_sends.sql");
 
 /// One queued unit of remote work.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,6 +350,19 @@ pub async fn due(
     let rows = sqlx::query(DUE)
         .bind(account.as_str())
         .bind(codec::millis(now))
+        .fetch_all(reads.connection())
+        .await?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in &rows {
+        entries.push(entry_of(reads, row).await?);
+    }
+    Ok(entries)
+}
+
+/// The submissions of every account that have failed and are still queued, newest first: each
+/// one's [`Entry::last_error`] says why it has not gone.
+pub async fn failed_sends(reads: &mut impl Reads) -> Result<Vec<Entry>, StoreError> {
+    let rows = sqlx::query(FAILED_SENDS)
         .fetch_all(reads.connection())
         .await?;
     let mut entries = Vec::with_capacity(rows.len());

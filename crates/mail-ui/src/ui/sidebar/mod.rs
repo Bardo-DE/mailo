@@ -147,11 +147,26 @@ pub(super) fn Places(
             !crate::compose::composer::scheduled_in(drafts.to_vec()).is_empty()
         })
     });
-    // Whether a send in scope failed and needs the person, which the Drafts place says.
+    // What the Drafts place says of a send in scope: that one failed and needs the person, else
+    // that one keeps failing.
+    let sends = use_live(move || mail_core::client::query::Unsent(in_scope()));
     let not_sent = use_memo(move || {
-        held.read()
+        let needs_person = held
+            .read()
             .value()
-            .is_some_and(|drafts| drafts.iter().any(|draft| draft.state.not_sent()))
+            .is_some_and(|drafts| drafts.iter().any(|draft| draft.state.not_sent()));
+        if needs_person {
+            return Some(copy::aria::NOT_SENT);
+        }
+        sends
+            .read()
+            .value()
+            .is_some_and(|sends| {
+                sends
+                    .iter()
+                    .any(|send| matches!(send.what, mail_core::client::query::Held::Draft { .. }))
+            })
+            .then_some(copy::aria::NOT_SENT_YET)
     });
     // Which profile this window is of, said only where there are several.
     let profiles = mail_ui_kit::profiles::use_profiles();

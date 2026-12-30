@@ -721,6 +721,92 @@ fn what_a_server_turned_down_is_listed_for_the_accounts_shown_until_it_is_put_aw
     until("put away", || kept(Scope::All).is_empty());
 }
 
+/// A send with no draft behind it has no row to say it has not gone: it is listed from the
+/// outbox while it waits there after a failure, and no longer once it has gone.
+#[test]
+fn a_send_with_no_draft_is_listed_while_it_waits_after_a_failure() {
+    use mail_core::client::query::{Held, Unsent};
+    use mail_domain::{ChangeId, DeliveryReport, DraftId, OutboxId, Patch, RemoteIntent, Retry};
+    use mail_logic::scope::Scope;
+    use mail_store::outbox::{Queued, Settle};
+    let (store, _dir) = on_disk();
+    let client = client(&store);
+    let one = imap_account(&store, 1);
+    let queue = |bytes: &[u8]| -> OutboxId {
+        run(async {
+            in_write!(store, |write| {
+                let raw = mail_store::blob::put(&mut write, bytes).await.unwrap();
+                let intent = RemoteIntent::Send {
+                    draft: DraftId::generate(),
+                    raw,
+                    mail_from: "me@example.test".to_owned(),
+                    rcpt_to: vec!["bea@example.test".to_owned()],
+                    delivery: DeliveryReport::Unrequested,
+                };
+                let (op, messages) = mail_store::outbox::resolve(&mut write, &one, &intent)
+                    .await
+                    .unwrap()
+                    .expect("a submission is asked of the server");
+                let undo = Patch {
+                    id: ChangeId::generate(),
+                    changes: Vec::new(),
+                };
+                let queued = Queued {
+                    account: &one,
+                    op: &op,
+                    intent: &intent,
+                    raw: Some(raw),
+                    messages: &messages,
+                    undo: &undo,
+                    undo_blobs: &[],
+                    forward: None,
+                    now: Timestamp::now(),
+                };
+                mail_store::outbox::enqueue(&mut write, &queued)
+                    .await
+                    .unwrap()
+            })
+        })
+    };
+    let settle = |id: OutboxId, how: Settle| {
+        run(async {
+            in_write!(store, |write| mail_store::outbox::settle(
+                &mut write,
+                id,
+                how,
+                Timestamp::now()
+            )
+            .await
+            .unwrap())
+        });
+    };
+    let refused = || Settle::Failed {
+        reason: "535 refused".to_owned(),
+        retry: Retry::NeedsReauth,
+    };
+    let redirect = queue(b"Resent-From: me@example.test\r\nSubject: hi\r\n\r\nbody\r\n");
+    // A read receipt that does not leave is not worth a word.
+    let receipt =
+        queue(b"Subject: Read: hi\r\nContent-Type: multipart/report; boundary=b\r\n\r\n--b--\r\n");
+    let listed = || client.live(Unsent(Scope::All)).wait().to_vec();
+    assert!(listed().is_empty(), "nothing has failed yet");
+
+    settle(receipt, refused());
+    settle(redirect, refused());
+    until("the redirect listed", || listed().len() == 1);
+    let held = listed();
+    assert_eq!(
+        held[0].what,
+        Held::Redirect {
+            to: "bea@example.test".to_owned()
+        }
+    );
+    assert_eq!(held[0].why.as_deref(), Some("535 refused"));
+
+    settle(redirect, Settle::Ok);
+    until("the redirect gone", || listed().is_empty());
+}
+
 #[test]
 fn what_was_given_before_a_stop_is_still_done() {
     let (store, _dir) = on_disk();

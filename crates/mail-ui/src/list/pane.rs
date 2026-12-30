@@ -43,6 +43,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 mod first_sync;
 pub mod quick;
 mod status;
+mod unsent;
 
 use self::first_sync::FirstSyncRows;
 use self::quick::{FilterButton, QuickRow};
@@ -381,6 +382,9 @@ pub fn ThreadList(
     let replies = mail_ui_kit::live::use_live(move || {
         mail_core::client::query::UnsentReplies(shell.read().listing(PAGE).scope)
     });
+    let sends = mail_ui_kit::live::use_live(move || {
+        mail_core::client::query::Unsent(shell.read().listing(PAGE).scope)
+    });
     let kept = mail_ui_kit::live::use_live(move || {
         let listing = shell.read().listing(PAGE);
         mail_core::client::query::DraftsKept(match listing.rows {
@@ -626,6 +630,7 @@ pub fn ThreadList(
     let keys = order;
     let replies = replies.read().value().cloned();
     let kept = kept.read().value().cloned();
+    let sends = sends.read().value().cloned();
     // In Snoozed and Waiting a row's time is when it comes back.
     let due_in = {
         let shell = shell.read();
@@ -664,11 +669,21 @@ pub fn ThreadList(
                     .and_then(|replies| replies.get(&summary.id))
                     .map_or(Drafted::Nothing, |stands| {
                         Drafted::of_reply(*stands, now, &jiff::tz::TimeZone::system(), hours)
-                    }),
+                    })
+                    .over(
+                        sends
+                            .as_ref()
+                            .and_then(|sends| unsent::of_thread(sends, summary.id)),
+                    ),
                 Listed::Message(..) => Drafted::Nothing,
                 Listed::Draft(draft) => Drafted::of_draft(
                     &draft.state,
                     kept.as_ref().and_then(|kept| kept.get(&draft.id).copied()),
+                )
+                .over(
+                    sends
+                        .as_ref()
+                        .and_then(|sends| unsent::of_draft(sends, draft.id)),
                 ),
             };
             rsx! { ListRow { listed, model, shell, chips, via, selection, drafted } }
@@ -806,6 +821,7 @@ pub fn ThreadList(
             // Unread, Starred and Has Attachments, while the Filter button shows them.
             QuickRow { shell, pages }
             NotDone { shell }
+            unsent::NotSentYet { shell }
             // Only while the first mail comes: after it, how a sync goes is the sync mark's.
             if face == ListFace::FirstSync {
                 ListProgress { shell }

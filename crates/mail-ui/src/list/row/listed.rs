@@ -8,9 +8,10 @@
 
 use super::runs;
 use mail_core::client::compose::Kept;
+use mail_core::client::query::{Held, HeldSend};
 use mail_domain::{
     Attachments, Draft, DraftId, FollowUp, MessageId, Mute, ReadState, ReplyMarks, ReplyStands,
-    SendState, Snooze, Star, ThreadId, ThreadSummary,
+    Retry, SendState, Snooze, Star, ThreadId, ThreadSummary,
 };
 use mail_logic::mailbox_filter::pending_snooze;
 use mail_ui_kit::comes_back::Due;
@@ -71,7 +72,10 @@ pub enum Drafted {
     /// A conversation whose reply is held for its time, with what the mark says of it.
     ReplyHeld(String),
     /// A send that failed and needs the person: the draft's row, or the conversation it answers.
-    NotSent,
+    /// With what the mark says of it.
+    NotSent(String),
+    /// A send that keeps failing and is still tried, likewise.
+    Retrying(String),
     /// A draft on its way.
     Leaving,
     /// A draft that is only on this computer, though its account keeps drafts on its server.
@@ -87,7 +91,7 @@ impl Drafted {
         clock: mail_logic::when::HourCycle,
     ) -> Drafted {
         match stands {
-            ReplyStands::Failed => Drafted::NotSent,
+            ReplyStands::Failed => Drafted::NotSent(copy::aria::NOT_SENT.to_owned()),
             ReplyStands::Written => Drafted::ReplyWaits,
             ReplyStands::Leaving => Drafted::ReplyLeaving,
             ReplyStands::Scheduled { at } => Drafted::ReplyHeld(copy::aria::reply_leaves(
@@ -100,10 +104,37 @@ impl Drafted {
     /// when it leaves where its time is, so it has no clock.
     pub fn of_draft(state: &SendState, kept: Option<Kept>) -> Drafted {
         match ReplyStands::of(state) {
-            Some(ReplyStands::Failed) => Drafted::NotSent,
+            Some(ReplyStands::Failed) => Drafted::NotSent(match state {
+                SendState::Failed { retry, reason } => trouble(
+                    Some(retry),
+                    mail_logic::fetch::said(reason, mail_logic::fetch::REASON_AT_MOST).as_deref(),
+                ),
+                _ => copy::aria::NOT_SENT.to_owned(),
+            }),
             Some(ReplyStands::Leaving) => Drafted::Leaving,
             _ if kept == Some(Kept::Here) => Drafted::OnlyHere,
             _ => Drafted::Nothing,
+        }
+    }
+
+    /// This, with what the outbox says of a send that has not gone ([`HeldSend`]), which the
+    /// draft's state alone does not: why, and that one still tried has failed for a while. A
+    /// failure that needs the person wins over one that is tried again, and either over a reply
+    /// being written.
+    pub fn over(self, held: Option<&HeldSend>) -> Drafted {
+        let Some(HeldSend {
+            what: Held::Draft { failed, .. },
+            why,
+            ..
+        }) = held
+        else {
+            return self;
+        };
+        let words = trouble(failed.as_ref(), why.as_deref());
+        match failed {
+            Some(retry) if !retry.tries_again() => Drafted::NotSent(words),
+            _ if matches!(self, Drafted::NotSent(_)) => self,
+            _ => Drafted::Retrying(words),
         }
     }
 
@@ -114,7 +145,7 @@ impl Drafted {
             Drafted::ReplyWaits => Some(copy::aria::UNSENT_REPLY),
             Drafted::ReplyLeaving => Some(copy::aria::REPLY_WAITING),
             Drafted::ReplyHeld(words) => Some(words),
-            Drafted::NotSent => Some(copy::aria::NOT_SENT),
+            Drafted::NotSent(words) | Drafted::Retrying(words) => Some(words),
             Drafted::Leaving => Some(copy::aria::WAITING_TO_SEND),
             Drafted::OnlyHere => Some(copy::aria::ONLY_HERE),
         }
@@ -126,6 +157,20 @@ impl Drafted {
             None => label.to_owned(),
             Some(mark) => copy::aria::with_mark(label, mark),
         }
+    }
+}
+
+/// What the mark says of a send that has not gone: "Not sent yet" for one still tried, else
+/// what it needs, with `why` after it.
+fn trouble(failed: Option<&Retry>, why: Option<&str>) -> String {
+    let needs = failed.filter(|retry| !retry.tries_again());
+    // Only an attempt made again at once has no words, and that one needs nobody.
+    let said = needs
+        .and_then(copy::status::send_trouble)
+        .unwrap_or(copy::aria::NOT_SENT_YET);
+    match why {
+        Some(why) => copy::aria::with_reason(said, why),
+        None => said.to_owned(),
     }
 }
 

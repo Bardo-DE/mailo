@@ -1,7 +1,7 @@
 //! When a queued operation that failed is tried again: the wait after a failure, and the wait
 //! of one only the person can answer.
 
-use jiff::SignedDuration;
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::Retry;
 use std::time::Duration;
 
@@ -17,6 +17,21 @@ const CEILING: Duration = Duration::from_secs(3600);
 /// How far out an operation is parked that waits on the person: to sign in again, or to allow
 /// Mail again.
 const PARKED: SignedDuration = SignedDuration::from_hours(24);
+
+/// How many failures of a send that is tried again before it is said not to have gone: with the
+/// backoff, a quarter of a minute at least, so one try that succeeds seconds later is never said.
+const SAID_AFTER: u32 = 5;
+
+/// A wait for the next try this long is said at once, whatever the number of failures.
+const SAID_WAIT: SignedDuration = SignedDuration::from_secs(5 * 60);
+
+/// Whether a send that has failed, and is still queued, is worth telling the person has not gone.
+/// `attempts` and `next_attempt` are its outbox entry's. One with a failure and no attempt
+/// counted is parked for the person ([`Retry::needs_person`]) and is said at once; else it is
+/// said after [`SAID_AFTER`] failures, or when the next try is [`SAID_WAIT`] or more away.
+pub fn worth_saying(attempts: u32, next_attempt: Timestamp, now: Timestamp) -> bool {
+    attempts == 0 || attempts >= SAID_AFTER || next_attempt.duration_since(now) >= SAID_WAIT
+}
 
 /// The wait before retrying an operation that has failed `attempts` times before this failure:
 /// 1s, 2s, 4s ... capped at an hour.
@@ -63,6 +78,30 @@ mod tests {
         ];
         for (attempts, want) in CASES {
             assert_eq!(backoff(*attempts), secs(*want), "{attempts} attempts");
+        }
+    }
+
+    #[test]
+    fn a_send_is_said_once_it_has_failed_a_while_waits_long_or_waits_on_the_person() {
+        let now = Timestamp::UNIX_EPOCH;
+        let due = |n| now + secs(n);
+        const CASES: &[(u32, i64, bool)] = &[
+            // Parked for the person: no attempt is counted.
+            (0, 86_400, true),
+            (1, 1, false),
+            (1, 60, false),
+            (4, 60, false),
+            (5, 1, true),
+            // Refused the protocol: a day's wait on the first failure.
+            (1, 86_400, true),
+            (1, 300, true),
+        ];
+        for (attempts, wait, want) in CASES {
+            assert_eq!(
+                worth_saying(*attempts, due(*wait), now),
+                *want,
+                "{attempts} attempts, {wait} s"
+            );
         }
     }
 

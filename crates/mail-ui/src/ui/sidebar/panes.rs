@@ -160,7 +160,7 @@ pub(super) fn PlaceList(
     /// Whether a message is waiting for its time in this Space, which is when Scheduled is drawn.
     scheduled: bool,
     /// Whether a send in scope failed and needs the person, which Drafts says.
-    not_sent: bool,
+    not_sent: Option<&'static str>,
 ) -> Element {
     let places = shell.read().places.clone();
     // Labels, folders and then saved views follow the default places; folders are drawn under
@@ -218,7 +218,7 @@ pub(super) fn PlaceList(
             shell,
             pages,
             badges,
-            not_sent && place.source == Source::Drafts,
+            not_sent.filter(|_| place.source == Source::Drafts),
         ));
     }
     if !labels.is_empty() {
@@ -234,7 +234,7 @@ pub(super) fn PlaceList(
                 shell,
                 pages,
                 badges,
-                false,
+                None,
             ));
         }
     }
@@ -251,7 +251,7 @@ pub(super) fn PlaceList(
                 shell,
                 pages,
                 badges,
-                false,
+                None,
             ));
         }
     }
@@ -286,7 +286,7 @@ fn place_item(
     shell: Signal<Shell>,
     pages: Signal<u32>,
     badges: Memo<Vec<Option<u64>>>,
-    not_sent: bool,
+    not_sent: Option<&'static str>,
 ) -> ListItem<PlaceKey> {
     let content = rsx! {
         PlaceRow { index, name: name.to_owned(), icon, shell, pages, badges, not_sent }
@@ -302,7 +302,7 @@ fn PlaceRow(
     shell: Signal<Shell>,
     pages: Signal<u32>,
     badges: Memo<Vec<Option<u64>>>,
-    not_sent: bool,
+    not_sent: Option<&'static str>,
 ) -> Element {
     let on = shell.read().place_selected(index);
     let count = badges().get(index).copied().flatten();
@@ -348,19 +348,21 @@ fn PlaceRow(
         }),
         None => RowLeading::Icon(icon),
     };
-    let accessory = match (&label, count) {
-        // The triangle of a send that failed, before the count.
-        _ if not_sent => Accessory::Slot(rsx! {
-            mail_ui_kit::kept::NotSentMark {}
+    let accessory = match (not_sent, &label, count) {
+        // The triangle of a send that has not gone, before the count.
+        (Some(mark), ..) => Accessory::Slot(rsx! {
+            mail_ui_kit::kept::NotSentMark { name: mark.to_owned() }
             if let Some(count) = count {
                 Badge { content: BadgeContent::Number(count_of(count)), tone: BadgeTone::Quiet, size: ControlSize::Small }
             }
         }),
-        (Some(_), Some(count)) => Accessory::Slot(rsx! {
+        (None, Some(_), Some(count)) => Accessory::Slot(rsx! {
             Badge { content: BadgeContent::Number(count_of(count)), tone: BadgeTone::Quiet, size: ControlSize::Small }
         }),
-        (Some(_), None) => Accessory::None,
-        (None, count) => count.map_or(Accessory::None, |count| Accessory::Badge(count_of(count))),
+        (None, Some(_), None) => Accessory::None,
+        (None, None, count) => {
+            count.map_or(Accessory::None, |count| Accessory::Badge(count_of(count)))
+        }
     };
     let menu = match (&label, menu_at()) {
         (Some(label), Some(at)) => rsx! {
@@ -383,9 +385,9 @@ fn PlaceRow(
     };
     let labelled = label.is_some();
     let said = count.map(|count| copy::aria::with_unread(&name, count));
-    let said = if not_sent {
+    let said = if let Some(mark) = not_sent {
         let row = said.unwrap_or_else(|| name.clone());
-        Some(copy::aria::with_mark(&row, copy::aria::NOT_SENT))
+        Some(copy::aria::with_mark(&row, mark))
     } else {
         said
     };

@@ -17,6 +17,51 @@ pub fn messages(count: u64) -> String {
 /// A send whose server never answered. Short enough for the pill to show whole.
 pub const MAY_BE_SENT: &str = "May have been sent · look in Sent first";
 
+/// What a send that has not gone says when its last failure is `retry`: on its mark, the pill
+/// and over the draft. `None` for one being tried again at once.
+pub fn send_trouble(retry: &mail_domain::Retry) -> Option<&'static str> {
+    use mail_domain::Retry;
+    Some(match retry {
+        Retry::Now => return None,
+        Retry::After(_) => "Not sent yet · will try again",
+        Retry::NeedsReauth => "Not sent · the sending server refused the sign-in",
+        Retry::NeedsGrant => "Not sent · sign in to the account again",
+        Retry::Fatal => "Not sent",
+        Retry::Unanswered => MAY_BE_SENT,
+    })
+}
+
+/// The line over the list, for a send with no draft that has not gone.
+pub fn answer_not_sent(title: &str) -> String {
+    format!(
+        "Your answer to “{}” hasn’t been sent",
+        mail_domain::subject_or_none(title)
+    )
+}
+
+/// As [`answer_not_sent`], for a proposed time.
+pub fn proposal_not_sent(title: &str) -> String {
+    format!(
+        "Your proposed time for “{}” hasn’t been sent",
+        mail_domain::subject_or_none(title)
+    )
+}
+
+/// As [`answer_not_sent`], for a redirect.
+pub fn redirect_not_sent(to: &str) -> String {
+    format!("Redirect to {to} hasn’t been sent")
+}
+
+/// As [`answer_not_sent`], for several.
+pub fn several_not_sent(count: usize) -> String {
+    format!("{count} messages haven’t been sent")
+}
+
+/// The invitation card's words while its answer has not gone.
+pub const ANSWER_NOT_SENT: &str = "Answer not sent yet";
+/// As [`ANSWER_NOT_SENT`], for a proposed time.
+pub const PROPOSAL_NOT_SENT: &str = "Proposal not sent yet";
+
 // How fresh the mail is, in the sync mark's tip's fewer words.
 pub const JUST_NOW: &str = "just now";
 

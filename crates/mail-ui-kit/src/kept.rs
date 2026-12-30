@@ -87,12 +87,13 @@ pub fn OnlyHereMark() -> Element {
     }
 }
 
-/// The triangle of a send that failed and needs the person, in the warning's ink.
+/// The triangle of a send that has not gone, in the warning's ink, named `name`: that it failed,
+/// and why where that is known.
 #[component]
-pub fn NotSentMark() -> Element {
+pub fn NotSentMark(name: String) -> Element {
     rsx! {
-        Tooltip { text: copy::aria::NOT_SENT.to_owned(),
-            span { class: format!("{} {}", css::draft_mark, css::needs_you), role: "img", aria_label: copy::aria::NOT_SENT, "data-not-sent": "true",
+        Tooltip { text: name.clone(),
+            span { class: format!("{} {}", css::draft_mark, css::needs_you), role: "img", aria_label: name.clone(), "data-not-sent": "true",
                 Glyph { icon: Icon::TriangleAlert, size: IconSize::Compact }
             }
         }

@@ -117,6 +117,12 @@ pub const ONLY_HERE: &str = "Only on this computer";
 /// The mark of a send that failed and is not tried again by itself: on the draft's row, on the
 /// conversation it answers, and on the sidebar's Drafts.
 pub const NOT_SENT: &str = "Not sent";
+/// The mark of a send that keeps failing and is still tried: on the same places as [`NOT_SENT`].
+pub const NOT_SENT_YET: &str = "Not sent yet";
+/// `said` of a send, with the server's words for why.
+pub fn with_reason(said: &str, why: &str) -> String {
+    format!("{said}: {why}")
+}
 /// The mark on the row of a draft on its way.
 pub const WAITING_TO_SEND: &str = "Waiting to send";
 /// The mark on the row of a conversation whose reply is on its way.

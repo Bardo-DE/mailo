@@ -166,7 +166,9 @@ pub fn ListRow(
         Drafted::ReplyLeaving | Drafted::ReplyHeld(_) | Drafted::Leaving => drafted
             .name()
             .map(|name| rsx! { WaitingMark { name: name.to_owned() } }),
-        Drafted::NotSent => Some(rsx! { NotSentMark {} }),
+        Drafted::NotSent(name) | Drafted::Retrying(name) => {
+            Some(rsx! { NotSentMark { name: name.clone() } })
+        }
         Drafted::OnlyHere => Some(rsx! { OnlyHereMark {} }),
     };
     let mark = match (&model.due, &model.back) {

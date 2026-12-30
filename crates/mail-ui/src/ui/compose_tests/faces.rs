@@ -75,7 +75,7 @@ fn the_pill_wears_the_face_of_the_send() {
             failed(Retry::After(std::time::Duration::from_secs(60))),
             7000,
             Some((
-                "Not sent yet · will try again",
+                "Not sent yet · will try again: the server said no",
                 Ring::Still,
                 Mood::Nudge,
                 Offer::Cancel,
@@ -87,7 +87,7 @@ fn the_pill_wears_the_face_of_the_send() {
             failed(Retry::NeedsReauth),
             7000,
             Some((
-                "Not sent · sign in to the account again",
+                "Not sent · the sending server refused the sign-in: the server said no",
                 Ring::Still,
                 Mood::Shake,
                 Offer::Cancel,

@@ -2,6 +2,7 @@
 
 use super::listed::{Drafted, DuePlace, Listed, Opens};
 use mail_core::client::compose::Kept;
+use mail_core::client::query::{Held, HeldSend};
 use mail_domain::*;
 use mail_ui_kit::comes_back::Due;
 use mail_ui_kit::list_search::RowHit;
@@ -405,11 +406,51 @@ fn a_drafts_mark_says_how_it_stands_in_its_sending() {
         (SendState::Queued, here, Drafted::Leaving),
         (SendState::Sending, None, Drafted::Leaving),
         (failed(Retry::Now), None, Drafted::Leaving),
-        (failed(Retry::Fatal), here, Drafted::NotSent),
-        (failed(Retry::NeedsReauth), None, Drafted::NotSent),
+        (
+            failed(Retry::Fatal),
+            here,
+            Drafted::NotSent("Not sent: refused".to_owned()),
+        ),
+        (
+            failed(Retry::NeedsReauth),
+            None,
+            Drafted::NotSent(
+                "Not sent · the sending server refused the sign-in: refused".to_owned(),
+            ),
+        ),
         (SendState::Scheduled { at: now() }, None, Drafted::Nothing),
     ];
     for (state, kept, want) in cases {
         assert_eq!(Drafted::of_draft(&state, kept), want, "{state:?} {kept:?}");
     }
+}
+
+/// What the outbox says of a send that has not gone is over the draft's state: a failure still
+/// tried says so with its reason, and one that needs the person is never talked down to it.
+#[test]
+fn a_send_that_keeps_failing_is_marked_and_one_that_needs_the_person_stays_so() {
+    let held = |failed: Retry| HeldSend {
+        id: OutboxId::from_i64(1),
+        account: mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(1)),
+        what: Held::Draft {
+            draft: DraftId::generate(),
+            thread: None,
+            failed: Some(failed),
+        },
+        why: Some("connection refused".to_owned()),
+    };
+    let retrying = Drafted::Retrying("Not sent yet: connection refused".to_owned());
+    let needs = Drafted::NotSent(
+        "Not sent · the sending server refused the sign-in: connection refused".to_owned(),
+    );
+    let later = Retry::After(std::time::Duration::from_secs(60));
+    for under in [Drafted::Leaving, Drafted::ReplyLeaving, Drafted::ReplyWaits] {
+        assert_eq!(under.clone().over(None), under);
+        assert_eq!(under.over(Some(&held(later.clone()))), retrying);
+    }
+    assert_eq!(
+        Drafted::Leaving.over(Some(&held(Retry::NeedsReauth))),
+        needs
+    );
+    assert_eq!(needs.clone().over(Some(&held(later))), needs);
 }

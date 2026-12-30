@@ -5,7 +5,9 @@
 //! the saved views, and a number beside one is a [`Counts`] of the filter it lists.
 
 mod unread;
+mod unsent;
 pub use unread::unread;
+pub use unsent::{Held, HeldSend, Unsent, UnsentAnswer};
 
 use crate::client::{Changed, ClientError, Query, Watch};
 use crate::compose::Kept;

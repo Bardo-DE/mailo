@@ -4,13 +4,14 @@ use super::{CHIPS, Calendar, Card, Stand, answer, cached, lookup, save_ics};
 use crate::reader::css;
 use dioxus::prelude::*;
 use mail_core::client::message::Looks;
+use mail_core::client::query::{Held, HeldSend};
 use mail_domain::{Attendance, BlobHash, MessageId};
 use mail_ui_kit::banner::BannerButton;
 use mail_ui_kit::menu::{MenuKey, menu_key};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::widgets::when_picker::WhenButton;
-use mail_ui_model::copy::{aria, controls, errors, fields, toasts};
+use mail_ui_model::copy::{aria, controls, errors, fields, status, toasts};
 use std::sync::Arc;
 use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
@@ -95,12 +96,32 @@ pub fn Invitation(message: MessageId, body: Option<BlobHash>) -> Element {
             known.set(Some(found));
         }
     });
+    // The answer, while it is queued and has failed: said until it goes.
+    let held = mail_ui_kit::live::use_live(move || mail_core::client::query::UnsentAnswer(message));
+    let unsent = held
+        .read()
+        .value()
+        .and_then(|held| (**held).as_ref().and_then(unsent_words));
     let Some(Some(card)) = known() else {
         return rsx! {};
     };
     rsx! {
-        InviteCard { card, known }
+        InviteCard { card, known, unsent }
     }
+}
+
+/// What the card says of an answer that has not gone, and its mark's words, with why.
+fn unsent_words(send: &HeldSend) -> Option<(&'static str, String)> {
+    let said = match send.what {
+        Held::Answer { .. } => status::ANSWER_NOT_SENT,
+        Held::Proposal { .. } => status::PROPOSAL_NOT_SENT,
+        Held::Draft { .. } | Held::Redirect { .. } => return None,
+    };
+    let tip = send
+        .why
+        .as_deref()
+        .map_or_else(|| said.to_owned(), |why| aria::with_reason(said, why));
+    Some((said, tip))
 }
 
 /// The card itself. `known` is where an answer's fresh card is put.
@@ -111,6 +132,9 @@ pub fn InviteCard(
     /// How the card first opens: the reader draws it closed.
     #[props(default)]
     opens: Disclosure,
+    /// What is said of an answer that has not gone, and the tip that says why.
+    #[props(default)]
+    unsent: Option<(&'static str, String)>,
 ) -> Element {
     let looks = mail_ui_kit::cache::use_looks();
     let mut phase = use_signal(|| Phase::Resting);
@@ -248,6 +272,12 @@ pub fn InviteCard(
                             common: Common { aria_label: Some(controls::PROPOSE_NEW_TIME.to_owned()), data: mail_ui_kit::common::tagged("invite", "propose").data, ..Common::default() },
                         }
                     }
+                }
+            }
+            if let Some((said, tip)) = unsent {
+                p { class: css::inv_before,
+                    mail_ui_kit::kept::NotSentMark { name: tip }
+                    Label { text: said, role: LabelRole::Secondary }
                 }
             }
             match &card.stand {

@@ -11,6 +11,7 @@
 //! without depending on `mail-proto`.
 //! What a parsed message shows (sanitizing, blocks, the printed page) is `mail_logic::reader`'s.
 
+mod alone;
 pub mod build;
 mod draft_headers;
 pub mod error;
@@ -23,6 +24,7 @@ pub mod parse;
 pub mod reconstruct;
 pub mod stamp;
 
+pub use alone::{Alone, alone};
 pub use build::{
     Disclosure, Posting, Resending, base64_len, build, draft_copy, draft_message_id, posting,
     resent,

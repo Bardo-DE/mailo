@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::schedule::Schedule;
 use mail_domain::{Retry, SendState};
+use mail_logic::fetch::said;
 use mail_ui_model::copy;
 
 use super::desk::{Desk, Outgoing, take_back_said};
@@ -21,6 +22,9 @@ use mail_ui_kit::ending::{LastWindow, LoginStarts, carried_after_quit};
 use mail_ui_kit::fetching::delegate::Delegate;
 use mail_ui_kit::menus::when_in_sentence;
 use mail_ui_kit::view::Shell;
+
+/// The most of a server's words the pill has room for, in characters; the open draft says more.
+const PILL_REASON_AT_MOST: usize = 80;
 
 /// How long "Sent" stays before the pill leaves.
 const SENT_STAYS: jiff::SignedDuration = jiff::SignedDuration::from_secs(2);
@@ -160,16 +164,24 @@ fn over(state: &SendState, open: bool, now: Timestamp) -> bool {
 /// What a send that did not go says, on the pill and over the draft when it is opened. `None`
 /// for one being tried again now.
 pub(super) fn not_sent(retry: &Retry, reason: &str) -> Option<(String, Mood)> {
-    Some(match retry {
-        Retry::Now => return None,
-        Retry::After(_) => ("Not sent yet · will try again".to_owned(), Mood::Nudge),
-        Retry::NeedsReauth | Retry::NeedsGrant => (
-            "Not sent · sign in to the account again".to_owned(),
-            Mood::Shake,
-        ),
-        Retry::Fatal => (format!("Not sent: {reason}"), Mood::Fatal),
-        Retry::Unanswered => (copy::status::MAY_BE_SENT.to_owned(), Mood::Fatal),
-    })
+    let words = copy::status::send_trouble(retry)?;
+    let mood = match retry {
+        Retry::Now | Retry::After(_) => Mood::Nudge,
+        Retry::NeedsReauth | Retry::NeedsGrant => Mood::Shake,
+        Retry::Fatal | Retry::Unanswered => Mood::Fatal,
+    };
+    let words = match retry {
+        // A refusal for good is said whole, as its own page says it.
+        Retry::Fatal => copy::aria::with_reason(words, reason),
+        Retry::Unanswered => words.to_owned(),
+        Retry::Now | Retry::After(_) | Retry::NeedsReauth | Retry::NeedsGrant => {
+            said(reason, PILL_REASON_AT_MOST).map_or_else(
+                || words.to_owned(),
+                |why| copy::aria::with_reason(words, &why),
+            )
+        }
+    };
+    Some((words, mood))
 }
 
 impl Face {
