@@ -1,15 +1,15 @@
 //! A [`Mail`] around a test's store, for driving `cli::run`.
 //!
 //! The handle is the program's own (`edge::mail`) with what a test must not leave to the machine
-//! changed: the clock stands still at `now`, and the OAuth clients are named here rather than
-//! left to whatever the edge was given.
+//! changed: the clock stands still at `now`, no secret reaches the machine's keyring, and the OAuth
+//! clients are named here rather than left to whatever the edge was given.
 //!
 //! None, on purpose: these tests drive `account add` for Google and Microsoft addresses and read
 //! the advice an OAuth account gets with no client at hand. A client (even
 //! `mail_core::client::testing::fake_clients`) would start a sign-in instead, and wait on a browser.
 
 use jiff::Timestamp;
-use mail_core::{ClientRegistry, Clock, Mail, Store};
+use mail_core::{ClientRegistry, Clock, Mail, Store, Vault};
 use std::sync::Arc;
 
 /// The command `args` types, as `main` reads it, or what it is told is wrong.
@@ -23,6 +23,7 @@ pub fn parse(args: &[String]) -> Result<mail_app::cli::Command, String> {
 pub fn mail_at(store: &Arc<Store>, now: Timestamp) -> Mail {
     mail_os::process::mail(store, None)
         .with_clients(ClientRegistry::default())
+        .with_vault(Vault::in_memory())
         .with_clock(Clock::following(move || now))
 }
 
