@@ -388,7 +388,8 @@ async fn an_account_is_added_only_with_a_password_its_server_takes() {
         mail_auth::Slot::IncomingPassword,
         mail_auth::Slot::OutgoingPassword,
     ] {
-        let kept = secrets.get(&mail_auth::Entry::new(&account_of(&store).await, slot));
+        let entry = mail_auth::Entry::new(&account_of(&store).await, slot);
+        let kept = secrets.get(&entry);
         assert_eq!(
             kept.await.unwrap(),
             Credential::Password(SecretText::new("right".to_owned())),

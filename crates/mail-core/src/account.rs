@@ -33,7 +33,7 @@ pub use mail_store::account::{Syncing, set_description, set_keep_labels, set_syn
 pub use advice::{no_client_id, no_credential};
 pub use direct::{Direct, sign_in_with};
 pub use error::AccountError;
-use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome, RemoveError, Setup};
+use mail_logic::account::{ClientRecord, MicrosoftRoute, Outcome, RemoveError, Setup};
 pub use remove::{Removed, remove};
 pub use switch::{graph_offer, switch_to_graph};
 
@@ -652,7 +652,10 @@ pub async fn add_receiving(
                     // is reported while the user is still at the setup command — not hours later as
                     // a draft that will not leave.
                     let graph = if plan.outgoing == Outgoing::Graph {
-                        Some(graph_setup(account.clone(), &client, &plan, secrets, now).await)
+                        let reach = GraphReach::of(&plan);
+                        let refused =
+                            graph_refused(account.clone(), &client, reach, secrets, now).await;
+                        Some((reach, refused))
                     } else {
                         None
                     };
@@ -668,7 +671,13 @@ pub async fn add_receiving(
                         // better than discarding a sign-in the user just completed in a browser.
                         Err(why) => ClientRecord::Failed(why.to_string()),
                     };
-                    Outcome::SignedIn { graph, client }
+                    match graph {
+                        Some((reach, Some(why))) => Outcome::MailRefused { reach, why, client },
+                        graph => Outcome::SignedIn {
+                            graph: graph.map(|(reach, _)| reach),
+                            client,
+                        },
+                    }
                 }
                 // Carrying the flags into the suggested command, because the address alone does
                 // not reproduce this account: `--microsoft` is precisely the information the
@@ -869,22 +878,18 @@ pub fn oauth_client(
     client_for(issuer, env, saved).map(|(client, _)| client)
 }
 
-/// Mint `plan`'s Graph token and say what came of it. Only Microsoft's own no is a refusal: one
-/// that could not be asked is minted by the next pass, which says what stops it.
-async fn graph_setup(
+/// Mint the Graph token of an account that uses Graph for `reach`, and why Microsoft refused it,
+/// if it did. Only Microsoft's own no is a refusal: one that could not be asked is minted by the
+/// next pass, which says what stops it.
+async fn graph_refused(
     account: AccountId,
     client: &OAuthClient,
-    plan: &AccountPlan,
+    reach: GraphReach,
     secrets: &mail_auth::Vault,
     now: jiff::Timestamp,
-) -> GraphSetup {
-    let reach = GraphReach::of(plan);
-    let made = match reach {
-        GraphReach::ReadAndSend => GraphSetup::ReadAndSend,
-        GraphReach::Send => GraphSetup::SendOnly,
-    };
+) -> Option<String> {
     match tokens::graph_token(account, client, reach, secrets, now).await {
-        Ok(_) => made,
+        Ok(_) => None,
         // A token endpoint that says why, other than to wait, has said no.
         Err(
             why @ (CredentialError::Exchange {
@@ -896,13 +901,16 @@ async fn graph_setup(
                 said: Some(_),
                 ..
             }),
-        ) => GraphSetup::Refused {
-            reach,
-            why: why.to_string(),
-        },
+        ) => {
+            let words = why.to_string();
+            // An error always has words; were they all unprintable, they are still a refusal.
+            Some(
+                mail_logic::fetch::said(&words, mail_logic::fetch::REASON_AT_MOST).unwrap_or(words),
+            )
+        }
         Err(why) => {
             log::warn!("the Graph token could not be minted yet: {why}");
-            made
+            None
         }
     }
 }

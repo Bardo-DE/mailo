@@ -10,6 +10,7 @@
 //! or `mail-domain`, or by the client.
 
 pub mod account {
+    pub use crate::account::Added;
     pub use crate::account::direct::SignInError;
     pub use mail_logic::account::{Mode, Outcome, RemoveError, Setup};
     pub mod direct {

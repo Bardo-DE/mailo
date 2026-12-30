@@ -53,8 +53,18 @@ pub enum Outcome {
     },
     /// The browser sign-in is done and its token is in the keyring.
     SignedIn {
-        /// What minting a Graph token for sending came to, for an account that goes through Graph.
-        graph: Option<GraphSetup>,
+        /// What the account uses Microsoft Graph for, if it goes through it.
+        graph: Option<GraphReach>,
+        client: ClientRecord,
+    },
+    /// The browser sign-in is done, and Microsoft Graph would not issue the token the account's
+    /// mail takes: with [`GraphReach::Send`] mail is still received, with
+    /// [`GraphReach::ReadAndSend`] neither direction works. An outcome of its own rather than a
+    /// detail of [`Outcome::SignedIn`], so that nothing asking for that one finds this.
+    MailRefused {
+        reach: GraphReach,
+        /// The issuer's words, as one line fit to show.
+        why: String,
         client: ClientRecord,
     },
     /// The issuer's sign-in cannot start: this installation has no OAuth client id for it.
@@ -64,33 +74,6 @@ pub enum Outcome {
         /// The flags that make the same address find the same account again.
         route: MicrosoftRoute,
     },
-}
-
-impl Outcome {
-    /// Why Microsoft Graph refused the account its token though the browser sign-in was made, in
-    /// the issuer's words and fit to show; `None` when it did not.
-    pub fn graph_refused(&self) -> Option<String> {
-        match self {
-            Outcome::SignedIn {
-                graph: Some(GraphSetup::Refused { why, .. }),
-                ..
-            } => crate::fetch::said(why, crate::fetch::REASON_AT_MOST),
-            _ => None,
-        }
-    }
-}
-
-/// What minting an account's Graph token came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GraphSetup {
-    /// Reading and sending both go through Graph.
-    ReadAndSend,
-    /// Sending goes through Graph; reading does not.
-    SendOnly,
-    /// Graph would not issue a token, for what `reach` says the account uses it for: with
-    /// [`GraphReach::Send`] mail is still received, with [`GraphReach::ReadAndSend`] neither
-    /// direction works.
-    Refused { reach: GraphReach, why: String },
 }
 
 /// Whether the OAuth client of a sign-in was written down for renewing it later.

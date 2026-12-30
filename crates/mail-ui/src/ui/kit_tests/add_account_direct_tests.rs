@@ -188,10 +188,7 @@ fn an_added_provider_with_a_sign_in_page_is_in_the_menu() {
 
 /// A sign-in that was made, with nothing refused.
 fn you() -> SignedIn {
-    SignedIn {
-        address: "you@example.test".to_owned(),
-        refused: None,
-    }
+    SignedIn::Working("you@example.test".to_owned())
 }
 
 /// What the toast says at the end, and what its button offers.
@@ -223,9 +220,10 @@ fn the_toast_says_how_it_ended_in_plain_words() {
         (
             "signed in, and refused mail access",
             Mode::Add,
-            Ok(SignedIn {
-                refused: Some("Consent is required".to_owned()),
-                ..you()
+            Ok(SignedIn::MailRefused {
+                address: "you@example.test".to_owned(),
+                reach: mail_domain::GraphReach::ReadAndSend,
+                why: "Consent is required".to_owned(),
             }),
             Some((
                 "Signed in to you@example.test, but Microsoft refused mail access: Consent is \

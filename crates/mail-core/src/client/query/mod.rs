@@ -312,12 +312,12 @@ pub struct Replying {
     /// When the last of those on ends; `None` when one has no end, or none is on.
     pub until: Option<Timestamp>,
     /// That `account`'s server has refused the reply as kept here.
-    pub unsent: Option<Unsent>,
+    pub unsent: Option<RefusedReply>,
 }
 
 /// A vacation reply a server refused to take.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unsent {
+pub struct RefusedReply {
     /// Whether the reply is kept here, so on, or was switched off.
     pub kept: ReplyKept,
     pub why: Refusal,
@@ -348,7 +348,7 @@ impl Query for VacationOn {
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Self::Output, ClientError> {
         let mut on: Option<(AccountId, Option<Timestamp>)> = None;
-        let mut unsent: Option<(AccountId, Unsent)> = None;
+        let mut unsent: Option<(AccountId, RefusedReply)> = None;
         for account in accounts_in(read, &self.0).await? {
             let reply = mail_store::rule::vacation(read, &account).await?;
             if unsent.is_none()
@@ -362,7 +362,7 @@ impl Query for VacationOn {
                     Some(_) => ReplyKept::On,
                     None => ReplyKept::Off,
                 };
-                unsent = Some((account.clone(), Unsent { kept, why }));
+                unsent = Some((account.clone(), RefusedReply { kept, why }));
             }
             let Some(reply) = reply else {
                 continue;

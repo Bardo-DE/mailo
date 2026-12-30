@@ -28,11 +28,11 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::account::direct::WAIT;
-use mail_core::client::account::{Mode, SignInError};
+use mail_core::client::account::{Added, Mode, Outcome, SignInError};
 use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
 use mail_domain::providers::{self, ProviderId, Providers, SignIn};
-use mail_domain::{AuthPlan, OAuthIssuer};
+use mail_domain::{AuthPlan, GraphReach, OAuthIssuer};
 use mail_ui_model::add_account::choices;
 use tokio::sync::watch;
 use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
@@ -156,13 +156,41 @@ impl DirectSignIns {
     }
 }
 
-/// What a direct sign-in that was made came to.
+/// What a direct sign-in that was made came to, for the account at the address it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SignedIn {
-    /// The address added or signed in again.
-    pub address: String,
-    /// Why Microsoft refused mail access all the same, when it did.
-    pub refused: Option<String>,
+pub enum SignedIn {
+    /// Added, or signed in again.
+    Working(String),
+    /// The account is here and signed in, and Microsoft refused it mail all the same.
+    MailRefused {
+        address: String,
+        reach: GraphReach,
+        why: String,
+    },
+}
+
+impl SignedIn {
+    /// The address that signed in.
+    pub fn address(&self) -> &str {
+        match self {
+            SignedIn::Working(address) | SignedIn::MailRefused { address, .. } => address,
+        }
+    }
+
+    fn of(added: Added) -> SignedIn {
+        let address = added.address;
+        match added.outcome {
+            Outcome::MailRefused { reach, why, .. } => SignedIn::MailRefused {
+                address,
+                reach,
+                why,
+            },
+            Outcome::PasswordStored { .. }
+            | Outcome::PasswordMissing { .. }
+            | Outcome::SignedIn { .. }
+            | Outcome::NeedsClientId { .. } => SignedIn::Working(address),
+        }
+    }
 }
 
 /// A sign-in under way: what it came to, or why there is none. Dropping it cancels the sign-in
@@ -219,10 +247,7 @@ impl SignInDirectly for Real {
                 .await
                 // A sign-in that panicked is one that never came back.
                 .unwrap_or(Err(SignInError::Cancelled))
-                .map(|added| SignedIn {
-                    refused: added.outcome.graph_refused(),
-                    address: added.address,
-                })
+                .map(SignedIn::of)
         })
     }
 }
@@ -395,11 +420,12 @@ pub fn told(
 ) -> Option<(String, Option<Retry>)> {
     Some(match outcome {
         Err(SignInError::Cancelled | SignInError::TimedOut) => return None,
-        Ok(SignedIn {
+        Ok(SignedIn::MailRefused {
             address,
-            refused: Some(why),
+            reach,
+            why,
         }) => (
-            mail_ui_model::copy::toasts::mail_refused(address, why),
+            mail_ui_model::copy::toasts::mail_refused(address, *reach, why),
             Some(Retry::Direct {
                 issuer,
                 mode: Mode::Again {
@@ -408,7 +434,7 @@ pub fn told(
                 join,
             }),
         ),
-        Ok(SignedIn { address, .. }) => {
+        Ok(SignedIn::Working(address)) => {
             let text = match mode {
                 Mode::Add => format!("Added {address}"),
                 Mode::Again { .. } => format!("Signed in to {address}"),
@@ -544,7 +570,7 @@ async fn settle(
     outcome: &Result<SignedIn, SignInError>,
 ) {
     if let Ok(signed) = outcome
-        && let Some(account) = super::account_at(&signed.address).await
+        && let Some(account) = super::account_at(signed.address()).await
     {
         if *mode == Mode::Add {
             super::into_scope(&mut spaces, account.clone(), join);

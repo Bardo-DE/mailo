@@ -284,7 +284,7 @@ async fn signing_a_microsoft_account_in_again_mints_its_graph_token_from_the_new
         matches!(
             &again.outcome,
             Outcome::SignedIn {
-                graph: Some(mail_logic::account::GraphSetup::ReadAndSend),
+                graph: Some(mail_domain::GraphReach::ReadAndSend),
                 ..
             }
         ),
@@ -397,17 +397,13 @@ async fn a_refused_graph_token_says_what_it_refused() {
     assert!(
         matches!(
             &added.outcome,
-            Outcome::SignedIn {
-                graph: Some(mail_logic::account::GraphSetup::Refused {
-                    reach: mail_domain::GraphReach::ReadAndSend,
-                    ..
-                }),
+            Outcome::MailRefused {
+                reach: mail_domain::GraphReach::ReadAndSend,
                 ..
             }
         ),
         "{added:?}"
     );
-    assert!(added.outcome.graph_refused().is_some(), "{added:?}");
 }
 
 /// Whichever way a browser sign-in was made, filing it keeps it and lets go of the Graph token

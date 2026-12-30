@@ -2,7 +2,7 @@
 //!
 //! Case: One short sentence, sentence case ("Moved to Archive.").
 
-use mail_domain::{FollowUp, Membership, Mute, Op, Pin, ReadState, Snooze, Star};
+use mail_domain::{FollowUp, GraphReach, Membership, Mute, Op, Pin, ReadState, Snooze, Star};
 use mail_logic::when::{HourCycle, Stamp, stamp};
 
 /// A message's one-time code, put on the clipboard by Copy Code.
@@ -72,9 +72,14 @@ pub fn saved_all(count: usize, folder: &str) -> String {
     }
 }
 
-/// A sign-in that was made, to an account Microsoft then refused mail access: why, in its words.
-pub fn mail_refused(address: &str, why: &str) -> String {
-    format!("Signed in to {address}, but Microsoft refused mail access: {why}")
+/// A sign-in that was made, to an account Microsoft then refused what it uses `reach` for: why,
+/// in its words.
+pub fn mail_refused(address: &str, reach: GraphReach, why: &str) -> String {
+    let what = match reach {
+        GraphReach::ReadAndSend => "mail access",
+        GraphReach::Send => "sending",
+    };
+    format!("Signed in to {address}, but Microsoft refused {what}: {why}")
 }
 
 // An account moved to Microsoft Graph, or not.

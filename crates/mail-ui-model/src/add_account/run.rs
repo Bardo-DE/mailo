@@ -8,7 +8,7 @@ use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Mail, Request, SignI
 use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
-use mail_core::client::account::Setup;
+use mail_core::client::account::{Outcome, Setup};
 use mail_core::client::discover::{Failed, Found, Looked as Resolved, Standing};
 use mail_core::client::survive;
 use mail_domain::OAuthIssuer;
@@ -134,9 +134,12 @@ async fn add(client: Client, request: Request) -> Result<Mail, Failure> {
                 detail: (fault != Fault::Keyring).then(|| why.to_string()),
             }
         })?;
-    Ok(match added.outcome.graph_refused() {
-        Some(why) => Mail::Refused(why),
-        None => Mail::Working,
+    Ok(match added.outcome {
+        Outcome::MailRefused { why, .. } => Mail::Refused(why),
+        Outcome::PasswordStored { .. }
+        | Outcome::PasswordMissing { .. }
+        | Outcome::SignedIn { .. }
+        | Outcome::NeedsClientId { .. } => Mail::Working,
     })
 }
 

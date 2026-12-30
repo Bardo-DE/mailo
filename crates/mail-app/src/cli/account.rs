@@ -9,7 +9,7 @@ use mail_core::account::{Added, Listed, Readiness};
 use mail_core::{Mail, Store};
 use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, GraphReach, OAuthIssuer, SaslMech};
-use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
+use mail_logic::account::{ClientRecord, MicrosoftRoute, Outcome};
 use mail_logic::offline::may_be_only_copy;
 
 /// Remove the account at `address`, or say what removing it would take.
@@ -118,6 +118,30 @@ pub(super) fn announce_sign_in(url: &str) {
     let _ = print_signin(url, &mut std::io::stdout().lock());
 }
 
+/// Where a sign-in's client id went, after the sign-in itself.
+fn recorded(out: &mut String, client: &ClientRecord) {
+    match client {
+        ClientRecord::NotRecorded => {
+            putln!(out, "signed in; token stored in the keyring");
+        }
+        ClientRecord::Recorded(path) => {
+            putln!(
+                out,
+                "signed in; token stored in the keyring, client id in {}",
+                path.display()
+            );
+        }
+        ClientRecord::Failed(why) => {
+            putln!(
+                out,
+                "signed in; token stored in the keyring\n\
+                         warning: couldn't record the client id ({why}); renewing this \
+                         sign-in needs MAILO_OAUTH_CLIENT_ID set again"
+            );
+        }
+    }
+}
+
 /// What `account add` prints once the account is stored.
 pub(super) fn added(added: &Added) -> String {
     let Added {
@@ -163,56 +187,32 @@ pub(super) fn added(added: &Added) -> String {
         }
         Outcome::SignedIn { graph, client } => {
             match graph {
-                Some(GraphSetup::ReadAndSend) => {
+                Some(GraphReach::ReadAndSend) => {
                     putln!(out, "reading and sending go through Microsoft Graph");
                 }
-                Some(GraphSetup::SendOnly) => {
+                Some(GraphReach::Send) => {
                     putln!(out, "sending goes through Microsoft Graph");
-                }
-                Some(GraphSetup::Refused {
-                    reach: GraphReach::Send,
-                    why,
-                }) => {
-                    putln!(
-                        out,
-                        "warning: signed in, but Graph won't issue a sending token \
-                         ({why}). Receiving works; sending needs the Mail.Send permission, with \
-                         consent, on the app registration."
-                    );
-                }
-                Some(GraphSetup::Refused {
-                    reach: GraphReach::ReadAndSend,
-                    why,
-                }) => {
-                    putln!(
-                        out,
-                        "warning: signed in, but Graph won't issue a token ({why}). Reading and \
-                         sending are refused; they need the Mail.ReadWrite and Mail.Send \
-                         permissions, with consent, on the app registration."
-                    );
                 }
                 None => {}
             }
-            match client {
-                ClientRecord::NotRecorded => {
-                    putln!(out, "signed in; token stored in the keyring");
-                }
-                ClientRecord::Recorded(path) => {
-                    putln!(
-                        out,
-                        "signed in; token stored in the keyring, client id in {}",
-                        path.display()
-                    );
-                }
-                ClientRecord::Failed(why) => {
-                    putln!(
-                        out,
-                        "signed in; token stored in the keyring\n\
-                         warning: couldn't record the client id ({why}); renewing this \
-                         sign-in needs MAILO_OAUTH_CLIENT_ID set again"
-                    );
-                }
+            recorded(&mut out, client);
+        }
+        Outcome::MailRefused { reach, why, client } => {
+            match reach {
+                GraphReach::Send => putln!(
+                    out,
+                    "warning: signed in, but Graph won't issue a sending token \
+                     ({why}). Receiving works; sending needs the Mail.Send permission, with \
+                     consent, on the app registration."
+                ),
+                GraphReach::ReadAndSend => putln!(
+                    out,
+                    "warning: signed in, but Graph won't issue a token ({why}). Reading and \
+                     sending are refused; they need the Mail.ReadWrite and Mail.Send \
+                     permissions, with consent, on the app registration."
+                ),
             }
+            recorded(&mut out, client);
         }
         Outcome::NeedsClientId {
             issuer,
@@ -452,8 +452,8 @@ mod tests {
 mod render_tests {
     use super::{added, listed, print_signin};
     use mail_core::account::{Added, Listed, Readiness};
-    use mail_domain::{OAuthIssuer, SaslMech};
-    use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
+    use mail_domain::{GraphReach, OAuthIssuer, SaslMech};
+    use mail_logic::account::{ClientRecord, MicrosoftRoute, Outcome};
 
     /// The command line's sign-in prompt is byte for byte what `authorize` printed itself before
     /// the address went through `on_url`: scripts that read it keep working.
@@ -620,7 +620,7 @@ mod render_tests {
             "ada@example.test",
             false,
             Outcome::SignedIn {
-                graph: Some(GraphSetup::ReadAndSend),
+                graph: Some(GraphReach::ReadAndSend),
                 client: ClientRecord::Recorded("/home/ada/oauth.json".into()),
             },
         ));

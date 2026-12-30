@@ -14,6 +14,7 @@
 
 use crate::ui::style::css;
 use dioxus::prelude::*;
+use mail_core::client::account::Outcome;
 use mail_core::client::fetch::Link;
 use mail_core::client::sync::report::Offer;
 use mail_domain::AccountId;
@@ -253,28 +254,25 @@ impl Reauth {
                 .map(|switched| switched.map_err(String::from));
             let mut follow = Follow::Nothing;
             let said = match answer {
-                Some(Ok(added))
-                    if matches!(
-                        added.outcome,
-                        mail_core::client::account::Outcome::SignedIn { .. }
-                    ) =>
-                {
-                    fetching.signed_in(account);
-                    match added.outcome.graph_refused() {
-                        // The account is on Graph now, so trying again is signing in again.
-                        Some(why) => {
-                            let address = added.address;
-                            let said = copy::toasts::mail_refused(&address, &why);
-                            follow =
-                                Follow::Do(Deed::new(copy::controls::TRY_AGAIN, move |_, _| {
-                                    crate::ui::add_account::again(address.clone());
-                                }));
-                            said
-                        }
-                        None => copy::toasts::graph_signed_in(&name),
+                Some(Ok(added)) => match added.outcome {
+                    Outcome::SignedIn { .. } => {
+                        fetching.signed_in(account);
+                        copy::toasts::graph_signed_in(&name)
                     }
-                }
-                Some(Ok(_)) => copy::toasts::graph_waits(&name),
+                    // The account is on Graph now, so trying again is signing in again.
+                    Outcome::MailRefused { reach, why, .. } => {
+                        fetching.signed_in(account);
+                        let address = added.address;
+                        let said = copy::toasts::mail_refused(&address, reach, &why);
+                        follow = Follow::Do(Deed::new(copy::controls::TRY_AGAIN, move |_, _| {
+                            crate::ui::add_account::again(address.clone());
+                        }));
+                        said
+                    }
+                    Outcome::PasswordStored { .. }
+                    | Outcome::PasswordMissing { .. }
+                    | Outcome::NeedsClientId { .. } => copy::toasts::graph_waits(&name),
+                },
                 Some(Err(why)) => copy::toasts::graph_refused(&name, &why),
                 None => copy::toasts::graph_refused(&name, ""),
             };
