@@ -5,7 +5,7 @@
 <h1 align="center">mailo</h1>
 
 <p align="center">
-  <b>All your email in one calm place.</b><br>
+  <b>Fast, local-first email.</b><br>
   Free, for Mac, Windows and Linux.
 </p>
 
@@ -24,7 +24,8 @@ together, or press one to see only its mail. No ads, no AI, and nothing to buy.
 
 <img align="right" width="400" src="docs/pictures/search.webp" alt="Searching for cabin: two emails, with the word marked in each.">
 
-Type a word you remember. mailo keeps your mail on your computer, so there’s no website to wait for.
+Type a word you remember. Your mail is kept on your own computer, so there’s no
+website to wait for.
 
 Our slowest try took 0.2 seconds, looking through 50,000 emails.
 

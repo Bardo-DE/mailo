@@ -68,6 +68,7 @@ nav a:hover { text-decoration: underline; }
   padding: clamp(120px, 15vh, 168px) 0 0 var(--edge); background: var(--lit); color: #fff;
 }
 h1 { grid-column: 1 / -1; max-width: 10.5em; font-size: clamp(44px, 7.7vw, 144px); line-height: .94; letter-spacing: -.05em; margin-left: -.05em; }
+h1 span { white-space: nowrap; }
 .offer { padding: clamp(32px, 5vw, 80px) 0 80px; }
 .offer p:first-child { font-size: 20px; line-height: 1.5; color: #dce9ee; }
 .download {
@@ -141,6 +142,10 @@ h1 { grid-column: 1 / -1; max-width: 10.5em; font-size: clamp(44px, 7.7vw, 144px
 .small h3 { font-size: 22px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; }
 .small p { margin-top: 8px; max-width: 25em; color: var(--slate); }
 
+.labels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px clamp(32px, 5vw, 80px); padding: clamp(48px, 5vw, 80px) var(--edge); background: var(--petrol-950); color: var(--paper-50); }
+.labels h2 { font-size: clamp(26px, 2.3vw, 36px); line-height: 1.1; }
+.labels p { margin-top: 12px; max-width: 24em; font-size: 18px; color: var(--frost); }
+
 .everyone { display: grid; grid-template-columns: 7fr 5fr; gap: 32px clamp(48px, 7vw, 112px); padding: clamp(96px, 11vw, 176px) var(--edge); background: linear-gradient(#c6d8e0, #a9c0ce) var(--frost); }
 .everyone h2 { font-size: clamp(42px, 7.6vw, 132px); line-height: .96; letter-spacing: -.05em; }
 .everyone p { font-size: 20px; max-width: 24em; }
@@ -194,7 +199,7 @@ footer a:hover { text-decoration: underline; }
   /* A phone shows the window at a size that reads, and lets the rest run off the edge. */
   .hero .window { min-width: 0; width: 700px; height: 438px; margin-top: 48px; }
   .speed > div, .speed img { grid-column: 1 / -1; }
-  .everyone, .unseen, .lying, .later, .small, .questions, .questions dl, .nobody { grid-template-columns: 1fr; }
+  .labels, .everyone, .unseen, .lying, .later, .small, .questions, .questions dl, .nobody { grid-template-columns: 1fr; }
   .walks { height: 400vh; }
   .stage .say { top: 32px; right: var(--edge); width: auto; }
   .stage .say p { font-size: 16px; margin-top: 10px; }
