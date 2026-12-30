@@ -46,6 +46,9 @@ async fn serve() -> u16 {
                         }
                         "PASS" if user == "ada" && arg == "right" => "+OK welcome\r\n",
                         "PASS" => "-ERR [AUTH] Authentication failed.\r\n",
+                        // `ada` and `right`, as SASL PLAIN writes them.
+                        "AUTH" if line.ends_with("AGFkYQByaWdodA==") => "+OK welcome\r\n",
+                        "AUTH" => "-ERR [AUTH] Authentication failed.\r\n",
                         "QUIT" => {
                             #[expect(
                                 clippy::let_underscore_must_use,
