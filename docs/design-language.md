@@ -50,14 +50,14 @@ Every concept falls into one of four tiers. When a concept isn't in this table, 
 | From identities | One step | A From row only with more than one address |
 | Scheduled send | One step | Send ▾ › Send Later; a Scheduled place only while one is pending |
 | Read receipts (MDN) | One step | Request: Send ▾. An incoming request is answered by a setting, not a banner |
-| OpenPGP, S/MIME | Never → On trouble | Signed and encrypted automatically when keys exist. One lock glyph says so; a popover explains. Choosing the scheme is ⋯ › Security |
+| OpenPGP, S/MIME | Never → On trouble | Signed and encrypted automatically when keys exist. One lock glyph says so; a popover explains. Choosing the scheme is Send ▾ › Security |
 | SPF, DKIM, DMARC | On trouble | Nothing when it passes; one line "This may not be from {sender}" when it fails |
 | Remote content, tracking pixels | On trouble | Blocked by default; one quiet Load Images line per message that has any |
 | MIME structure, charsets, HTML vs plain | Never | Settings › Viewing › Prefer Plain Text; ⋯ › View Source, ⋯ › Download |
 | Attachments | Shown | Tiles at the message's end |
 | List-Unsubscribe | One step | ⋯ › Unsubscribe |
 | Rules (Sieve, local) | One step | Settings › Rules |
-| Drafts saving | Never | Closing keeps the draft; Delete Draft is in ⋯, with undo |
+| Drafts saving | Never | Closing keeps the draft; Delete Draft is in Send ▾, with undo |
 | Offline copies | One step | A switch on the account's details page |
 | Spaces | Never with one | Drawn only once a second Space exists |
 | Saved views | One step | Search › Save as View; listed under Places only once saved |
@@ -69,7 +69,7 @@ A new person with one Google account sees only this:
 - **Sidebar:** Inbox, Waiting, Snoozed, Done, Kept (and Scheduled while a send waits); Favourites once something is pinned; Labels and Folders collapsed; nothing else (§0.6).
 - **List:** the place's title; New Message, Search, ⋯; the rows.
 - **Reader:** Reply, Archive, Delete, ⋯; the subject; the conversation.
-- **Composer:** To, Subject, the message; Attach, ⋯, Send ▾, always under the message's box, a reply's and a new message's alike.
+- **Composer:** To, Subject, the message; Attach, Send ▾, always under the message's box, a reply's and a new message's alike.
 
 Each added element must name a job from 0.1 and a tier from 0.2. If it can't, it is removed.
 
@@ -78,6 +78,7 @@ Each added element must name a job from 0.1 and a tier from 0.2. If it can't, it
 - The reader toolbar is Reply, Archive, Delete and ⋯.
 - Pin and Star are both there; they share a row's mark slot and sit next to each other in menus.
 - Remind lives only under Send ▾.
+- The composer has no ⋯. Every choice about the message is under Send ▾, so the one ⋯ beside a reply is the conversation's.
 - The composer's subject is 20/700, as the reader's is.
 
 ### 0.5 Time, places and windows

@@ -219,7 +219,7 @@ pub fn sizes_hold(harness: &Harness, screen: &str) {
     }
 }
 
-/// [`sizes_hold`] on the open composer, and its foot: the toolbar's buttons (Attach, ⋯ and Send's ▾)
+/// [`sizes_hold`] on the open composer, and its foot: the toolbar's buttons (Attach and Send's ▾)
 /// Large, as the list's and the reader's are, and one filled button, Send, a content button's size.
 pub fn composer_sizes_hold(harness: &Harness) {
     sizes_hold(harness, "the composer");

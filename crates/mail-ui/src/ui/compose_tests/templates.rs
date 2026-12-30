@@ -1,4 +1,4 @@
-//! Templates from the composer: saved from ⋯, listed, started from `/` on an empty page, deleted.
+//! Templates from the composer: saved from Send ▾, listed, started from `/` on an empty page, deleted.
 
 use super::*;
 use crate::compose::composer::page::Float;
@@ -31,7 +31,7 @@ fn the_slash_menu_offers_a_template_only_while_the_body_is_empty() {
     let offered = page_slash_items(&empty);
     assert!(keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
     assert!(keys(&offered).contains(&EMOJI_KEY));
-    // Saving is the foot's ⋯ › Save as Template…: one home for it.
+    // Saving is the foot's Send ▾ › Save as Template…: one home for it.
     assert!(!keys(&offered).contains(&SAVE_KEY));
 
     let mut written = page_of("");
@@ -63,15 +63,15 @@ async fn saved_listed_started_from_and_deleted() {
     let (window, _seen) = Window::open(client.clone(), draft.clone(), None).await;
     let before = every(&client).await.len();
 
-    // Written, then kept from ⋯ under a name.
+    // Written, then kept from Send ▾ under a name.
     let mut page = window.page();
     let mut taken = window.dom.in_runtime(|| {
         let mut write = page.write();
         write.subject = "Weekly notes".to_owned();
         type_text(&mut write, "Here is what moved this week. ");
-        write.float = Float::More;
-        let act = crate::compose::composer::foot::pick_more(&mut write, SAVE_KEY);
-        assert_eq!(act, crate::compose::composer::foot::More::Done);
+        write.float = Float::SendMenu;
+        let act = crate::compose::composer::foot::pick(&mut write, SAVE_KEY);
+        assert_eq!(act, crate::compose::composer::foot::Picked::Done);
         assert_eq!(write.float, Float::SaveTemplate(String::new()));
         write.float = Float::SaveTemplate("Weekly".to_owned());
         write.clone()

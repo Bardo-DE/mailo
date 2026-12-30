@@ -73,7 +73,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
         assert_eq!(window.harness.count(".c-props [data-row=sends]"), 0);
         window.click(&format!(
             ".c-send [aria-label=\"{}\"]",
-            copy::aria::SEND_OPTIONS
+            copy::aria::MESSAGE_OPTIONS
         ));
         window.menu_item(copy::menus::SEND_LATER);
         window.click(&format!("{SUBMENU_LIST} > :nth-child(1)"));
@@ -85,7 +85,7 @@ fn a_message_sent_tomorrow_at_eight_waits_then_its_reminder_comes_back_with_no_r
         assert_eq!(window.harness.count(".c-props [data-row=remind]"), 0);
         window.click(&format!(
             ".c-send [aria-label=\"{}\"]",
-            copy::aria::SEND_OPTIONS
+            copy::aria::MESSAGE_OPTIONS
         ));
         window.submenu_item(copy::menus::REMIND_IF_NO_REPLY, CHOICES[1].1);
         window.until("the Remind row says the reminder", |h| {

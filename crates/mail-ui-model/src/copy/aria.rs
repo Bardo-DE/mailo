@@ -88,9 +88,7 @@ pub const QUICK_FILTER: &str = "Quick Filter";
 
 // The composer's foot.
 /// Send ▾: not "Send", which is the button beside it.
-pub const SEND_OPTIONS: &str = "Send Options";
-/// The composer's ⋯ menu.
-pub const MESSAGE_ACTIONS: &str = "Message Actions";
+pub const MESSAGE_OPTIONS: &str = "Message Options";
 
 /// A selection bar's button: "Move to Inbox the 3 selected".
 pub fn on_selected(action: &str, count: usize) -> String {

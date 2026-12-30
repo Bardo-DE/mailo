@@ -181,11 +181,8 @@ pub enum Float {
     Delivery,
     /// The Signature row's menu: "None", then the identity's signatures.
     Signature,
-    /// Send ▾: Send Later and Remind Me If No Reply.
+    /// Send ▾: every choice about the message (`foot.rs`).
     SendMenu,
-    /// The foot's ⋯: Security, Priority, the two receipts, Show Plain Text, Save as
-    /// Template…, Keep for Later, Delete Draft.
-    More,
     /// The emoji picker, opened from the `/` menu at the caret.
     EmojiPicker,
     /// Picture Size, at the attachment strip: how large the pictures are sent.
@@ -373,9 +370,9 @@ pub struct Page {
     pub remind: super::remind::Remind,
     /// Whether the message asks its recipients for a read receipt.
     pub receipt: ReceiptRequest,
-    /// How urgent the message says it is: ⋯ › Priority.
+    /// How urgent the message says it is: Send ▾ › Priority.
     pub priority: Priority,
-    /// Whether the submission asks for delivery reports: ⋯ › Request Delivery Receipt.
+    /// Whether the submission asks for delivery reports: Send ▾ › Request Delivery Receipt.
     pub delivery: DeliveryReport,
     /// What the message is written as. Plain sends the text alone, with no HTML part, and draws
     /// no formatting bubble. Settled when the page opens (`life::load`), from `compose.format` and,
@@ -409,7 +406,7 @@ pub struct Page {
     pub edits: u64,
     pub phase: Phase,
     pub quoted: Fold,
-    /// The plain text the message will carry, shown under the body from ⋯ › Show Plain Text.
+    /// The plain text the message will carry, shown under the body from Send ▾ › Show Plain Text.
     pub plain: Fold,
     /// The contact book's suggestions for what is being typed now — in To, in Cc, or after an
     /// `@` — best first. Asked again on each keystroke; the fields and `@` never type at once.

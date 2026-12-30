@@ -80,7 +80,7 @@ fn choose_time_opens_the_picker_and_the_time_picked_is_the_choice() {
     let now = wednesday(10, 0);
     let mut page = page_of("hello");
     page.float = Float::SendMenu;
-    crate::compose::composer::foot::pick_send(&mut page, "later:at");
+    crate::compose::composer::foot::pick(&mut page, "later:at");
     assert_eq!(
         page.float,
         Float::PickTime,

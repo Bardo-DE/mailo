@@ -186,10 +186,6 @@ async fn every_state_of_the_composer_draws() {
             Box::new(|page: &mut Page| page.float = Float::SendMenu),
         ),
         (
-            "role=\"menu\"",
-            Box::new(|page: &mut Page| page.float = Float::More),
-        ),
-        (
             "data-picked",
             Box::new(|page: &mut Page| page.float = Float::PickRemind),
         ),

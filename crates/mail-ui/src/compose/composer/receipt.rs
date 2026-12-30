@@ -1,4 +1,4 @@
-//! Asking for a read receipt from the composer: a toggle under ⋯, beside the delivery receipt,
+//! Asking for a read receipt from the composer: a toggle under Send ▾, beside the delivery receipt,
 //! and a Receipt row that is drawn only while it is on, whose menu turns it Off.
 //!
 //! A row of its own only while
@@ -13,7 +13,7 @@ use ui_components::prelude::*;
 use super::page::{Float, Page};
 use mail_ui_kit::menu::{MenuItem, Right};
 
-/// ⋯'s key for the receipt item.
+/// Send ▾'s key for the receipt item.
 pub const KEY: &str = "receipt";
 
 /// The Receipt row's menu keys.

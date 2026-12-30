@@ -5,7 +5,7 @@
 //! words at the end of the To row) or while someone is on them; From only when more than one
 //! address can send; Sends, Remind, Security, Receipt, Delivery and Priority only while they are not the default, each
 //! with a menu that sets it back ("Now", "Off", "None"). The choices themselves live under Send ▾
-//! and the foot's ⋯ (`foot.rs`). Every choice is a the UI kit `Menu` and every input a the UI kit
+//! and Send ▾ (`foot.rs`). Every choice is a the UI kit `Menu` and every input a the UI kit
 //! `TextField`.
 
 use crate::compose::css;

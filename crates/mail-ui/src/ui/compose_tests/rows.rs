@@ -4,7 +4,7 @@
 //! their `data-row`, controls by their accessible names.
 
 use super::*;
-use crate::compose::composer::foot::{More, more_items, pick_more, pick_send, send_items};
+use crate::compose::composer::foot::{Picked, options, pick};
 use crate::compose::composer::page::Float;
 use crate::compose::composer::protection;
 use crate::compose::composer::receipt;
@@ -63,12 +63,11 @@ async fn a_new_message_draws_subject_to_the_body_and_the_foot_and_nothing_else()
     ] {
         assert!(!markup.contains(gone), "{gone} is drawn:\n{markup}");
     }
-    // The foot: Attach, ⋯, Send ▾, and one filled button.
+    // The foot: Attach, Send ▾, and one filled button.
     for name in [
         mail_ui_model::copy::controls::ATTACH,
-        mail_ui_model::copy::aria::MORE,
         mail_ui_model::copy::controls::SEND,
-        mail_ui_model::copy::aria::SEND_OPTIONS,
+        mail_ui_model::copy::aria::MESSAGE_OPTIONS,
         "Add Cc",
         "Add Bcc",
     ] {
@@ -98,44 +97,48 @@ async fn setting_a_choice_draws_its_row_and_setting_it_back_removes_it() {
     let choices = [
         Choice {
             row: "sends",
-            set: |page| pick_send(page, "later:tomorrow"),
+            set: |page| {
+                assert_eq!(pick(page, "later:tomorrow"), Picked::Done);
+            },
             reset: |page| crate::compose::composer::props::pick_sends(page, "now"),
         },
         Choice {
             row: "remind",
-            set: |page| pick_send(page, "remind:three-days"),
+            set: |page| {
+                assert_eq!(pick(page, "remind:three-days"), Picked::Done);
+            },
             reset: |page| remind::pick_remind(page, remind::OFF_KEY),
         },
         Choice {
             row: "security",
             set: |page| {
-                assert_eq!(pick_more(page, "security:smime-sign"), More::Done);
+                assert_eq!(pick(page, "security:smime-sign"), Picked::Done);
             },
             reset: |page| protection::pick(page, "none"),
         },
         Choice {
             row: "receipt",
             set: |page| {
-                assert_eq!(pick_more(page, receipt::KEY), More::Done);
+                assert_eq!(pick(page, receipt::KEY), Picked::Done);
             },
             reset: |page| receipt::pick_row(page, receipt::OFF_KEY),
         },
         Choice {
             row: "delivery",
             set: |page| {
-                assert_eq!(pick_more(page, "delivery"), More::Done);
+                assert_eq!(pick(page, "delivery"), Picked::Done);
             },
             reset: |page| {
-                assert_eq!(pick_more(page, "delivery"), More::Done);
+                assert_eq!(pick(page, "delivery"), Picked::Done);
             },
         },
         Choice {
             row: "priority",
             set: |page| {
-                assert_eq!(pick_more(page, "priority:high"), More::Done);
+                assert_eq!(pick(page, "priority:high"), Picked::Done);
             },
             reset: |page| {
-                assert_eq!(pick_more(page, "priority:normal"), More::Done);
+                assert_eq!(pick(page, "priority:normal"), Picked::Done);
             },
         },
     ];
@@ -256,28 +259,31 @@ async fn from_is_drawn_only_with_more_than_one_address_to_send_from() {
     assert!(markup.contains(&row("from")), "{markup}");
 }
 
+/// What Send ▾ lists for `page` at a fixed time.
+fn listed(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
+    options(
+        page,
+        at(0),
+        &jiff::tz::TimeZone::UTC,
+        mail_logic::when::HourCycle::H23,
+        delivery_offered,
+    )
+}
+
 #[test]
-fn send_menu_and_more_hold_every_choice_once() {
+fn the_send_menu_holds_every_choice_once() {
     let page = page_of("");
     assert_eq!(
-        titles(&send_items(
-            &page,
-            at(0),
-            &jiff::tz::TimeZone::UTC,
-            mail_logic::when::HourCycle::H23
-        )),
+        titles(&listed(&page, true)),
         [
             mail_ui_model::copy::menus::SEND_LATER,
-            mail_ui_model::copy::menus::REMIND_IF_NO_REPLY
-        ]
-    );
-    assert_eq!(
-        titles(&more_items(&page, true)),
-        [
+            mail_ui_model::copy::menus::REMIND_IF_NO_REPLY,
+            "—",
             mail_ui_model::copy::menus::SECURITY,
             mail_ui_model::copy::menus::PRIORITY,
             mail_ui_model::copy::menus::REQUEST_READ_RECEIPT,
             mail_ui_model::copy::menus::REQUEST_DELIVERY_RECEIPT,
+            "—",
             "Show Plain Text",
             mail_ui_model::copy::menus::SAVE_AS_TEMPLATE,
             "—",
@@ -287,31 +293,31 @@ fn send_menu_and_more_hold_every_choice_once() {
     );
     // An account that cannot ask for a report is not offered the choice.
     assert!(
-        !titles(&more_items(&page, false))
+        !titles(&listed(&page, false))
             .contains(&mail_ui_model::copy::menus::REQUEST_DELIVERY_RECEIPT.to_owned()),
         "no Request Delivery Receipt where it does nothing"
     );
     let mut page = page;
-    assert_eq!(pick_more(&mut page, "plain"), More::Done);
+    assert_eq!(pick(&mut page, "plain"), Picked::Done);
     assert_eq!(page.plain, crate::compose::composer::page::Fold::Open);
-    assert_eq!(pick_more(&mut page, "keep"), More::Keep);
-    assert_eq!(pick_more(&mut page, "delete"), More::Delete);
+    assert_eq!(pick(&mut page, "keep"), Picked::Keep);
+    assert_eq!(pick(&mut page, "delete"), Picked::Delete);
     assert_eq!(page.float, Float::Closed);
 }
 
-/// ⋯ › Priority and Request Delivery Receipt: each pick is checked in the menu and lands on the
+/// Send ▾ › Priority and Request Delivery Receipt: each pick is checked in the menu and lands on the
 /// draft the page saves, and Normal and a second press take them back off.
 #[test]
 fn priority_and_a_delivery_receipt_are_picked_from_more_and_saved_on_the_draft() {
     let mut page = page_of("");
     let base = draft_of("");
-    // What is checked under Priority ▸ and at the top of ⋯ (Security's own choices aside).
+    // What is checked under Priority ▸ and at the top of Send ▾ (Security's own choices aside).
     let checked = |page: &Page| -> Vec<String> {
         let on = |item: &Line<String>| match item {
             Line::Item { title, check, .. } if *check == Some(Check::On) => Some(title.clone()),
             _ => None,
         };
-        more_items(page, true)
+        listed(page, true)
             .iter()
             .flat_map(|item| match item {
                 Line::Submenu {
@@ -329,8 +335,8 @@ fn priority_and_a_delivery_receipt_are_picked_from_more_and_saved_on_the_draft()
     );
     let before = page.edits;
 
-    assert_eq!(pick_more(&mut page, "priority:high"), More::Done);
-    assert_eq!(pick_more(&mut page, "delivery"), More::Done);
+    assert_eq!(pick(&mut page, "priority:high"), Picked::Done);
+    assert_eq!(pick(&mut page, "delivery"), Picked::Done);
     assert_eq!(
         checked(&page),
         [
@@ -347,8 +353,8 @@ fn priority_and_a_delivery_receipt_are_picked_from_more_and_saved_on_the_draft()
     assert_eq!(saved.priority, Priority::High);
     assert_eq!(saved.delivery, DeliveryReport::Requested);
 
-    assert_eq!(pick_more(&mut page, "priority:normal"), More::Done);
-    assert_eq!(pick_more(&mut page, "delivery"), More::Done);
+    assert_eq!(pick(&mut page, "priority:normal"), Picked::Done);
+    assert_eq!(pick(&mut page, "delivery"), Picked::Done);
     let saved = page.apply_to(&base, at(2));
     assert_eq!(saved.priority, Priority::Normal);
     assert_eq!(saved.delivery, DeliveryReport::Unrequested);

@@ -1,7 +1,7 @@
 //! The composer: a page in the reader column, on the Rust editor core.
 //!
 //! A new message is a page: the subject as its title, To, and the body at 66ch, over a foot of
-//! Attach, ⋯ and Send ▾. Every other header row is drawn only while it says something that is not
+//! Attach and Send ▾. Every other header row is drawn only while it says something that is not
 //! the default (`props.rs`), and the choices that set them are in the foot's menus (`foot.rs`). A
 //! reply is the same grid and foot under the thread it answers, with no bar and no subject. The body is one
 //! root, the UI kit's `EditSurface`, whose every edit goes through `mail_logic::editor`; the page never edits
@@ -57,7 +57,7 @@ use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 
 use attach::Attach;
 use attached::Attached;
-use foot::{MoreButton, SendButton};
+use foot::SendButton;
 use life::{Anyway, Claim, Sent};
 use page::{Fold, Guard, Lacking, Notice, Phase, Saved};
 use props::Props;
@@ -419,7 +419,6 @@ fn PageView(
         Guard::Warn(lacking) => Some(lacking),
         _ => None,
     };
-    let over = sizing::over(&read).is_some();
     let seal_bar = read.seal_bar.clone();
     let anyway_label = copy::controls::SEND_ANYWAY;
     // The plain text is written out only while it is shown: not on every key.
@@ -526,8 +525,8 @@ fn PageView(
                     Attached { page }
                 }
             }
-            // What can be done with the page, under its box wherever it is written: Attach and ⋯, then
-            // Send at the end. What stands between the page and its sending is said over them.
+            // What can be done with the page, under its box wherever it is written: Attach, then
+            // Send ▾ at the end. What stands between the page and its sending is said over them.
             div { class: css::c_foot,
                 if let Some(lacking) = warn {
                     InlineBanner {
@@ -560,16 +559,16 @@ fn PageView(
                 sizing::TooLarge { page, on_anyway: move |()| send(Anyway::Yes) }
                 SealWarn { bar: seal_bar, on_act: on_seal }
                 Attach { page }
-                MoreButton {
+                span { class: css::grow }
+                PageKept { page }
+                SendButton {
                     page,
+                    on_send: move |()| press_send(),
                     on_keep: move |()| desk::park(page, shell),
                     on_delete: move |()| {
                         spawn(async move { delete_draft(page, shell, desk).await });
                     },
                 }
-                span { class: css::grow }
-                PageKept { page }
-                SendButton { page, on_send: move |()| press_send() }
             }
         }
     }
@@ -766,7 +765,7 @@ fn close(mut page: Signal<Page>, mut shell: Signal<Shell>) {
     }
 }
 
-/// Delete the draft, as ⋯ › Delete Draft does, and offer it back. Saved first, so the undo
+/// Delete the draft, as Send ▾ › Delete Draft does, and offer it back. Saved first, so the undo
 /// brings back what was on the page; the undo is the window's (the toast's tab and ⌘Z), and puts
 /// the draft back in Drafts. A draft already on its way is refused, as before (334b758).
 pub async fn delete_draft(mut page: Signal<Page>, shell: Signal<Shell>, desk: Desk) {
@@ -811,7 +810,7 @@ async fn deleted(
     })
 }
 
-/// The one teardown of a deleted draft, from the foot's ⋯, the row menu or anywhere else: it
+/// The one teardown of a deleted draft, from Send ▾, the row menu or anywhere else: it
 /// leaves Today and the parked pages, its composer closes if it is the one open, the lists are
 /// read again, and its undo is kept and offered.
 fn forget(mut shell: Signal<Shell>, desk: Desk, draft: DraftId, undo: mail_logic::undo::Undo) {

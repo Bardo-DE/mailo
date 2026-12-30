@@ -447,7 +447,7 @@
 .bubble [data-bubble="link"] .ds-label {
   padding: 0 var(--s-6);
 }
-/* ⋯ › Show Plain Text: what the message carries as plain text, under the body */
+/* Send ▾ › Show Plain Text: what the message carries as plain text, under the body */
 .plain {
   margin-top: var(--s-14);
   padding: var(--s-12) var(--s-14);
@@ -480,7 +480,7 @@
   gap: var(--s-8);
   padding: 0 var(--s-8) var(--s-6);
 }
-/* the foot: a banner when it matters, then Attach, ⋯, and Send ▾ at the right edge, as far from
+/* the foot: a banner when it matters, then Attach, and Send ▾ at the right edge, as far from
    the page's end as the subject is from its top */
 .c-foot {
   display: flex;
@@ -489,7 +489,7 @@
   padding: var(--s-2) var(--s-18) var(--s-16);
   flex-wrap: wrap;
 }
-/* Send and its ▾: the one filled button, then a plain chevron beside it, as the ⋯ and Attach are plain */
+/* Send and its ▾: the one filled button, then a plain chevron beside it, as Attach is plain */
 .c-send {
   display: inline-flex;
   align-items: center;

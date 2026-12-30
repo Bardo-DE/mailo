@@ -87,7 +87,7 @@ async fn an_attached_file_is_taken_off_by_its_cross() {
         .in_runtime(|| page.peek().attached[0].name.clone());
     click(
         &mut window.dom,
-        seen.one("aria-label", &format!("Remove TXT · {name}")),
+        seen.one("aria-label", &mail_ui_model::copy::aria::remove_file(&name)),
     );
     let markup = window.settled().await;
     assert!(!markup.contains("note.txt"), "{markup}");
@@ -120,7 +120,10 @@ async fn a_cross_pressed_twice_takes_one_file_off() {
         .unwrap_or_else(|why| panic!("{why}"));
 
     let (mut window, seen) = Window::open(client.clone(), stored, None).await;
-    let cross = seen.one("aria-label", "Remove TXT · first.txt");
+    let cross = seen.one(
+        "aria-label",
+        &mail_ui_model::copy::aria::remove_file("first.txt"),
+    );
     click(&mut window.dom, cross);
     click(&mut window.dom, cross);
     window.settled().await;

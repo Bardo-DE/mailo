@@ -690,7 +690,7 @@ fn typing_past_the_bottom_keeps_the_caret_in_view() {
             caret.origin.y.0 + caret.size.height.0
         );
         // Wheeled away, the view stays until the caret moves again.
-        let at = window.harness.centre(".c-body").expect("the body");
+        let at = window.harness.centre(".c-caret").expect("the caret");
         window.harness.wheel(
             at,
             ui_components::prelude::Px(0.0),
@@ -778,10 +778,9 @@ fn saving_a_template_gives_the_body_the_keyboard_back() {
     crate::lane(async move {
         let mut window = composing().await;
         window.type_text("hello");
-        // A new message's tools are at the page's head; only a reply has them in its foot.
         window.click(&format!(
             ".cpage [aria-label=\"{}\"]",
-            mail_ui_model::copy::aria::MORE
+            mail_ui_model::copy::aria::MESSAGE_OPTIONS
         ));
         window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
         window.until("the name field has the keyboard", |h| {
@@ -804,7 +803,7 @@ fn a_message_is_started_from_a_template_picked_in_the_list() {
         window.type_text("hello");
         window.click(&format!(
             ".cpage [aria-label=\"{}\"]",
-            mail_ui_model::copy::aria::MORE
+            mail_ui_model::copy::aria::MESSAGE_OPTIONS
         ));
         window.menu_item(mail_ui_model::copy::menus::SAVE_AS_TEMPLATE);
         window.until("the name field has the keyboard", |h| {

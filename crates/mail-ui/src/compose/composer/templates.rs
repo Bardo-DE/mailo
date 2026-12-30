@@ -1,5 +1,5 @@
 //! Templates in the window: "Start from a template" in the `/` menu, "Save as Template…" in the
-//! foot's ⋯ (`foot.rs`), and the rows every list of templates draws, here and in ⌘K.
+//! Send ▾ (`foot.rs`), and the rows every list of templates draws, here and in ⌘K.
 //!
 //! Every write goes through `mail_core::client::template`, the module `mailo template` uses. Templates are
 //! local only; see `mail_domain::template`.
@@ -29,7 +29,7 @@ use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pick_list::PickList;
 use mail_ui_model::copy;
 
-/// The ⋯ item that keeps the message as a template.
+/// The Send ▾ item that keeps the message as a template.
 pub const SAVE_KEY: &str = "template:save";
 /// The `/` row that opens the emoji picker at the caret.
 pub const EMOJI_KEY: &str = "emoji:pick";

@@ -1,17 +1,18 @@
-//! The composer's foot: Attach, ⋯, then Send ▾ at the right edge, one filled button.
+//! The composer's foot: Attach, then Send ▾ at the right edge, one filled button.
 //!
-//! Every choice about how the message goes out is one step away rather than a row drawn on every
-//! message (docs/design-language.md §2.1): Send ▾ holds Send Later, Remind Me If No Reply and Ask
-//! for Read Receipt; ⋯ holds Security, Priority, Request Delivery Receipt, Show Plain Text, Save
-//! as Template…, Keep for Later and Delete Draft. A choice that is not the default is then said by its row (`props.rs`), whose
-//! menu sets it back. What the menus list and what a pick does are pure ([`send_items`], [`pick_send`],
-//! [`more_items`], [`pick_more`]), so the tests can say them without a window.
+//! Every choice about the message is one step away rather than a row drawn on every message
+//! (docs/design-language.md §2.1), and all of them are under Send ▾: Send Later and Remind Me If No
+//! Reply; Security, Priority and the two receipts; Show Plain Text and Save as Template…; Keep for
+//! Later and Delete Draft. There is no ⋯ here: under a conversation the reader's own is on the same
+//! screen, and two would look alike and do different things. A choice that is not the default is
+//! then said by its row (`props.rs`), whose menu sets it back. What the menu lists and what a pick
+//! does are pure ([`options`], [`pick`]), so the tests can say them without a window.
 
 use crate::compose::css;
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_ui_model::copy;
-use ui_components::components::controls::button_model::{Answers, Bezel, ImagePosition};
+use ui_components::components::controls::button_model::{Answers, Bezel};
 use ui_components::components::menus::item::item::MenuItem as Line;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
@@ -36,8 +37,7 @@ use mail_ui_kit::widgets::pull_down_button::{PullDownButton, PullDownFace};
 /// key, and the receipt [`receipt::KEY`].
 const LATER: &str = "later:";
 const REMIND: &str = "remind:";
-
-/// ⋯'s keys. A Security choice is `security:` and the protection's key.
+/// A Security choice is `security:` and the protection's key.
 const SECURITY: &str = "security:";
 /// A Priority choice is `priority:` and [`priority_key`].
 const PRIORITY: &str = "priority:";
@@ -49,13 +49,25 @@ const KEEP: &str = "keep";
 const DELETE: &str = "delete";
 
 /// What Send ▾ is called, by its tip and to assistive technology. Not "Send": that is the button.
-pub const SEND_OPTIONS: &str = copy::aria::SEND_OPTIONS;
-/// And the foot's ⋯.
-pub const MORE: &str = copy::aria::MORE;
+pub const MESSAGE_OPTIONS: &str = copy::aria::MESSAGE_OPTIONS;
 
-/// Send ▾: Send Later ▸ and Remind Me If No Reply ▸, each checked as the
-/// page has it.
-pub fn send_items(
+/// Send ▾: when it goes and what follows it, how it goes, the message itself, then what becomes of
+/// the draft. Each choice is checked as the page has it.
+pub fn options(
+    page: &Page,
+    now: Timestamp,
+    zone: &TimeZone,
+    clock: mail_logic::when::HourCycle,
+    delivery_offered: bool,
+) -> Vec<Line<String>> {
+    let mut items = sending(page, now, zone, clock);
+    items.push(Line::Separator);
+    items.extend(message(page, delivery_offered));
+    items
+}
+
+/// Send Later ▸ and Remind Me If No Reply ▸.
+fn sending(
     page: &Page,
     now: Timestamp,
     zone: &TimeZone,
@@ -109,18 +121,7 @@ pub fn send_items(
     ]
 }
 
-/// A pick from Send ▾. Choose Time… opens the picker by Send ▾.
-pub fn pick_send(page: &mut Page, key: &str) {
-    if let Some(when) = key.strip_prefix(LATER) {
-        super::props::pick_sends(page, when);
-    } else if let Some(choice) = key.strip_prefix(REMIND) {
-        pick_remind(page, choice);
-    } else {
-        page.float = Float::Closed;
-    }
-}
-
-/// A priority's key under ⋯ › Priority, after [`PRIORITY`].
+/// A priority's key under Priority ▸, after [`PRIORITY`].
 fn priority_key(priority: Priority) -> &'static str {
     match priority {
         Priority::High => "high",
@@ -129,7 +130,7 @@ fn priority_key(priority: Priority) -> &'static str {
     }
 }
 
-/// What ⋯ › Priority calls a priority.
+/// What Priority ▸ calls a priority.
 fn priority_name(priority: Priority) -> &'static str {
     match priority {
         Priority::High => copy::menus::PRIORITY_HIGH,
@@ -207,11 +208,11 @@ pub(crate) fn DeliveryRow(page: Signal<Page>) -> Element {
     }
 }
 
-/// The foot's ⋯: Security ▸ (None, OpenPGP ▸, S/MIME ▸), Priority ▸ (High, Normal, Low), Request
-/// Read Receipt, Request Delivery Receipt, Show Plain Text, Save as Template…, then Keep for Later (Esc) and Delete
-/// Draft, which has an undo. Request Delivery Receipt is left out where the sending account has no
-/// way to ask (`delivery_offered` is false), so the menu never offers what does nothing.
-pub fn more_items(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
+/// Security ▸ (None, OpenPGP ▸, S/MIME ▸), Priority ▸ (High, Normal, Low), Request Read Receipt,
+/// Request Delivery Receipt, Show Plain Text, Save as Template…, then Keep for Later (Esc) and
+/// Delete Draft, which has an undo. Request Delivery Receipt is left out where the sending account
+/// has no way to ask (`delivery_offered` is false), so the menu never offers what does nothing.
+fn message(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
     let check = |on: bool| if on { Check::On } else { Check::Off };
     let mut security = Vec::new();
     let mut schemes: Vec<(&'static str, Vec<Line<String>>)> = Vec::new();
@@ -266,6 +267,7 @@ pub fn more_items(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
         );
     }
     items.extend([
+        Line::Separator,
         Line::new(PLAIN.to_owned(), copy::menus::SHOW_PLAIN_TEXT)
             .with_check(check(page.plain == Fold::Open)),
         Line::new(SAVE_KEY.to_owned(), copy::menus::SAVE_AS_TEMPLATE)
@@ -282,9 +284,9 @@ pub fn more_items(page: &Page, delivery_offered: bool) -> Vec<Line<String>> {
     items
 }
 
-/// What a pick from ⋯ leaves for the page to do with its desk and shell.
+/// What a pick from Send ▾ leaves for the page to do with its desk and shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum More {
+pub enum Picked {
     /// Nothing more: the page changed, or the pick was nothing.
     Done,
     /// Keep for Later: park the draft, as Esc does.
@@ -293,12 +295,20 @@ pub enum More {
     Delete,
 }
 
-/// A pick from ⋯, on the page alone.
-pub fn pick_more(page: &mut Page, key: &str) -> More {
+/// A pick from Send ▾, on the page alone. Choose Time… opens its fields by Send ▾.
+pub fn pick(page: &mut Page, key: &str) -> Picked {
     page.float = Float::Closed;
+    if let Some(when) = key.strip_prefix(LATER) {
+        super::props::pick_sends(page, when);
+        return Picked::Done;
+    }
+    if let Some(choice) = key.strip_prefix(REMIND) {
+        pick_remind(page, choice);
+        return Picked::Done;
+    }
     if let Some(choice) = key.strip_prefix(SECURITY) {
         protection::pick(page, choice);
-        return More::Done;
+        return Picked::Done;
     }
     if let Some(choice) = key.strip_prefix(PRIORITY) {
         if let Some(priority) = Priority::ALL
@@ -307,51 +317,75 @@ pub fn pick_more(page: &mut Page, key: &str) -> More {
         {
             page.set_priority(priority);
         }
-        return More::Done;
+        return Picked::Done;
     }
     match key {
         receipt::KEY => {
             page.toggle_receipt();
-            More::Done
+            Picked::Done
         }
         DELIVERY => {
             page.toggle_delivery();
-            More::Done
+            Picked::Done
         }
         PLAIN => {
             page.plain = match page.plain {
                 Fold::Open => Fold::Folded,
                 Fold::Folded => Fold::Open,
             };
-            More::Done
+            Picked::Done
         }
         SAVE_KEY => {
             templates::pick(page, SAVE_KEY);
-            More::Done
+            Picked::Done
         }
-        KEEP => More::Keep,
-        DELETE => More::Delete,
-        _ => More::Done,
+        KEEP => Picked::Keep,
+        DELETE => Picked::Delete,
+        _ => Picked::Done,
     }
 }
 
-/// Send, filled, and its ▾: the menu of how it goes out, and the time fields its picks open. The
-/// fields hang from the ▾, whichever menu asked for them.
+/// Send, filled, and its ▾: the menu of every choice about the message, and the time fields its
+/// picks open, which hang from the ▾. Keep for Later and Delete Draft reach past the page, so the
+/// page hands in what they do.
 #[component]
-pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Element {
+pub(super) fn SendButton(
+    page: Signal<Page>,
+    on_send: EventHandler<()>,
+    on_keep: EventHandler<()>,
+    on_delete: EventHandler<()>,
+) -> Element {
     let mut chevron = use_signal(|| None::<MountedRef>);
     let float = page.read().float.clone();
     let open = float == Float::SendMenu;
+    // Asked of the client again only when the page's From account changes.
+    let from = use_memo(move || page.read().from.clone());
+    let delivery = use_resource(move || {
+        let from = from();
+        let client = mail_ui_kit::live::client();
+        async move { client.compose().can_ask_delivery_report(&from).await }
+    });
     let items = if open {
-        send_items(
+        options(
             &page.read(),
             mail_ui_kit::clock::now(),
             &jiff::tz::TimeZone::system(),
             mail_ui_kit::clock::hours(),
+            // Not read yet is not offered.
+            delivery.read().unwrap_or(false),
         )
     } else {
         Vec::new()
     };
+    // A choice made, the keyboard goes back to the text: asked once the menu has gone, after the
+    // menu has handed it to its opener.
+    let mut to_text = use_signal(|| false);
+    use_effect(move || {
+        if to_text() && page.read().float != Float::SendMenu {
+            to_text.set(false);
+            mail_ui_kit::host::Host::focus_next_frame(".c-body");
+        }
+    });
     rsx! {
         span { class: css::c_send,
             Button {
@@ -382,7 +416,7 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
                 // A window with no renderer (the tests) has no rect to hang the menu from.
                 anchor: Some(anchor_at(chevron())),
                 common: Common {
-                    aria_label: Some(SEND_OPTIONS.to_owned()),
+                    aria_label: Some(MESSAGE_OPTIONS.to_owned()),
                     mounted: Some(EventHandler::new(move |event: MountedEvent| {
                         chevron.set(Some(MountedRef(event.data())));
                     })),
@@ -390,7 +424,19 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
                 },
                 onpick: move |key: String| {
                     let mut page = page;
-                    pick_send(&mut page.write(), &key);
+                    let picked = pick(&mut page.write(), &key);
+                    match picked {
+                        Picked::Done => match page.peek().float {
+                            Float::SaveTemplate(_) => {
+                                mail_ui_kit::host::Host::focus_after_task(".tpl-name input");
+                            }
+                            // Its fields take the keyboard.
+                            Float::PickTime | Float::PickRemind => {}
+                            _ => to_text.set(true),
+                        },
+                        Picked::Keep => on_keep.call(()),
+                        Picked::Delete => on_delete.call(()),
+                    }
                 },
             }
         }
@@ -398,98 +444,6 @@ pub(super) fn SendButton(page: Signal<Page>, on_send: EventHandler<()>) -> Eleme
             Float::PickTime => rsx! { PickTime { page, anchor: chevron() } },
             Float::PickRemind => rsx! { PickRemind { page, anchor: chevron() } },
             _ => rsx! {},
-        }
-    }
-}
-
-/// The foot's ⋯ and its menu. Keep for Later and Delete Draft reach past the page, so the page
-/// hands in what they do.
-#[component]
-pub(super) fn MoreButton(
-    page: Signal<Page>,
-    on_keep: EventHandler<()>,
-    on_delete: EventHandler<()>,
-) -> Element {
-    let mut at = use_signal(|| None::<MountedRef>);
-    let open = page.read().float == Float::More;
-    // Asked of the client again only when the page's From account changes.
-    let from = use_memo(move || page.read().from.clone());
-    let delivery = use_resource(move || {
-        let from = from();
-        let client = mail_ui_kit::live::client();
-        async move { client.compose().can_ask_delivery_report(&from).await }
-    });
-    // Not read yet is not offered.
-    let delivery_offered = || delivery.read().unwrap_or(false);
-    let items = if open {
-        more_items(&page.read(), delivery_offered())
-    } else {
-        Vec::new()
-    };
-    // A choice made, the keyboard goes back to the text: asked once the menu has gone, after the
-    // menu has handed it to its opener.
-    let mut to_text = use_signal(|| false);
-    use_effect(move || {
-        if to_text() && page.read().float != Float::More {
-            to_text.set(false);
-            mail_ui_kit::host::Host::focus_next_frame(".c-body");
-        }
-    });
-    rsx! {
-        // A press on ⋯ leaves the keyboard where it was, in the text.
-        FocusOnPressScope { refuses: true,
-            Button {
-                bezel: Bezel::Toolbar,
-                size: ControlSize::Large,
-                image: ImagePosition::Only,
-                icon: Some(IconSource::Glyph(Icon::Ellipsis)),
-                label: MORE.to_owned(),
-                title: Some(MORE.to_owned()),
-                shown: Some(open),
-                common: Common {
-                    mounted: Some(EventHandler::new(move |event: MountedEvent| {
-                        at.set(Some(MountedRef(event.data())));
-                    })),
-                    ..Common::default()
-                },
-                onclick: move |_| {
-                    let mut page = page;
-                    let next = if open { Float::Closed } else { Float::More };
-                    page.write().float = next;
-                },
-            }
-        }
-        if open {
-            Menu::<String> {
-                placement: MenuPlacement::Popup,
-                anchor: anchor_at(at()),
-                items,
-                common: Common {
-                    aria_label: Some(copy::aria::MESSAGE_ACTIONS.to_owned()),
-                    ..Common::default()
-                },
-                onpick: move |key: String| {
-                    let mut page = page;
-                    let act = pick_more(&mut page.write(), &key);
-                    match act {
-                        More::Done => {
-                            if matches!(page.peek().float, Float::SaveTemplate(_)) {
-                                mail_ui_kit::host::Host::focus_after_task(".tpl-name input");
-                            } else {
-                                to_text.set(true);
-                            }
-                        }
-                        More::Keep => on_keep.call(()),
-                        More::Delete => on_delete.call(()),
-                    }
-                },
-                onclose: move |()| {
-                    let mut page = page;
-                    if page.peek().float == Float::More {
-                        page.write().float = Float::Closed;
-                    }
-                },
-            }
         }
     }
 }

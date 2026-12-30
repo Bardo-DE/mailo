@@ -1,4 +1,4 @@
-//! OpenPGP from the composer: ⋯ › Security and the Security row write the draft, what stands in the way is said in the
+//! OpenPGP from the composer: Send ▾ › Security and the Security row write the draft, what stands in the way is said in the
 //! warning bar before anything is queued, and a locked key is asked for there.
 
 use rand::SeedableRng;
@@ -134,15 +134,17 @@ async fn security_is_chosen_from_the_more_menu_and_drawn_only_while_set() {
     let markup = window.render();
     assert!(!markup.contains("data-row=\"security\""), "{markup}");
     let mut page = window.page();
-    window.dom.in_runtime(|| page.write().float = Float::More);
+    window
+        .dom
+        .in_runtime(|| page.write().float = Float::SendMenu);
     let markup = window.render();
     assert!(
         markup.contains(mail_ui_model::copy::menus::SECURITY),
-        "⋯ has no Security:\n{markup}"
+        "Send ▾ has no Security:\n{markup}"
     );
     window.dom.in_runtime(|| {
-        let act = crate::compose::composer::foot::pick_more(&mut page.write(), "security:pgp-sign");
-        assert_eq!(act, crate::compose::composer::foot::More::Done);
+        let act = crate::compose::composer::foot::pick(&mut page.write(), "security:pgp-sign");
+        assert_eq!(act, crate::compose::composer::foot::Picked::Done);
     });
     let markup = window.render();
     assert!(markup.contains("data-row=\"security\""), "{markup}");

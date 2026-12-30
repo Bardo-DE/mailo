@@ -1,7 +1,7 @@
-//! Asking for a read receipt: ⋯'s item, the row it shows while on, and the draft it saves.
+//! Asking for a read receipt: Send ▾'s item, the row it shows while on, and the draft it saves.
 
 use super::*;
-use crate::compose::composer::foot::pick_more;
+use crate::compose::composer::foot::pick;
 use crate::compose::composer::page::Float;
 use crate::compose::composer::receipt::{KEY, OFF_KEY};
 use crate::ui::fixtures::{click, seeded};
@@ -44,12 +44,17 @@ async fn asking_is_autosaved_shown_as_a_row_and_can_be_set_back_to_off() {
     assert!(!markup.contains("data-row=\"receipt\""), "{markup}");
 
     let mut page = window.page();
-    window.dom.in_runtime(|| page.write().float = Float::More);
+    window
+        .dom
+        .in_runtime(|| page.write().float = Float::SendMenu);
     let markup = window.render();
-    assert!(markup.contains(ASK), "⋯ has no receipt item:\n{markup}");
+    assert!(
+        markup.contains(ASK),
+        "Send ▾ has no receipt item:\n{markup}"
+    );
 
     window.dom.in_runtime(|| {
-        pick_more(&mut page.write(), KEY);
+        pick(&mut page.write(), KEY);
     });
     let markup = window.render();
     assert!(markup.contains("data-row=\"receipt\""), "{markup}");

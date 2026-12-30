@@ -1,5 +1,5 @@
 //! The composer's one protection choice: none, or OpenPGP, or S/MIME, each to sign, encrypt, or
-//! both. Chosen from the foot's ⋯ › Security; a Security row is drawn only while it is not None,
+//! both. Chosen from Send ▾ › Security; a Security row is drawn only while it is not None,
 //! and its menu sets it back.
 //!
 //! A message is protected one way or the other, never both — the two wrap the same content in
@@ -147,7 +147,7 @@ pub fn pick(page: &mut Page, key: &str) {
     page.float = Float::Closed;
 }
 
-/// Every choice as `(key, scheme, name, checked)`: what ⋯ › Security lists, a submenu per scheme.
+/// Every choice as `(key, scheme, name, checked)`: what Send ▾ › Security lists, a submenu per scheme.
 pub fn choices(
     protection: Protection,
 ) -> Vec<(&'static str, Option<&'static str>, &'static str, bool)> {
