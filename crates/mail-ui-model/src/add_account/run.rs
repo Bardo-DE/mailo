@@ -4,7 +4,7 @@
 //! [`run`] does one [`Job`] over [`Seams`] and says what came of it as [`Event`]s. Dropping it
 //! ends a browser sign-in that is waiting and frees its listener.
 
-use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Request, SignIn};
+use super::flow::{Auth, Event, Failure, Fault, Job, Looked, Mail, Request, SignIn};
 use mail_core::client::Client;
 use mail_core::client::Credential;
 use mail_core::client::Fault as Refusal;
@@ -32,8 +32,8 @@ pub type UrlSink = Arc<dyn Fn(&str) + Send + Sync>;
 /// to the sink before it waits. One signed in as anyone else is a failure. Dropping the future
 /// cancels the sign-in and frees its listener.
 pub type Authorize = dyn Fn(SignIn, UrlSink) -> Waiting<Result<Credential, String>> + Send + Sync;
-/// Add the account to mailo's client, its secret to the keyring.
-pub type Add = dyn Fn(Request) -> Waiting<Result<(), Failure>> + Send + Sync;
+/// Add the account to mailo's client, its secret to the keyring, and say whether it can get mail.
+pub type Add = dyn Fn(Request) -> Waiting<Result<Mail, Failure>> + Send + Sync;
 
 /// The sheet's reach into the world, handed in so tests reach nothing.
 #[derive(Clone)]
@@ -98,14 +98,14 @@ impl Seams {
 }
 
 /// [`Seams::add`] over the client.
-async fn add(client: Client, request: Request) -> Result<(), Failure> {
+async fn add(client: Client, request: Request) -> Result<Mail, Failure> {
     let Request {
         address,
         setup,
         password,
         signed,
     } = request;
-    client
+    let added = client
         .net()
         .add_with_password(
             &address,
@@ -134,7 +134,10 @@ async fn add(client: Client, request: Request) -> Result<(), Failure> {
                 detail: (fault != Fault::Keyring).then(|| why.to_string()),
             }
         })?;
-    Ok(())
+    Ok(match added.outcome.graph_refused() {
+        Some(why) => Mail::Refused(why),
+        None => Mail::Working,
+    })
 }
 
 /// Do `job`, saying each thing that comes of it to `tell`.
@@ -157,7 +160,8 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
             Event::Signed((seams.authorize)(whom, sink).await)
         }
         Job::Add(request) => match survive("adding an account", (seams.add)(request)).await {
-            Some(Ok(())) => Event::Added,
+            Some(Ok(Mail::Working)) => Event::Added,
+            Some(Ok(Mail::Refused(why))) => Event::MailRefused(why),
             Some(Err(failure)) => Event::Failed(failure),
             None => Event::Failed(Fault::Unsaved.into()),
         },

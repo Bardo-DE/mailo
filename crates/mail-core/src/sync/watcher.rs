@@ -199,8 +199,8 @@ pub async fn finished(mail: &Mail) -> BTreeMap<AccountId, Option<Timestamp>> {
 /// scheduler's end is the watch's.
 ///
 /// An account whose pass finished in another process since the last look (a window that signed
-/// it in) is told [`Event::SignedIn`]: a link here that stopped for want of a sign-in starts
-/// again, and any other link takes no notice.
+/// it in) is told [`Event::SignedIn`]: a link here that stopped, for want of a sign-in or for
+/// good, starts again, and any other link takes no notice.
 pub async fn follow(mut accounts: Accounts, mail: &Mail, tx: UnboundedSender<Note>) {
     let mut seen = finished(mail).await;
     while accounts.changed().await.is_ok() {

@@ -456,3 +456,90 @@ fn with_no_client_the_guide_opens_and_an_app_password_goes_to_the_providers_own_
     let (flow, _) = failed("microsoft", "ada@example.test", vec![Event::UseAppPassword]);
     assert!(matches!(flow.step, Step::Failed { .. }), "{:?}", flow.step);
 }
+
+/// An account that is here is signed in at the servers and under the user name it has: the form
+/// opens at its address, and the password is all that is asked.
+#[test]
+fn an_account_here_signs_in_again_at_its_own_servers() {
+    let at = "ada@example.test";
+    let manual = Manual {
+        imap: mail_domain::Endpoint {
+            host: "mail.hosting.test".to_owned(),
+            port: 1993,
+            tls: mail_domain::Tls::Implicit,
+        },
+        smtp: mail_domain::Endpoint {
+            host: "send.hosting.test".to_owned(),
+            port: 2465,
+            tls: mail_domain::Tls::Implicit,
+        },
+        login: Some("ada.login".to_owned()),
+    };
+    let here = presets::manual(at, &manual, jiff::Timestamp::now());
+    let mut flow =
+        Flow::new(Arc::default(), Some(at.to_owned())).signing_in_again(here.clone());
+    assert!(flow.signs_in_again(at));
+    assert!(
+        matches!(&flow.step, Step::SignIn { address, password: Some(_), .. } if address == at),
+        "{:?}",
+        flow.step
+    );
+    let mut todo = None;
+    for event in [password(SECRET), Event::Submit] {
+        (flow, todo) = flow.update(event, jiff::Timestamp::now());
+    }
+    let Some(Do::Start(Job::Add(request))) = todo else {
+        panic!("{todo:?}")
+    };
+    assert_eq!(request.setup, Setup::Discovered(Box::new(here)));
+}
+
+/// A provider that is known to turn passwords down says why, with its refusal and no other
+/// failure.
+#[test]
+fn a_refused_password_says_why_where_the_provider_is_known_for_it() {
+    for (fault, warned) in [(Fault::Refused, true), (Fault::Unreachable, false)] {
+        let events = send("google", "ada@gmail.com", None)
+            .into_iter()
+            .chain([
+                Event::Failed(Fault::NoClient.into()),
+                Event::UseAppPassword,
+                password(SECRET),
+                Event::Submit,
+                Event::Failed(fault.into()),
+            ]);
+        let (flow, _) = after(None, events);
+        let Step::Failed { warning, .. } = flow.step else {
+            panic!("{:?}", flow.step)
+        };
+        assert_eq!(
+            warning,
+            warned.then_some(PasswordWarning::Google),
+            "{fault:?}"
+        );
+    }
+}
+
+/// An account that was kept and then refused mail access is not said to have worked: the window
+/// stays on the failure, with why, and the account is taken in all the same.
+#[test]
+fn mail_refused_after_the_sign_in_is_a_failure_that_keeps_the_account() {
+    let why = "Consent is required";
+    let events = send("generic-imap", "ada@example.test", Some(SECRET))
+        .into_iter()
+        .chain([Event::Looked(Looked::Ask), Event::Submit])
+        .chain([Event::MailRefused(why.to_owned())]);
+    let (flow, todo) = after(None, events);
+    assert!(
+        matches!(&todo, Some(Do::Keep(address)) if address == "ada@example.test"),
+        "{todo:?}"
+    );
+    let Step::Failed { failure, .. } = &flow.step else {
+        panic!("{:?}", flow.step)
+    };
+    assert_eq!(
+        (failure.fault, failure.detail.as_deref()),
+        (Fault::MailRefused, Some(why))
+    );
+    assert!(failure.fault.retries());
+}

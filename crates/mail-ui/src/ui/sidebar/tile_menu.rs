@@ -1,11 +1,11 @@
-//! An account tile's right-click menu: Sync Now; Sign In Again… while the account waits for one;
-//! Remove from This Space, which may leave it in no Space; and Account Settings…. The All
+//! An account tile's right-click menu: Sync Now; Sign In Again… while the account waits for one,
+//! and always for one that signs in in the browser; Remove from This Space, which may leave it in no Space; and Account Settings…. The All
 //! tile's menu is Sync Now, for every account the Space shows. What the rows are is data
 //! ([`items`]); [`TileMenu`] draws them at the press and does the pick.
 
 use crate::ui::reauth::Reauth;
 use dioxus::prelude::*;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, AuthPlan};
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::space::{Handle, Member, with_member};
 use mail_ui_kit::view::Shell;
@@ -24,10 +24,13 @@ pub(super) enum Pick {
     Settings,
 }
 
-/// What the menu knows of the tile's account: whether it waits for a sign-in.
+/// What the menu knows of the tile's account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Standing {
+    /// It waits for a sign-in.
     pub signed_out: bool,
+    /// It signs in in the browser, where signing in again can grant what was not granted.
+    pub in_browser: bool,
 }
 
 /// The rows for a tile: the All tile's (`None`) or an account's.
@@ -38,7 +41,7 @@ pub(super) fn items(standing: Option<Standing>) -> Vec<MenuItem<Pick>> {
         return vec![sync];
     };
     let mut rows = vec![sync];
-    if standing.signed_out {
+    if standing.signed_out || standing.in_browser {
         rows.push(
             MenuItem::new(Pick::SignInAgain, copy::menus::SIGN_IN_AGAIN)
                 .with_image(MenuImage::Icon(Icon::Key)),
@@ -66,11 +69,25 @@ pub(super) fn TileMenu(
     at: Point,
     onclose: EventHandler<()>,
 ) -> Element {
+    let rows = mail_ui_kit::data::use_account_rows();
+    let row = account
+        .as_ref()
+        .and_then(|id| rows.read().iter().find(|row| row.id == *id).cloned());
     let standing = account.as_ref().map(|id| {
         let signed_out = try_consume_context::<Fetching>()
             .is_some_and(|fetching| fetching.needs().iter().any(|(need, _)| need == id));
-        Standing { signed_out }
+        let in_browser = row
+            .as_ref()
+            .is_some_and(|row| matches!(row.plan.auth, AuthPlan::OAuth { .. }));
+        Standing {
+            signed_out,
+            in_browser,
+        }
     });
+    // Whom to sign in from here: one that waits is asked about in the dialog instead.
+    let healthy = row
+        .filter(|_| standing.is_some_and(|standing| !standing.signed_out))
+        .map(|row| row.address);
     rsx! {
         Menu::<Pick> {
             placement: MenuPlacement::Context,
@@ -80,7 +97,12 @@ pub(super) fn TileMenu(
             common: Common { aria_label: Some(copy::aria::ACCOUNT_MENU.to_owned()), ..Common::default() },
             onpick: move |pick: Pick| {
                 onclose.call(());
-                picked(pick, shell, handle, account.clone());
+                match (&pick, &healthy) {
+                    (Pick::SignInAgain, Some(address)) => {
+                        crate::ui::add_account::again(address.clone());
+                    }
+                    _ => picked(pick, shell, handle, account.clone()),
+                }
             },
             onclose: move |()| onclose.call(()),
         }
@@ -140,7 +162,10 @@ mod tests {
         let cases = [
             (None, vec![Some((SyncNow, true))]),
             (
-                Some(Standing { signed_out: false }),
+                Some(Standing {
+                    signed_out: false,
+                    in_browser: false,
+                }),
                 vec![
                     Some((SyncNow, true)),
                     None,
@@ -150,7 +175,24 @@ mod tests {
                 ],
             ),
             (
-                Some(Standing { signed_out: true }),
+                Some(Standing {
+                    signed_out: false,
+                    in_browser: true,
+                }),
+                vec![
+                    Some((SyncNow, true)),
+                    Some((SignInAgain, true)),
+                    None,
+                    Some((RemoveFromSpace, true)),
+                    None,
+                    Some((Settings, true)),
+                ],
+            ),
+            (
+                Some(Standing {
+                    signed_out: true,
+                    in_browser: false,
+                }),
                 vec![
                     Some((SyncNow, true)),
                     Some((SignInAgain, true)),

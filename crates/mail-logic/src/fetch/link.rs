@@ -293,6 +293,16 @@ impl Link {
         }
     }
 
+    /// Whether this link shows a pass that finished after an account was signed in, its link
+    /// then being `then`. Until one has, a sign-in is not known to have worked.
+    pub fn passed_since(&self, then: &Link) -> bool {
+        match (self, then.resting()) {
+            (Link::Current { at, .. }, Link::Current { at: before, .. }) => at != before,
+            (Link::Current { .. }, _) => true,
+            _ => false,
+        }
+    }
+
     /// Whether a pass is running.
     pub fn is_busy(&self) -> bool {
         matches!(self, Link::Syncing { .. })
@@ -327,7 +337,12 @@ pub fn step(link: &Link, event: Event, now: Timestamp, every: Duration) -> (Link
             begin(link)
         }
         (Link::Waiting { until, .. }, Event::Tick) if now >= *until => begin(link),
-        (Link::NeedsSignIn { .. } | Link::NeedsAllow { .. }, Event::SignedIn) => begin(link),
+        // A new credential is worth a try for one that was given up on too: what it lacked may be
+        // a permission this sign-in has granted.
+        (
+            Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } | Link::Broken { .. },
+            Event::SignedIn,
+        ) => begin(link),
         (Link::Current { at, trouble, live }, Event::Live(now_live)) if *live != now_live => {
             let current = Link::Current {
                 at: *at,

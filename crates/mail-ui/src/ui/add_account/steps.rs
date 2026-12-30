@@ -5,6 +5,7 @@ use crate::ui::style::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
 use dioxus::prelude::*;
 use mail_core::client::provider::Provider;
+use mail_domain::presets::PasswordWarning;
 use mail_domain::providers::ProviderId;
 use mail_logic::password::Password;
 use mail_ui_kit::common::refusal;
@@ -50,8 +51,9 @@ pub(super) fn slug(step: &Step) -> &'static str {
     }
 }
 
-/// `step`, drawn; nothing once it is closed.
-pub(super) fn draw(step: &Step, choices: &[Choice], send: Callback<Event>) -> Element {
+/// `step`, drawn; nothing once it is closed. `again` when a failure is of an account that is
+/// here, being signed in again.
+pub(super) fn draw(step: &Step, choices: &[Choice], again: bool, send: Callback<Event>) -> Element {
     match step {
         Step::Providers { query, cursor } => list(choices, query, cursor.as_ref(), send),
         Step::SignIn {
@@ -87,8 +89,11 @@ pub(super) fn draw(step: &Step, choices: &[Choice], send: Callback<Event>) -> El
             }
         },
         Step::Failed {
-            choice, failure, ..
-        } => failed(choice, failure, send),
+            choice,
+            failure,
+            warning,
+            ..
+        } => failed(choice, failure, *warning, again, send),
         Step::Closed => rsx! {},
     }
 }
@@ -312,10 +317,23 @@ fn browser(choice: &Choice, page: &Page, send: Callback<Event>) -> Element {
     }
 }
 
-fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element {
+fn failed(
+    choice: &Choice,
+    failure: &Failure,
+    warning: Option<PasswordWarning>,
+    again: bool,
+    send: Callback<Event>,
+) -> Element {
+    let refused_mail = failure.fault == Fault::MailRefused;
+    let advice = warning.map(|warning| match warning {
+        PasswordWarning::Google => errors::GOOGLE_WANTS_APP_PASSWORD,
+        PasswordWarning::Microsoft365 => errors::MICROSOFT_REFUSES_PASSWORDS,
+    });
     let retries = failure.fault.retries();
     let no_client = failure.fault == Fault::NoClient;
     let title = match failure.fault {
+        Fault::MailRefused => titles::mail_refused(&spoken(choice)),
+        _ if again => titles::NOT_SIGNED_IN.to_owned(),
         Fault::Keyring => titles::not_finished(&spoken(choice)),
         _ => titles::not_added(&spoken(choice)),
     };
@@ -329,8 +347,16 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
                     // What the sentence leaves out: the server's own words.
                     p { class: css::add_account_detail, role: "alert", "{detail}" }
                 }
+                if let Some(advice) = advice {
+                    div { class: css::add_account_caption, role: "alert", {advice} }
+                }
             },
             actions: rsx! {
+                if refused_mail {
+                    // The account is kept: there is nothing to go back over or to cancel.
+                    Press { label: controls::DONE, event: Pressed::Cancel, send }
+                    Press { label: controls::TRY_AGAIN, answers: Answers::Return, landing: true, event: Pressed::Retry, send }
+                } else {
                 Press { label: controls::BACK, event: Pressed::Back, send }
                 if retries {
                     Press { label: controls::CANCEL, event: Pressed::Cancel, send }
@@ -344,6 +370,7 @@ fn failed(choice: &Choice, failure: &Failure, send: Callback<Event>) -> Element 
                     Press { label: controls::LEARN_MORE, answers: Answers::Return, landing: true, event: Pressed::OpenGuide, send }
                 } else {
                     Press { label: controls::DONE, answers: Answers::Return, landing: true, event: Pressed::Cancel, send }
+                }
                 }
             },
         }
@@ -634,6 +661,7 @@ fn sentence(fault: Fault, choice: &Choice) -> String {
         Fault::Unsaved => errors::ACCOUNT_NOT_SAVED,
         Fault::Keyring => errors::KEYRING_NOT_REACHED,
         Fault::Elsewhere => errors::ADDRESS_ELSEWHERE,
+        Fault::MailRefused => errors::MAIL_REFUSED,
     };
     said.to_owned()
 }

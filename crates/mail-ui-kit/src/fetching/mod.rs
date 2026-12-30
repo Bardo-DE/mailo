@@ -50,6 +50,9 @@ pub struct Fetching {
     folders: Signal<BTreeMap<(AccountId, String), FolderFetch>>,
     /// What each account's last pass offered beside its failure.
     offers: Signal<BTreeMap<AccountId, Offer>>,
+    /// The accounts signed in in this run that have had no finished pass since, each with its
+    /// link as it was then.
+    untried: Signal<BTreeMap<AccountId, Link>>,
     client: Signal<Client>,
     /// How fresh each account is judged to be besides its link, as the client keeps it read.
     paces: Memo<Snapshot<Vec<(AccountId, Pace)>>>,
@@ -84,7 +87,22 @@ impl Fetching {
 
     /// The credential of `account` was replaced.
     pub fn signed_in(&self, account: AccountId) {
+        // An account with no link yet has had no pass.
+        let then = self
+            .links
+            .peek()
+            .get(&account)
+            .cloned()
+            .unwrap_or(Link::Fresh);
+        let mut untried = self.untried;
+        untried.write().insert(account.clone(), then);
         self.send(account, Event::SignedIn);
+    }
+
+    /// Whether `account` was signed in in this run of the app and has had no finished pass since,
+    /// so that asking for a sign-in again has to say the last one did not help.
+    pub fn untried(&self, account: &AccountId) -> bool {
+        self.untried.read().contains_key(account)
     }
 
     /// Every link. Read in a component, it redraws when any of them moves.
@@ -355,6 +373,7 @@ pub fn use_fetching() -> Fetching {
     let offers = use_signal(|| first.offers.clone());
     let folders = use_signal(|| first.folders.clone());
     let ops = use_signal(BTreeMap::new);
+    let untried = use_signal(BTreeMap::new);
     let held = use_signal(|| client.clone());
     let paces = crate::live::use_live(move || {
         mail_core::client::query::Paces(links.read().keys().cloned().collect())
@@ -364,6 +383,7 @@ pub fn use_fetching() -> Fetching {
         ops,
         folders,
         offers,
+        untried,
         client: held,
         paces,
     });
@@ -394,8 +414,17 @@ fn follow(fetching: Fetching, now: &Fetched) {
         mut ops,
         mut folders,
         mut offers,
+        mut untried,
         ..
     } = fetching;
+    let passed = |id: &AccountId, then: &Link| {
+        now.links
+            .get(id)
+            .is_some_and(|link| link.passed_since(then))
+    };
+    if untried.peek().iter().any(|(id, then)| passed(id, then)) {
+        untried.write().retain(|id, then| !passed(id, then));
+    }
     if *links.peek() != now.links {
         let next: BTreeMap<AccountId, Operation> = now
             .links

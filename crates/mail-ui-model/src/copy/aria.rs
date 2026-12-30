@@ -45,6 +45,11 @@ pub const ALIASES: &str = "Aliases";
 pub const ADD_ACCOUNT: &str = "Add Account";
 /// The sync mark while an account in view waits for its sign-in: a press asks about it again.
 pub const SIGN_IN_AGAIN: &str = "Sign In Again";
+
+/// The button that signs one account in again, by its name.
+pub fn sign_in_again_to(name: &str) -> String {
+    format!("Sign In Again to {name}")
+}
 pub const FAVOURITES: &str = "Favourites";
 pub const PLACES: &str = "Places";
 pub const FOLDERS: &str = "Folders";

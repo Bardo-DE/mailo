@@ -38,6 +38,16 @@ pub fn needs_you(links: &[(AccountId, Link)]) -> Vec<(AccountId, Need)> {
         .collect()
 }
 
+/// The accounts that are stopped until a person does something, in the order of `links`, each
+/// with the reason when there is one: those [`needs_you`] names, and those given up on.
+pub fn stopped(links: &[(AccountId, Link)]) -> Vec<(AccountId, Option<String>)> {
+    links
+        .iter()
+        .filter(|(_, link)| Need::of(link).is_some() || matches!(link, Link::Broken { .. }))
+        .map(|(id, link)| (id.clone(), link.reason()))
+        .collect()
+}
+
 /// Whether every account's first pass has told what it found: no link is still at its
 /// beginning or on its way from there. Before that, "needs nothing" only means "not known yet".
 pub fn settled(links: &[(AccountId, Link)]) -> bool {
@@ -53,19 +63,24 @@ fn beginning(link: &Link) -> bool {
 }
 
 /// Who needs the person, as a root context every window shares, since only the first window
-/// has the links: it says here who is waiting, and a Settings window says here whom it is
-/// signing in, so that the first window tries that account again when the sign-in is done.
+/// has the links: it says here who is waiting and who is stopped, a Settings window says here
+/// whom it is signing in, and the Add Account window whom it has signed in, so that the first
+/// window tries that account again.
 #[derive(Clone)]
 pub struct Needing {
     waiting: Arc<watch::Sender<Vec<(AccountId, Need)>>>,
+    stopped: Arc<watch::Sender<Vec<(AccountId, Option<String>)>>>,
     signing: Arc<watch::Sender<Option<AccountId>>>,
+    signed: Arc<watch::Sender<Option<AccountId>>>,
 }
 
 impl Default for Needing {
     fn default() -> Self {
         Needing {
             waiting: Arc::new(watch::channel(Vec::new()).0),
+            stopped: Arc::new(watch::channel(Vec::new()).0),
             signing: Arc::new(watch::channel(None).0),
+            signed: Arc::new(watch::channel(None).0),
         }
     }
 }
@@ -88,6 +103,27 @@ impl Needing {
             }
             changed
         });
+    }
+
+    /// Say who is stopped now, and why. Heard only when it is not what was said before.
+    pub fn say_stopped(&self, stopped: Vec<(AccountId, Option<String>)>) {
+        self.stopped.send_if_modified(|held| {
+            let changed = *held != stopped;
+            if changed {
+                *held = stopped;
+            }
+            changed
+        });
+    }
+
+    /// A sign-in of `account` made in another window has been kept.
+    pub fn signed_in(&self, account: AccountId) {
+        self.signed.send_replace(Some(account));
+    }
+
+    /// What the first window hears each sign-in kept elsewhere through.
+    pub fn signed(&self) -> watch::Receiver<Option<AccountId>> {
+        self.signed.subscribe()
     }
 
     /// Who is waiting, as last said.
@@ -127,6 +163,30 @@ pub fn use_needs() -> Signal<Vec<(AccountId, Need)>> {
         }
     });
     needs
+}
+
+/// Who is stopped and why, for a window that has no links of its own, as [`use_needs`] is for
+/// who is waiting.
+pub fn use_stopped() -> Signal<Vec<(AccountId, Option<String>)>> {
+    let needing = try_consume_context::<Needing>();
+    let mut stopped = use_signal(|| {
+        needing
+            .as_ref()
+            .map(|needing| needing.stopped.borrow().clone())
+            // A window with no first window to ask knows of nobody stopped.
+            .unwrap_or_default()
+    });
+    use_future(move || {
+        let heard = needing.as_ref().map(|needing| needing.stopped.subscribe());
+        async move {
+            let Some(mut heard) = heard else { return };
+            while heard.changed().await.is_ok() {
+                let now = heard.borrow_and_update().clone();
+                stopped.set(now);
+            }
+        }
+    });
+    stopped
 }
 
 #[cfg(test)]

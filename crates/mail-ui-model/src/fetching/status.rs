@@ -1,8 +1,9 @@
 //! What mail fetching is doing, in a few words: the sidebar sync mark's tip and its warning.
 
 use crate::copy;
-use mail_core::client::fetch::{Count, Link, Live, Pause, Step};
+use mail_core::client::fetch::{Count, Link, Live, Pause, Step, Trouble};
 use mail_core::client::sync::fresh::{self, Freshness, Pace};
+use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::when::HourCycle;
 
 /// How much the line should draw the eye.
@@ -18,7 +19,8 @@ pub enum Tone {
 pub struct StatusLine {
     pub text: String,
     /// The line in the fewer words the sync mark's tip says it in, after "Sync ·": "3 min ago"
-    /// where the line says "Updated 3 minutes ago". The same as `text` for most lines.
+    /// where the line says "Updated 3 minutes ago". The same as `text` for most lines. It adds
+    /// why, for a line that says something is wrong and was given a reason.
     pub tip: String,
     /// Done and total, when something is being counted; the fraction to draw.
     pub progress: Option<(u32, u32)>,
@@ -157,9 +159,18 @@ fn trouble_rank(link: &Link) -> Option<u8> {
 }
 
 fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: HourCycle) -> StatusLine {
+    let because = |said: StatusLine| match link.reason() {
+        Some(why) => StatusLine {
+            tip: format!("{} \u{b7} {why}", said.tip),
+            ..said
+        },
+        None => said,
+    };
     match link {
-        Link::Broken { .. } => line("Can\u{2019}t fetch mail", Tone::Danger),
-        Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } => line("Sign-in needed", Tone::Warn),
+        Link::Broken { .. } => because(line(copy::status::CANNOT_FETCH, Tone::Danger)),
+        Link::NeedsSignIn { .. } | Link::NeedsAllow { .. } => {
+            because(line("Sign-in needed", Tone::Warn))
+        }
         Link::Waiting { until, why, .. } => {
             let what = match why {
                 Pause::Unreachable => "Offline".to_owned(),
@@ -187,11 +198,15 @@ fn updated(
     zone: &jiff::tz::TimeZone,
     clock: HourCycle,
 ) -> StatusLine {
-    let currents: Vec<(jiff::Timestamp, usize, Live)> = paced
+    let currents: Vec<(jiff::Timestamp, &[Trouble], Live)> = paced
         .iter()
         .filter_map(|(link, pace)| match link {
             Link::Current { at, trouble, live } => {
-                Some((pace.finished(link).unwrap_or(*at), trouble.len(), *live))
+                Some((
+                    pace.finished(link).unwrap_or(*at),
+                    trouble.as_slice(),
+                    *live,
+                ))
             }
             _ => None,
         })
@@ -212,22 +227,26 @@ fn updated(
             ago_short(oldest, now, zone, clock),
         ),
     };
-    let failed = currents
-        .iter()
-        .map(|(_, folders, _)| folders)
-        .sum::<usize>();
-    let suffix = match failed {
-        0 => None,
-        1 => Some("1 folder couldn\u{2019}t update".to_owned()),
-        n => Some(format!("{n} folders couldn\u{2019}t update")),
-    };
+    let troubles = || currents.iter().flat_map(|(_, trouble, _)| trouble.iter());
+    let first = troubles().next();
+    let folders = troubles().filter(|one| one.mailbox.is_some()).count();
+    let suffix = first.map(|_| match folders {
+        // The rules, the outbox or the folder list: the account's own, and no folder.
+        0 => copy::status::NOT_ALL_UPDATED.to_owned(),
+        1 => "1 folder couldn\u{2019}t update".to_owned(),
+        n => format!("{n} folders couldn\u{2019}t update"),
+    });
+    let why = first.and_then(|one| said(&one.said(), REASON_AT_MOST));
     match suffix {
         None => StatusLine {
             tip: short,
             ..line(base, Tone::Plain)
         },
         Some(suffix) => StatusLine {
-            tip: format!("{short} \u{b7} {suffix}"),
+            tip: match why {
+                Some(why) => format!("{short} \u{b7} {suffix} \u{b7} {why}"),
+                None => format!("{short} \u{b7} {suffix}"),
+            },
             ..line(format!("{base} \u{b7} {suffix}"), Tone::Warn)
         },
     }
@@ -301,7 +320,7 @@ mod tests {
 
     fn current(at: jiff::Timestamp, live: Live, folders: usize) -> Link {
         let one = Trouble {
-            mailbox: None,
+            mailbox: Some("Lists".into()),
             retry: Retry::Now,
             why: Some("x".into()),
         };
@@ -616,12 +635,66 @@ mod tests {
             (
                 t(3, 0),
                 1,
-                format!("{} \u{b7} 1 folder couldn\u{2019}t update", minutes_ago(3)),
+                format!(
+                    "{} \u{b7} 1 folder couldn\u{2019}t update \u{b7} x",
+                    minutes_ago(3)
+                ),
             ),
         ];
         for (now, folders, tip) in cases {
             let got = say(&[current(t(0, 0), Live::Polling, folders)], now);
             assert_eq!(got.tip, tip, "{}", got.text);
+        }
+    }
+
+    /// Trouble that is no folder's is not called one, and the tip says what it was.
+    #[test]
+    fn trouble_with_the_account_itself_is_not_called_a_folder() {
+        let link = Link::Current {
+            at: t(0, 0),
+            trouble: vec![Trouble {
+                mailbox: None,
+                retry: Retry::Now,
+                why: Some("The outbox could not be read.".into()),
+            }],
+            live: Live::Pushed,
+        };
+        let got = say(&[link], t(1, 0));
+        assert_eq!(
+            got.text,
+            format!("Up to date \u{b7} {}", crate::copy::status::NOT_ALL_UPDATED)
+        );
+        assert_eq!(
+            got.tip,
+            format!("{} \u{b7} The outbox could not be read", got.text)
+        );
+    }
+
+    /// A stopped account's tip says why; the line stays short.
+    #[test]
+    fn a_stopped_account_s_tip_says_why() {
+        let why = "AADSTS50173: the grant has expired.";
+        let cases = [
+            Link::NeedsSignIn {
+                why: why.into(),
+                first: First::No,
+            },
+            Link::NeedsAllow {
+                why: why.into(),
+                first: First::No,
+            },
+            Link::Broken {
+                why: why.into(),
+                first: First::No,
+            },
+        ];
+        for link in cases {
+            let got = say(std::slice::from_ref(&link), t(0, 0));
+            assert!(!got.text.contains("AADSTS"), "{}", got.text);
+            assert_eq!(
+                got.tip,
+                format!("{} \u{b7} AADSTS50173: the grant has expired", got.text)
+            );
         }
     }
 

@@ -113,6 +113,12 @@ pub fn signing_in_to(provider: &str) -> String {
 pub fn not_finished(provider: &str) -> String {
     format!("Couldn’t finish adding {provider}")
 }
+/// A sign-in of an account already here that did not work.
+pub const NOT_SIGNED_IN: &str = "Couldn’t sign in";
+/// Signed in, and then refused mail access.
+pub fn mail_refused(provider: &str) -> String {
+    format!("{provider} refused mail access")
+}
 pub fn not_added(provider: &str) -> String {
     format!("Couldn’t add {provider}")
 }

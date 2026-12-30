@@ -10,7 +10,7 @@ use mail_discover::{Failed, Found, Gap, Source};
 use mail_domain::presets;
 use mail_ui::ui::native::{AddAccountOpened, AddAccountWiring, add_account_root};
 use mail_ui_kit::appearance::WindowDirs;
-use mail_ui_model::add_account::flow::{Failure, Fault, Request};
+use mail_ui_model::add_account::flow::{Failure, Fault, Mail, Request};
 use mail_ui_model::add_account::run::{Seams, Waiting};
 use mail_ui_model::settings;
 use std::sync::{Arc, Mutex};
@@ -36,7 +36,7 @@ struct Log {
 /// How each seam answers.
 #[derive(Clone)]
 struct Script {
-    add: Result<(), Failure>,
+    add: Result<Mail, Failure>,
     /// A browser sign-in finishes when this is notified.
     release: Arc<Notify>,
     /// Whether a lookup finds servers: when it does not, the person types them.
@@ -52,7 +52,7 @@ struct Script {
 impl Default for Script {
     fn default() -> Self {
         Script {
-            add: Ok(()),
+            add: Ok(Mail::Working),
             release: Arc::new(Notify::new()),
             found: true,
             client: true,
@@ -102,7 +102,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
         Box::pin(async move { found })
     };
     let (s, l) = (script.clone(), log.clone());
-    let add = move |request: Request| -> Waiting<Result<(), Failure>> {
+    let add = move |request: Request| -> Waiting<Result<Mail, Failure>> {
         l.setups
             .lock()
             .unwrap()

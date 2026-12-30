@@ -14,8 +14,8 @@ use mail_domain::OAuthIssuer;
 use mail_domain::providers::Providers;
 use mail_logic::account::Mode;
 use mail_ui_kit::add_account::direct::{
-    AddPick, AddRow, DirectSignIns, Entry, Retry, SignInDirectly, Signing, add_menu, entry,
-    entry_for_plan, offered, picked, rows, told,
+    AddPick, AddRow, DirectSignIns, Entry, Retry, SignInDirectly, SignedIn, Signing, add_menu,
+    entry, entry_for_plan, offered, picked, rows, told,
 };
 use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
 use std::sync::{Arc, Mutex};
@@ -186,6 +186,14 @@ fn an_added_provider_with_a_sign_in_page_is_in_the_menu() {
     );
 }
 
+/// A sign-in that was made, with nothing refused.
+fn you() -> SignedIn {
+    SignedIn {
+        address: "you@example.test".to_owned(),
+        refused: None,
+    }
+}
+
 /// What the toast says at the end, and what its button offers.
 #[test]
 fn the_toast_says_how_it_ended_in_plain_words() {
@@ -196,21 +204,38 @@ fn the_toast_says_how_it_ended_in_plain_words() {
     type Case<'a> = (
         &'a str,
         Mode,
-        Result<String, SignInError>,
+        Result<SignedIn, SignInError>,
         Option<(&'a str, Option<Retry>)>,
     );
     let cases: Vec<Case> = vec![
         (
             "added",
             Mode::Add,
-            Ok("you@example.test".to_owned()),
+            Ok(you()),
             Some(("Added you@example.test", None)),
         ),
         (
             "signed in again",
             again.clone(),
-            Ok("you@example.test".to_owned()),
+            Ok(you()),
             Some(("Signed in to you@example.test", None)),
+        ),
+        (
+            "signed in, and refused mail access",
+            Mode::Add,
+            Ok(SignedIn {
+                refused: Some("Consent is required".to_owned()),
+                ..you()
+            }),
+            Some((
+                "Signed in to you@example.test, but Microsoft refused mail access: Consent is \
+                 required",
+                Some(Retry::Direct {
+                    issuer: google.clone(),
+                    mode: again.clone(),
+                    join: Join::OnScreen,
+                }),
+            )),
         ),
         (
             "closed in the browser",
@@ -249,7 +274,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
 struct Fake {
     clients: ClientRegistry,
     asked: Mutex<Vec<(OAuthIssuer, Mode)>>,
-    end: Mutex<Option<tokio::sync::oneshot::Sender<Result<String, SignInError>>>>,
+    end: Mutex<Option<tokio::sync::oneshot::Sender<Result<SignedIn, SignInError>>>>,
 }
 
 impl Fake {
@@ -390,7 +415,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     // The browser comes back: the account is in the store and the toast says so.
     keep_account(&store, "you@example.test").await;
     let end = fake.end.lock().unwrap().take().expect("the sign-in waits");
-    end.send(Ok("you@example.test".to_owned())).unwrap();
+    end.send(Ok(you())).unwrap();
     let mut page = String::new();
     for _ in 0..10 {
         settle_quiet_seen(&mut dom).await;
@@ -456,7 +481,7 @@ async fn added_joining(join: Join) -> String {
     settle_quiet_seen(&mut dom).await;
     keep_account(&store, "you@example.test").await;
     let end = fake.end.lock().unwrap().take().expect("the sign-in waits");
-    end.send(Ok("you@example.test".to_owned())).unwrap();
+    end.send(Ok(you())).unwrap();
     let mut page = String::new();
     for _ in 0..10 {
         settle_quiet_seen(&mut dom).await;

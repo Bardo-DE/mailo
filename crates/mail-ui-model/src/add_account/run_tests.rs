@@ -29,7 +29,7 @@ struct Log {
 struct Script {
     lookup: Result<(), Failed>,
     jmap: Result<String, String>,
-    add: Result<(), Failure>,
+    add: Result<Mail, Failure>,
     client: bool,
     /// A browser sign-in finishes when this is notified; `None` refuses it.
     release: Arc<Notify>,
@@ -41,7 +41,7 @@ impl Default for Script {
         Script {
             lookup: Ok(()),
             jmap: Err("no jmap".to_owned()),
-            add: Ok(()),
+            add: Ok(Mail::Working),
             client: true,
             release: Arc::new(Notify::new()),
             signed_in: Ok(()),
@@ -86,7 +86,7 @@ fn seams(script: &Script, log: &Arc<Log>) -> Seams {
     let client = script.client;
     let s = script.clone();
     let l = log.clone();
-    let add = move |request: Request| -> Waiting<Result<(), Failure>> {
+    let add = move |request: Request| -> Waiting<Result<Mail, Failure>> {
         let Request {
             address,
             password,
@@ -164,6 +164,7 @@ impl Sheet {
                     }
                     Some(Do::OpenPage(url)) => self.opened.push(url),
                     Some(Do::Close(added)) => self.closed = Some(added),
+                    Some(Do::Keep(address)) => self.kept = Some(address),
                     None => {}
                 }
                 next = match self.flow.waits() {
