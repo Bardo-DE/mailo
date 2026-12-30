@@ -49,6 +49,8 @@ const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
 const HASTEN_SEND: &str = include_str!("../sql/outbox/hasten_send.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
+const SET_SENT_COPY: &str = include_str!("../sql/outbox/set_sent_copy.sql");
+const IS_SENT_COPY: &str = include_str!("../sql/outbox/is_sent_copy.sql");
 const SET_BEGUN: &str = include_str!("../sql/outbox/set_begun.sql");
 const BEGUN: &str = include_str!("../sql/outbox/begun.sql");
 const LEFT_ACCOUNTS: &str = include_str!("../sql/outbox/left_accounts.sql");
@@ -302,6 +304,24 @@ pub async fn get(reads: &mut impl Reads, id: OutboxId) -> Result<Option<Entry>, 
         Some(row) => Ok(Some(entry_of(reads, &row).await?)),
         None => Ok(None),
     }
+}
+
+/// Writes down that entry `id`, an upload, is the copy of a message that was sent.
+pub async fn set_sent_copy(write: &mut Write, id: OutboxId) -> Result<(), StoreError> {
+    sqlx::query(SET_SENT_COPY)
+        .bind(id.as_i64())
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
+/// Whether entry `id` is the upload of a sent message's copy ([`set_sent_copy`]).
+pub async fn is_sent_copy(reads: &mut impl Reads, id: OutboxId) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar::<_, bool>(IS_SENT_COPY)
+        .bind(id.as_i64())
+        .fetch_optional(reads.connection())
+        .await?
+        .is_some_and(|sent| sent))
 }
 
 /// Writes down that an attempt of an entry has begun, or that it was stopped before the server had

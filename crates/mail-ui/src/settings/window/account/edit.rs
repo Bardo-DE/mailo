@@ -242,11 +242,18 @@ pub fn FolderRoles(row: AccountRow) -> Element {
             for (role, label) in ROLES {
                 {
                     let picked = picks.iter().find(|(had, _)| *had == role).map(|(_, path)| path.clone());
-                    let automatic = match &picked {
-                        Some(_) => said::automatic(None),
-                        None => said::automatic(observed.as_ref().and_then(|roles| roles.path(role))),
+                    // A pick the server no longer lists is said as missing; the server's own
+                    // folder plays the role meanwhile, which Automatic names.
+                    let missing = picked.clone().filter(|path| !paths.contains(path));
+                    let automatic = match (&picked, &missing) {
+                        (Some(_), None) => said::automatic(None),
+                        _ => said::automatic(observed.as_ref().and_then(|roles| roles.path(role))),
                     };
                     let mut items = vec![MenuItem::new(None, automatic)];
+                    items.extend(missing.map(|path| {
+                        let label = said::missing(&path);
+                        MenuItem::new(Some(path), label)
+                    }));
                     items.extend(paths.iter().map(|path| MenuItem::new(Some(path.clone()), path.clone())));
                     let account = row.id.clone();
                     rsx! {

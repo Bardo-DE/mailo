@@ -952,8 +952,8 @@ fn ServerOnly(shell: Signal<Shell>) -> Element {
     }
 }
 
-/// What was asked of the servers of the accounts shown and did not happen there: undone here, and
-/// said until the person puts it away.
+/// What did not happen for the accounts shown ([`mail_core::client::query::NotDone`]), said until
+/// the person puts it away.
 #[component]
 fn NotDone(shell: Signal<Shell>) -> Element {
     let kept = mail_ui_kit::live::use_live(move || {
@@ -966,12 +966,18 @@ fn NotDone(shell: Signal<Shell>) -> Element {
     let Some(newest) = kept.first() else {
         return rsx! {};
     };
-    let ids: Vec<_> = kept.iter().map(|one| one.id).collect();
+    // Refused changes are said together. With anything else among them the newest is said
+    // alone, so that nothing is put away unread.
+    let said = match kept.iter().all(|one| one.kind == Missed::Change) {
+        true => kept.len(),
+        false => 1,
+    };
+    let ids: Vec<_> = kept.iter().take(said).map(|one| one.id).collect();
     rsx! {
         InlineBanner {
             severity: Severity::Warn,
-            text: copy::status::not_done_on_server(kept.len(), newest.subject.as_deref()),
-            detail: Some(TextLine::from(newest.why.clone())),
+            text: copy::status::not_done(&newest.kind, said, newest.subject.as_deref()),
+            detail: (!newest.why.is_empty()).then(|| TextLine::from(newest.why.clone())),
             common: classed(css::list_said),
             onclose: move |()| {
                 let ticket = mail_ui_kit::live::client()

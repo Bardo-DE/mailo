@@ -32,6 +32,8 @@ const PLACEHOLDER: &str = include_str!("../sql/folder/placeholder.sql");
 const RELEASE_ROLE: &str = include_str!("../sql/folder/release_role.sql");
 const PICK_ROLE: &str = include_str!("../sql/folder/pick_role.sql");
 const RESTORE_ROLE: &str = include_str!("../sql/folder/restore_role.sql");
+const PICKS: &str = include_str!("../sql/folder/picks.sql");
+const YIELD_ROLE: &str = include_str!("../sql/folder/yield_role.sql");
 const RENAME: &str = include_str!("../sql/folder/rename.sql");
 const REMOVE: &str = include_str!("../sql/folder/remove.sql");
 const PROVIDER_LABELS: &str = include_str!("../sql/folder/provider_labels.sql");
@@ -99,7 +101,8 @@ pub async fn id_of(
         .await?)
 }
 
-/// Which path plays which role on `account`.
+/// Which path plays which role on `account`, of the folders the server lists. A picked folder it
+/// does not list plays none until it is listed again.
 pub async fn roles(reads: &mut impl Reads, account: &AccountId) -> Result<FolderRoles, StoreError> {
     let rows = sqlx::query(ROLES)
         .bind(account.as_str())
@@ -113,7 +116,24 @@ pub async fn roles(reads: &mut impl Reads, account: &AccountId) -> Result<Folder
     Ok(FolderRoles(roles))
 }
 
-/// The folder the person picked for `role` on `account`, if they did.
+/// The role the person picked each folder of `account` for, with its path, listed or not.
+pub async fn picks(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<(MailboxRole, String)>, StoreError> {
+    let rows = sqlx::query(PICKS)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            let role = role_from(&row.try_get::<String, _>("role")?)?;
+            Ok((role, row.try_get("path")?))
+        })
+        .collect()
+}
+
+/// The folder the person picked for `role` on `account`, if they did and the server lists it.
 pub(crate) async fn picked_path(
     reads: &mut impl Reads,
     account: &AccountId,
@@ -132,6 +152,11 @@ pub async fn put(
     account: &AccountId,
     folder: &Folder,
 ) -> Result<(), StoreError> {
+    sqlx::query(YIELD_ROLE)
+        .bind(account.as_str())
+        .bind(&folder.path)
+        .execute(write.connection())
+        .await?;
     upsert(write, account, folder).await?;
     write.touch(Areas::FOLDERS);
     Ok(())
@@ -159,7 +184,8 @@ pub async fn hold(write: &mut Write, account: &AccountId, path: &str) -> Result<
 }
 
 /// Replaces the account's folders with the server's listing. A folder the listing no longer has
-/// goes, with whatever hangs on it, unless the person picked its role: it is kept, unlisted. So
+/// goes, with whatever hangs on it, unless the person picked its role: it is kept, unlisted, and
+/// meanwhile the server's own folder of that role plays it. So
 /// does the label the server mirrored it as, once no message has it.
 ///
 /// A folder takes the role the caller found for it unless the person picked it for another, and

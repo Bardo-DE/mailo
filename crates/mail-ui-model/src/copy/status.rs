@@ -2,6 +2,8 @@
 //!
 //! Case: Sentence case, as short as says it ("Updated 3 minutes ago").
 
+use mail_domain::Missed;
+
 /// Between two names on a line of recipients.
 pub const LIST_SEPARATOR: &str = ", ";
 
@@ -49,6 +51,36 @@ pub fn not_done_on_server(count: usize, subject: Option<&str>) -> String {
         (1, None) => "A change did not happen on the mail server".to_owned(),
         (count, _) => format!("{count} changes did not happen on the mail server"),
     }
+}
+
+/// Over the list, what did not happen: the newest, about the message called `subject`, if it has
+/// one. `count` is how many refused changes are said together; anything else is said one at a
+/// time.
+pub fn not_done(missed: &Missed, count: usize, subject: Option<&str>) -> String {
+    let about = subject.map(mail_domain::subject_or_none);
+    match (missed, about) {
+        (Missed::Change, _) => not_done_on_server(count, subject),
+        (Missed::SentCopy, Some(about)) => {
+            format!("The copy of “{about}” is in Sent on this computer only")
+        }
+        (Missed::SentCopy, None) => "A sent copy is on this computer only".to_owned(),
+        (Missed::Forward, Some(about)) => format!("Couldn’t forward “{about}”"),
+        (Missed::Forward, None) => "Couldn’t forward a message".to_owned(),
+        (Missed::Reply, Some(about)) => format!("Couldn’t reply to “{about}”"),
+        (Missed::Reply, None) => "Couldn’t reply to a message".to_owned(),
+        (Missed::Unreadable { folder, count }, _) => unreadable(folder, *count),
+    }
+}
+
+/// How many messages of the folder at `folder` could not be read. An account held as one mailbox
+/// has no folder to name.
+fn unreadable(folder: &str, count: u64) -> String {
+    let within = match folder {
+        mail_domain::JMAP_ALL => String::new(),
+        inbox if inbox.eq_ignore_ascii_case("INBOX") => " in Inbox".to_owned(),
+        path => format!(" in {path}"),
+    };
+    format!("{}{within} couldn’t be read", messages(count))
 }
 
 /// What Apply Rules did.
@@ -468,6 +500,10 @@ pub mod account {
             Some(path) => format!("Automatic ({path})"),
             None => "Automatic".to_owned(),
         }
+    }
+    /// A folder picked for a use that the server no longer lists, in the folder's pop-up.
+    pub fn missing(path: &str) -> String {
+        format!("{path} (missing)")
     }
     /// What the ⓘ beside Keep Labels on the Server says: what it shares, and what it leaves out.
     pub const KEEP_LABELS_HELP: &str = "Writes each label to the server as a keyword, so other mail programs on this account see it. Names are shared as they are spelled, with spaces and accents turned into underscores or left out.";

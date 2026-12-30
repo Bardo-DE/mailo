@@ -350,6 +350,19 @@ pub enum RuleError {
     /// A reply template was named and the account has none like it.
     #[error("no template {0:?}")]
     NoTemplate(String),
+    /// A rule's forward names something that is not one address.
+    #[error("{0:?} is not an address to forward to")]
+    NotAnAddressToForwardTo(String),
+    /// The message a rule was to send for has no bytes here.
+    #[error("the message has not been downloaded")]
+    NotDownloaded,
+    /// The message a held forward was of has been deleted.
+    #[error("the message was deleted before it could be forwarded")]
+    MessageGone,
+    #[error("its attachments are over {limit}")]
+    ForwardTooLarge { limit: String },
+    #[error("an attachment could not be read")]
+    ForwardAttachment,
     #[error("the server answered a status request with something else")]
     StatusExpected,
     #[error("{0:?} is not an address to block")]

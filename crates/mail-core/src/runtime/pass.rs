@@ -185,7 +185,7 @@ pub async fn settle(
     id: OutboxId,
     how: Settle,
     now: Timestamp,
-) -> Result<Settled, StoreError> {
+) -> Result<Settled, RuntimeError> {
     let mut write = store.write().await?;
     let settled = settle_in(&mut write, account, id, how, None, now).await?;
     write.commit().await?;
@@ -218,7 +218,7 @@ async fn settle_in(
     how: Settle,
     kept: Option<MessageId>,
     now: Timestamp,
-) -> Result<Settled, StoreError> {
+) -> Result<Settled, RuntimeError> {
     let submitted = outbox::get(write, id)
         .await?
         .and_then(|entry| match entry.op {
@@ -236,6 +236,13 @@ async fn settle_in(
         }),
         Settle::InPart { .. } => None,
     };
+    if let Settle::Failed {
+        retry: Retry::Fatal | Retry::Unanswered,
+        ..
+    } = &how
+    {
+        keep_refused_copy(write, account, id, now).await?;
+    }
     let settled = outbox::settle(write, id, how, now).await?;
     match &settled {
         Settled::Done(op) => {
@@ -263,6 +270,28 @@ async fn settle_in(
         draft::set_state(write, draft, &state, now).await?;
     }
     Ok(settled)
+}
+
+/// Keeps here, in Sent, the copy that entry `id` was to upload, when that is what it is and it is
+/// about to be given up: its bytes go with the entry.
+async fn keep_refused_copy(
+    write: &mut mail_store::Write,
+    account: &AccountId,
+    id: OutboxId,
+    now: Timestamp,
+) -> Result<(), RuntimeError> {
+    let Some(entry) = outbox::get(write, id).await? else {
+        return Ok(());
+    };
+    let ProtoOp::Append { raw, date, .. } = entry.op else {
+        return Ok(());
+    };
+    if entry.superseded || !outbox::is_sent_copy(write, id).await? {
+        return Ok(());
+    }
+    let copy = crate::read::blob(write, &raw).await?;
+    crate::runtime::assemble::sent(write, account.clone(), copy, date.unwrap_or(now)).await?;
+    Ok(())
 }
 
 /// What the server's confirmation of `op` also does here.

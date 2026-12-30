@@ -1,9 +1,12 @@
-//! Rules and the vacation reply: the tables `rule`, `rule_replied` and `vacation`. Local rows;
+//! Rules and the vacation reply: the tables `rule`, `rule_replied`, `held_forward` and
+//! `vacation`. Local rows;
 //! a server's copy is a Sieve script built from them. A rule's filter and actions, and a
 //! vacation, are read back whole and evaluated in Rust.
 
 use jiff::Timestamp;
-use mail_domain::{AccountId, AfterMatch, Rule, RuleAction, RuleId, RuleState, Vacation};
+use mail_domain::{
+    AccountId, AfterMatch, MessageId, Rule, RuleAction, RuleId, RuleState, Vacation,
+};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -22,9 +25,82 @@ const SET_STATE: &str = include_str!("../sql/rule/set_state.sql");
 const REMOVE: &str = include_str!("../sql/rule/remove.sql");
 const REPLIED_AT: &str = include_str!("../sql/rule/replied_at.sql");
 const REPLIED_PUT: &str = include_str!("../sql/rule/replied_put.sql");
+const HOLD_FORWARD: &str = include_str!("../sql/rule/hold_forward.sql");
+const HELD_FORWARDS: &str = include_str!("../sql/rule/held_forwards.sql");
+const RELEASE_FORWARD: &str = include_str!("../sql/rule/release_forward.sql");
 const VACATION_GET: &str = include_str!("../sql/rule/vacation_get.sql");
 const VACATION_PUT: &str = include_str!("../sql/rule/vacation_put.sql");
 const VACATION_REMOVE: &str = include_str!("../sql/rule/vacation_remove.sql");
+
+/// A rule's forward that waits for attachments the server still has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldForward {
+    pub id: HeldForwardId,
+    pub account: AccountId,
+    /// `None` once the message has been deleted.
+    pub message: Option<MessageId>,
+    /// The address it goes to.
+    pub to: String,
+    /// The message's subject, to say what was not forwarded.
+    pub subject: String,
+}
+
+/// Which held forward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HeldForwardId(i64);
+
+/// Holds a forward of `message`, called `subject`, to `to`. One already held for the two stays.
+pub async fn hold_forward(
+    write: &mut Write,
+    account: &AccountId,
+    message: MessageId,
+    to: &str,
+    subject: &str,
+) -> Result<(), StoreError> {
+    sqlx::query(HOLD_FORWARD)
+        .bind(account.as_str())
+        .bind(codec::id_blob(message.as_uuid()))
+        .bind(to)
+        .bind(subject)
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
+/// The forwards `account` holds, oldest first.
+pub async fn held_forwards(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<Vec<HeldForward>, StoreError> {
+    sqlx::query(HELD_FORWARDS)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?
+        .iter()
+        .map(|row| {
+            Ok(HeldForward {
+                id: HeldForwardId(row.try_get("id")?),
+                account: account.clone(),
+                message: row
+                    .try_get::<Option<Vec<u8>>, _>("message")?
+                    .map(|bytes| crate::message::message_id(&bytes))
+                    .transpose()?,
+                to: row.try_get("recipient")?,
+                subject: row.try_get("subject")?,
+            })
+        })
+        .collect()
+}
+
+/// Lets go of a held forward, and says whether it was still held: of two that would make it, one
+/// is told so.
+pub async fn release_forward(write: &mut Write, id: HeldForwardId) -> Result<bool, StoreError> {
+    let done = sqlx::query(RELEASE_FORWARD)
+        .bind(id.0)
+        .execute(write.connection())
+        .await?;
+    Ok(done.rows_affected() > 0)
+}
 
 /// The account's rules in the order they run: by position, then by name.
 pub async fn list(reads: &mut impl Reads, account: &AccountId) -> Result<Vec<Rule>, StoreError> {

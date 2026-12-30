@@ -5,7 +5,8 @@ use crate::runtime::ImapEngine;
 use crate::runtime::courier::PartBudget;
 use crate::runtime::{GraphEngine, JmapEngine, Pop3Engine, RuntimeError, SyncReport};
 use jiff::Timestamp;
-use mail_domain::{AccountCaps, MailboxRef};
+use mail_domain::{AccountCaps, MailboxRef, MessageId, Section};
+use mail_proto::ProtoError;
 use mail_store::Store;
 use tokio_util::sync::CancellationToken;
 
@@ -79,6 +80,17 @@ pub trait Driven {
         budget: usize,
         report: &mut SyncReport,
     ) -> Result<(), RuntimeError>;
+
+    /// Fetch one attachment of `message` that was left on the server, for an engine that leaves
+    /// any.
+    async fn part(
+        &mut self,
+        _message: MessageId,
+        _section: &Section,
+        _cancel: &CancellationToken,
+    ) -> Result<(), RuntimeError> {
+        Err(ProtoError::Unsupported("fetching part of a message".to_owned()).into())
+    }
 
     /// The attachments a body fetch left on the server, for one that leaves any.
     async fn parts(
@@ -178,6 +190,15 @@ impl Driven for ImapEngine {
     ) -> Result<(), RuntimeError> {
         *report = self.fetch_bodies(mailbox, cancel, now, budget).await?;
         Ok(())
+    }
+
+    async fn part(
+        &mut self,
+        message: MessageId,
+        section: &Section,
+        cancel: &CancellationToken,
+    ) -> Result<(), RuntimeError> {
+        self.fetch_part(message, section, cancel).await.map(drop)
     }
 
     async fn parts(

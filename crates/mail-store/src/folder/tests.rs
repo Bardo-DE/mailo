@@ -205,6 +205,52 @@ async fn a_picked_folder_the_server_does_not_list_is_kept_unlisted_and_an_unpick
     ));
 }
 
+#[tokio::test]
+async fn a_picked_folder_that_is_gone_leaves_its_role_to_the_servers_until_it_is_back() {
+    let (_dir, store, ada) = ada().await;
+    let servers = listed(
+        &ada,
+        "Sent",
+        Some(SpecialUse::Sent),
+        Some(MailboxRole::Sent),
+    );
+    let mine = listed(&ada, "Mine", None, None);
+    let both = [servers.clone(), mine.clone()];
+    committed!(store, w => replace_listing(&mut w, &ada, &both).await.unwrap());
+    committed!(store, w => pick_role(&mut w, &ada, MailboxRole::Sent, Some("Mine")).await.unwrap());
+
+    let sent = async || {
+        let mut read = store.read().await.unwrap();
+        let roles = roles(&mut read, &ada).await.unwrap();
+        roles.path(MailboxRole::Sent).map(str::to_owned)
+    };
+    committed!(store, w => replace_listing(&mut w, &ada, std::slice::from_ref(&servers)).await.unwrap());
+    assert_eq!(sent().await.as_deref(), Some("Sent"));
+    let mut read = store.read().await.unwrap();
+    assert_eq!(
+        picks(&mut read, &ada).await.unwrap(),
+        [(MailboxRole::Sent, "Mine".to_owned())],
+        "the pick is kept"
+    );
+    assert_eq!(
+        picked_path(&mut read, &ada, MailboxRole::Sent).await.unwrap(),
+        None
+    );
+    drop(read);
+
+    committed!(store, w => replace_listing(&mut w, &ada, &both).await.unwrap());
+    assert_eq!(sent().await.as_deref(), Some("Mine"));
+
+    // Made again outside a listing: the pick takes its role back, one folder to a role.
+    committed!(store, w => replace_listing(&mut w, &ada, std::slice::from_ref(&servers)).await.unwrap());
+    committed!(store, w => put(&mut w, &ada, &mine.folder).await.unwrap());
+    assert_eq!(sent().await.as_deref(), Some("Mine"));
+
+    // With no folder of the server's own, the role is nobody's.
+    committed!(store, w => replace_listing(&mut w, &ada, &[]).await.unwrap());
+    assert_eq!(sent().await, None);
+}
+
 fn paths_of(all: Vec<StoredFolder>) -> Vec<String> {
     all.into_iter().map(|f| f.folder.path).collect()
 }
