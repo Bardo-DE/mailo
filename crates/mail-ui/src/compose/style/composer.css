@@ -58,7 +58,7 @@
 }
 .c-title {
   display: flex;
-  width: 100%;
+  margin: 0 var(--s-10);
   font-family: var(--font-display);
   font-size: var(--fs-subject);
   font-weight: 700;
@@ -66,13 +66,11 @@
 }
 /* the header lines (`props::Line`): each label starts on the pane's leading edge, where the
    subject and the body start, in one column as wide as the widest label ("Security"), no colons,
-   and every value from the same x. The one hairline is
-   under them all, header | body, as the reader's is. */
+   and every value from the same x. The message's box starts under them, as the reader's does. */
 .c-props {
   padding: var(--s-12) var(--s-18);
   display: grid;
   gap: var(--s-2);
-  border-bottom: var(--hair) solid var(--line-soft);
 }
 .c-pin {
   display: flex;
@@ -102,13 +100,17 @@
   min-width: 0;
   max-width: 100%;
 }
-/* the document: one surface, like writing a letter, set as the reader sets a message (its frame's
-   14 px, 1.5 and paragraph gap in `reading::html_sheet`), so what is written is what is read */
+/* The message is one box, the reader's (`.message-page`): its edge, its corners and its inset, so
+   what is written is where it is read. Its text is set as the reader's frame sets it (14 px, 1.5
+   and the paragraph gap in `reading::html_sheet`). */
 .c-main {
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+  margin: 0 var(--s-10) var(--s-10);
   padding: var(--s-16) var(--s-18) var(--s-18);
+  border: var(--hair) solid var(--line-soft);
+  border-radius: var(--r-media);
   background: var(--surface);
 }
 /* Why something was not done, over the body: as far from it as from the header above. */
@@ -475,8 +477,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-8);
-  padding: var(--s-10) var(--s-18);
-  border-top: var(--hair) solid var(--line-soft);
+  padding: 0 var(--s-18) var(--s-10);
   flex-wrap: wrap;
 }
 /* Send and its ▾: the one filled button, then a plain chevron beside it, as the ⋯ and Attach are plain */
@@ -502,15 +503,14 @@
 .inline-reply .c-body {
   min-height: 90px;
 }
-/* files dragged in from a file manager: the page says it takes them, and lights under them */
-.cpage[data-drop="accepts"],
-.inline-reply[data-drop="accepts"] {
-  box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft);
+/* Files dragged in from a file manager: the message's box says it takes them, and its edge
+   lights under them. The lines over it stay as they are, though files let go on them are taken as well. */
+[data-drop="accepts"] .c-main {
+  border-color: var(--accent-soft);
 }
-.cpage[data-drop="target"],
-.inline-reply[data-drop="target"] {
-  box-shadow: inset 0 0 0 var(--s-2) var(--accent-text);
-  background: var(--accent-soft);
+[data-drop="target"] .c-main {
+  border-color: var(--accent-text);
+  box-shadow: inset 0 0 0 var(--s-2) var(--accent-soft);
 }
 /* undo send: the SendPill, at the bottom right of the window where the UI kit puts a toast. While
    it is up the toast stands over it; while a message is written both stand above the composer's

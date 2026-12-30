@@ -82,6 +82,20 @@ pub(super) fn use_drop_target(page: Signal<Page>) -> FileDropHandle {
     })
 }
 
+/// Take the drag on the page itself while its files are over `target`: the page's `ondragover`.
+///
+/// The window asks both the UI kit's drop board and the page whether a drop is taken, the page
+/// last, and tells the platform no where nothing on the page says yes.
+pub(super) fn take_drag(target: &FileDropHandle, event: &DragEvent) {
+    match target.place() {
+        DropState::Target => {
+            event.prevent_default();
+            event.data_transfer().set_drop_effect("copy");
+        }
+        DropState::Idle | DropState::Source | DropState::Accepts => {}
+    }
+}
+
 /// The picture on the clipboard, `png`, shown in the body at the caret: a paste the surface
 /// brought nothing for (`mail_ui_kit::pasted_image`). Called from a paste, in a task.
 pub(super) async fn paste_image(mut page: Signal<Page>, png: Vec<u8>) {

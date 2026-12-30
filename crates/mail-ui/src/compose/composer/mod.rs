@@ -454,6 +454,7 @@ fn PageView(
             class: root,
             "data-drop": target.drop_attr(),
             onmounted: move |event| target.mounted(event),
+            ondragover: move |event| attach::take_drag(&target, &event),
             onkeydown: move |event: KeyboardEvent| {
                 // A key pressed while an input method composes is the input method's.
                 if event.is_composing() {
