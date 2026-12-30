@@ -7,7 +7,8 @@ use jiff::tz::TimeZone;
 use mail_core::compose::NewMessage;
 use mail_core::{CoreError, Mail, StoreError};
 use mail_domain::{
-    AccountId, Address, DraftId, Filter, MailboxRole, Message, MessageId, ReplyScope, ThreadId,
+    AccountId, Address, DraftId, Filter, MailboxRole, Message, MessageId, ReplyScope, Retry,
+    ThreadId,
 };
 use mail_logic::attachment_text::{self, Limits};
 use std::sync::Arc;
@@ -190,15 +191,32 @@ impl<H: Host> Desk<H> {
         let end = held.messages.len().saturating_sub(skip);
         let earlier = end.saturating_sub(MESSAGES_MOST);
         let mut messages = Vec::with_capacity(end - earlier);
-        // One that could not be downloaded says why; the rest are not tried, one wait after another.
+        // Newest first, as those matter most. A server that could not be reached is not waited for
+        // again; a message with a trouble of its own keeps no other from being downloaded.
         let mut unreached = None;
-        for &id in &held.messages[earlier..end] {
-            if unreached.is_none() {
-                unreached = self.mail.sync().ensure_body(id).await.err();
-            }
+        for &id in held.messages[earlier..end].iter().rev() {
+            let missing = match &unreached {
+                Some(why) => Some(String::clone(why)),
+                None => match self.mail.sync().ensure_body(id).await {
+                    Ok(()) => None,
+                    Err((Retry::Fatal, why)) => Some(why),
+                    Err((
+                        Retry::Now
+                        | Retry::After(_)
+                        | Retry::NeedsReauth
+                        | Retry::NeedsGrant
+                        | Retry::Unanswered,
+                        why,
+                    )) => {
+                        unreached = Some(why.clone());
+                        Some(why)
+                    }
+                },
+            };
             let message = self.message(&open, id).await?;
-            messages.push(Read::of(&message, unreached.as_ref().map(|(_, why)| why)));
+            messages.push(Read::of(&message, missing.as_ref()));
         }
+        messages.reverse();
         Ok(Conversation::of(account, &held.summary, messages, earlier))
     }
 

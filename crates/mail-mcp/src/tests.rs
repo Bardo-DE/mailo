@@ -4,7 +4,7 @@ use crate::{Host, serve};
 use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
-    AccountId, Attachment, Body, DraftId, Fetched, Ingest, Inline, IsDefault, MailboxRef,
+    AccountId, Attachment, Body, DraftId, Fetched, Ingest, Inline, IsDefault, MailboxRef, Message,
     MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse, UidValidity,
 };
 use mail_logic::compose::Writing;
@@ -172,28 +172,27 @@ async fn letter(store: &Store, n: u128, subject: &str, text: &str) {
         content: PartContent::Held(file),
         inline: Inline::Attached,
     }];
-    letter_of(store, n, u32::try_from(n).unwrap(), subject, body, files).await;
+    let uid = u32::try_from(n).unwrap();
+    keep(store, n, uid, from_ada(uid, subject, body, files)).await;
 }
 
-/// Message `uid` from Ada in account `n`'s inbox, holding `body` and `files`.
-async fn letter_of(
-    store: &Store,
-    n: u128,
-    uid: u32,
-    subject: &str,
-    body: Body,
-    files: Vec<Attachment>,
-) {
-    let account = account(n);
-    let raw = body.raw().unwrap();
-    let id = RfcMessageId::parse(&format!("letter{uid}@example.test")).unwrap();
+/// Message `uid` from Ada, holding `body` and `files`.
+fn from_ada(uid: u32, subject: &str, body: Body, files: Vec<Attachment>) -> Message {
     let mut message =
         mail_domain::testing::message(u128::from(uid), "ada@example.test", subject, "");
+    message.body = body;
+    message.attachments = files;
+    message
+}
+
+/// `message`, kept as the `uid`th of account `n`'s inbox.
+async fn keep(store: &Store, n: u128, uid: u32, mut message: Message) {
+    let account = account(n);
+    let raw = message.body.raw().unwrap();
+    let id = RfcMessageId::parse(&format!("letter{uid}@example.test")).unwrap();
     message.account = account.clone();
     message.key = MessageKey::Rfc(id.clone());
     message.rfc_message_id = Some(id);
-    message.body = body;
-    message.attachments = files;
     let ingest = Ingest {
         mailbox: MailboxRef {
             account: account.clone(),
@@ -229,6 +228,7 @@ async fn letter_of(
 async fn the_tools_read_and_draft_and_no_more() {
     let mut assistant = Assistant::connect().await;
     let listed = assistant.request("tools/list", json!({})).await;
+    assert!(!listed.to_string().contains("\"format\""), "{listed}");
     let tools: Vec<(&str, bool)> = listed["tools"]
         .as_array()
         .unwrap()
@@ -336,7 +336,8 @@ async fn a_message_of_html_alone_is_read_without_its_hidden_characters() {
         <p>Your code is <b>48\u{202e}21\u{e0041}</b> \u{1f469}\u{200d}\u{1f4bb}</p>\r\n";
     let raw = seed::put_blob(&assistant.store, raw.as_bytes()).await;
     let body = Body::Present { text: None, raw };
-    letter_of(&assistant.store, 1, 3, "Sign in", body, vec![]).await;
+    let message = from_ada(3, "Sign in", body, vec![]);
+    keep(&assistant.store, 1, 3, message).await;
     let found = assistant
         .does("search_mail", json!({ "search": "subject:sign" }))
         .await;
@@ -345,10 +346,47 @@ async fn a_message_of_html_alone_is_read_without_its_hidden_characters() {
         .does("read_conversation", json!({ "conversation": thread }))
         .await;
     let text = read["messages"][0]["text"].as_str().unwrap();
+    // Nor in what a reply quotes of it.
+    let message = &read["messages"][0]["message"];
+    let reply = assistant
+        .does(
+            "draft_reply",
+            json!({ "message": message, "text": "Thanks" }),
+        )
+        .await;
+    let quoted = reply["text"].as_str().unwrap();
+    assert!(quoted.contains("Your code is 4821"), "{quoted:?}");
     assert!(
         text.contains("Your code is 4821 \u{1f469}\u{200d}\u{1f4bb}"),
         "{text:?}"
     );
+}
+
+/// A long conversation comes its newest part first, each part in the order it was written.
+#[tokio::test]
+async fn a_long_conversation_is_read_a_part_at_a_time() {
+    let mut assistant = Assistant::connect().await;
+    let thread = mail_domain::testing::message(10, "ada@example.test", "", "").thread;
+    for uid in 10_u32..32 {
+        let raw = seed::put_blob(&assistant.store, &uid.to_le_bytes()).await;
+        let text = Some(format!("number {uid}"));
+        let mut message = from_ada(uid, "Plans", Body::Present { text, raw }, vec![]);
+        message.thread = thread;
+        keep(&assistant.store, 1, uid, message).await;
+    }
+    for (skip, numbers, earlier) in [(0, 12..32, 2), (20, 10..12, 0), (99, 0..0, 0)] {
+        let asked = json!({ "conversation": thread.to_string(), "skip": skip });
+        let read = assistant.does("read_conversation", asked).await;
+        let texts: Vec<&str> = read["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| message["text"].as_str().unwrap())
+            .collect();
+        let expected: Vec<String> = numbers.map(|uid| format!("number {uid}")).collect();
+        assert_eq!(texts, expected, "skipping {skip}");
+        assert_eq!(read["earlier"], earlier, "skipping {skip}");
+    }
 }
 
 /// Switching the last account off counts from the next call, on a connection already open.

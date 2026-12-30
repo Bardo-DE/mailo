@@ -3,7 +3,7 @@
 
 use crate::Host;
 use crate::desk::{Desk, Letter, Refused};
-use crate::shown::{Accounts, Conversation, FileText, Found, Kept, Opened};
+use crate::shown::{Accounts, Conversation, FileText, Found, Kept, Opened, plain};
 use mail_domain::{DraftId, MessageId, ReplyScope, ThreadId};
 use rmcp::handler::server::wrapper::{Json, Parameters};
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
@@ -21,6 +21,7 @@ Nothing here sends: the person reads a draft in mailo and presses Send.";
 const ROWS: u32 = 20;
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(transform = plain)]
 struct Search {
     /// Words to find, with any of from:ada to:bob subject:"spring cover" label:travel in:inbox
     /// in:sent is:unread is:starred has:attachment before:2026-01-31 after:2026-01-01
@@ -32,6 +33,7 @@ struct Search {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(transform = plain)]
 struct Conversational {
     /// From search_mail
     conversation: String,
@@ -41,6 +43,7 @@ struct Conversational {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(transform = plain)]
 struct Attached {
     /// From read_conversation
     message: String,
