@@ -35,6 +35,14 @@ pub enum SyncError {
         said: String,
         login_has_domain: bool,
     },
+    /// The server mail is sent through was reached and would not take the sign-in, in its own
+    /// words, where the incoming one took it.
+    #[error("The server for sending refused the sign-in as {login} ({host}): {said}")]
+    SendingRefused {
+        host: String,
+        login: String,
+        said: String,
+    },
     /// The incoming server could not be reached to try the sign-in: nothing answered, or it would
     /// not finish the handshake. Not a refusal, so the person is not told the password was wrong.
     #[error("{host} could not be reached: {source}")]

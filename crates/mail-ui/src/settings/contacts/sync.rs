@@ -118,9 +118,10 @@ fn consent_said(why: &ConsentError) -> String {
         ConsentError::OtherAccount { asked, signed } => {
             errors::contacts_other_account(asked, signed)
         }
-        ConsentError::Browser(why) | ConsentError::Network(why) | ConsentError::Store(why) => {
-            errors::contacts_not_turned_on(why)
-        }
+        ConsentError::Browser(why)
+        | ConsentError::Network(why)
+        | ConsentError::Store(why)
+        | ConsentError::Refused(why) => errors::contacts_not_turned_on(why),
     }
 }
 

@@ -47,6 +47,7 @@ const STALE_UPLOADS: &str = include_str!("../sql/outbox/stale_uploads.sql");
 const UPLOAD_WAITS: &str = include_str!("../sql/outbox/upload_waits.sql");
 const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
 const HASTEN_SEND: &str = include_str!("../sql/outbox/hasten_send.sql");
+const UNPARK: &str = include_str!("../sql/outbox/unpark.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
 const SET_BEGUN: &str = include_str!("../sql/outbox/set_begun.sql");
@@ -381,6 +382,24 @@ pub async fn hasten_uploads(
     now: Timestamp,
 ) -> Result<(), StoreError> {
     let done = sqlx::query(HASTEN_UPLOADS)
+        .bind(account.as_str())
+        .bind(codec::millis(now))
+        .execute(write.connection())
+        .await?;
+    if done.rows_affected() > 0 {
+        write.touch(Areas::OUTBOX);
+    }
+    Ok(())
+}
+
+/// Has every entry of `account` parked for the person to sign in or allow Mail again
+/// ([`Settled::Parked`]) go at `now`: what they have just done is what it waited for.
+pub async fn unpark(
+    write: &mut Write,
+    account: &AccountId,
+    now: Timestamp,
+) -> Result<(), StoreError> {
+    let done = sqlx::query(UNPARK)
         .bind(account.as_str())
         .bind(codec::millis(now))
         .execute(write.connection())

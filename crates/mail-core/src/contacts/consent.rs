@@ -7,7 +7,8 @@
 //! there, and mail goes on as before.
 
 use super::sources::{account_credential, new_id, new_source, offered};
-use crate::account::{AccountError, oauth_client};
+use crate::account::direct::refusal;
+use crate::account::{AccountError, file_sign_in, oauth_client};
 use crate::error::CoreError;
 use crate::mail::{ContactOps, Mail};
 use mail_auth::authorize::{SignInFault, identity_scopes, sign_in_told, whoami};
@@ -40,6 +41,9 @@ pub enum ConsentError {
     NoClient,
     #[error("sign-in cancelled")]
     Declined,
+    /// The issuer would not let the sign-in be made, in its own words.
+    #[error("the sign-in was refused: {0}")]
+    Refused(String),
     #[error("the sign-in took too long")]
     TimedOut,
     /// The sign-in came back without the permission to read contacts.
@@ -184,7 +188,8 @@ async fn sign_in(
         biased;
         Some(why) = refused.recv() => return Err(ConsentError::Browser(why)),
         signed = signing => signed.map_err(|fault| match fault {
-            SignInFault::Declined(_) => ConsentError::Declined,
+            SignInFault::Declined(said) if said.by_the_person() => ConsentError::Declined,
+            SignInFault::Declined(said) => ConsentError::Refused(refusal(&said.to_string())),
             SignInFault::TimedOut => ConsentError::TimedOut,
             other => ConsentError::Network(other.to_string()),
         })?,
@@ -232,13 +237,16 @@ async fn sign_in(
                 })?;
         }
     }
-    mail.vault()
-        .set(
-            &mail_auth::Entry::new(&owner.id, mail_auth::Slot::IncomingPassword),
-            &credential,
-        )
-        .await
-        .map_err(stored)
+    file_sign_in(
+        mail.store(),
+        &mail.vault(),
+        &owner.id,
+        &owner.plan,
+        &credential,
+        now,
+    )
+    .await
+    .map_err(stored)
 }
 
 impl ContactOps<'_> {

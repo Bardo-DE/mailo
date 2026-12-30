@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use mail_auth::authorize::{SignInFault, Whom, identity_scopes, sign_in_told, whoami};
-use mail_domain::AuthPlan;
 use mail_domain::presets::{self, Preset};
+use mail_domain::{AccountPlan, AuthPlan};
 
 use mail_auth::ClientRegistry;
 use mail_domain::OAuthIssuer;
@@ -24,7 +24,9 @@ use mail_store::Store;
 
 use mail_logic::account::Mode;
 
-use super::{Added, Credentials, Receive, Requested, Setup, add_receiving, oauth_client};
+use super::{
+    Added, Credentials, Receive, Requested, Setup, add_receiving, oauth_client, with_current_scopes,
+};
 use crate::environment::Environment;
 
 /// Why a direct sign-in ended without an account. Each says itself in plain words
@@ -40,6 +42,9 @@ pub enum SignInError {
     /// The person closed or denied the sign-in on the issuer's page.
     #[error("Sign-in cancelled")]
     Declined,
+    /// The issuer would not let the sign-in be made, in its own words.
+    #[error("Couldn't sign in: {0}")]
+    Refused(String),
     /// The sign-in was cancelled here, before the browser came back.
     #[error("Sign-in cancelled")]
     Cancelled,
@@ -161,7 +166,7 @@ async fn attempt(
     // signed in again (a Microsoft account that reads through Graph keeps doing so).
     let kept = match &mode {
         Mode::Add => None,
-        Mode::Again { address } => Some(stored(store, address, issuer, &fresh).await?),
+        Mode::Again { address } => Some(stored(store, address, provider, issuer, &fresh).await?),
     };
     let scopes = match &kept {
         Some(preset) => scopes_of(&preset.plan.auth),
@@ -219,9 +224,9 @@ async fn attempt(
             None => whom.address,
             Some((address, theirs)) => {
                 let asks_here =
-                    matches!(&theirs, AuthPlan::OAuth { issuer: own, .. } if own == issuer);
+                    matches!(&theirs.auth, AuthPlan::OAuth { issuer: own, .. } if own == issuer);
                 if asks_here
-                    && scopes_of(&theirs)
+                    && scopes_of(&with_current_scopes(theirs, provider).auth)
                         .iter()
                         .any(|scope| !scopes.contains(scope))
                 {
@@ -271,8 +276,8 @@ async fn attempt(
 }
 
 /// The address `whom`'s account is here under already, whichever of its names that is, and how it
-/// signs in.
-async fn here(store: &Store, whom: &Whom) -> Result<Option<(String, AuthPlan)>, SignInError> {
+/// is set up.
+async fn here(store: &Store, whom: &Whom) -> Result<Option<(String, AccountPlan)>, SignInError> {
     let accounts = async {
         let mut read = store.read().await?;
         mail_store::account::list(&mut read).await
@@ -282,7 +287,7 @@ async fn here(store: &Store, whom: &Whom) -> Result<Option<(String, AuthPlan)>, 
         .map_err(|why| SignInError::Store(why.to_string()))?;
     Ok(accounts
         .into_iter()
-        .map(|account| (account.plan.address, account.plan.auth))
+        .map(|account| (account.plan.address.clone(), account.plan))
         .find(|(address, _)| whom.is(address)))
 }
 
@@ -293,11 +298,13 @@ fn is_its_own(provider: &Provider, address: &str) -> bool {
         .is_some_and(|(_, domain)| provider.claims(&domain.to_lowercase()).is_some())
 }
 
-/// The account at `address` as stored, as the preset it was added from: its plan, and what its
-/// server was last seen to support (or the issuer's expectation, before it ever connected).
+/// The account at `address` as stored, as the preset it was added from: its plan, asking for what
+/// `provider` asks for now, and what its server was last seen to support (or the issuer's
+/// expectation, before it ever connected).
 async fn stored(
     store: &Store,
     address: &str,
+    provider: &Provider,
     issuer: &OAuthIssuer,
     fresh: &(dyn Fn(&str) -> Result<Preset, SignInError> + Sync),
 ) -> Result<Preset, SignInError> {
@@ -323,7 +330,7 @@ async fn stored(
         None => fresh(&address)?.expected_caps,
     };
     Ok(Preset {
-        plan,
+        plan: with_current_scopes(plan, provider),
         expected_caps,
     })
 }
@@ -347,10 +354,18 @@ pub(crate) fn with_identity(mut scopes: Vec<String>, issuer: &OAuthIssuer) -> Ve
     scopes
 }
 
+/// An issuer's words about a sign-in it refused, fit to show.
+pub(crate) fn refusal(words: &str) -> String {
+    mail_logic::fetch::said(words, mail_logic::fetch::REASON_AT_MOST)
+        // Words that say nothing once cleaned: the refusal itself is still said.
+        .unwrap_or_else(|| "the provider refused it".to_owned())
+}
+
 /// The runtime's fault as the person's reason.
 fn fault(fault: SignInFault) -> SignInError {
     match fault {
-        SignInFault::Declined(_) => SignInError::Declined,
+        SignInFault::Declined(said) if said.by_the_person() => SignInError::Declined,
+        SignInFault::Declined(said) => SignInError::Refused(refusal(&said.to_string())),
         SignInFault::TimedOut => SignInError::TimedOut,
         other => SignInError::Network(other.to_string()),
     }

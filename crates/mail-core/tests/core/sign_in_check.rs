@@ -383,4 +383,113 @@ async fn an_account_is_added_only_with_a_password_its_server_takes() {
         held().await.by_address("ada@example.test").is_some(),
         "one already here stays"
     );
+    // As it was: the password the server takes is still the one kept.
+    for slot in [
+        mail_auth::Slot::IncomingPassword,
+        mail_auth::Slot::OutgoingPassword,
+    ] {
+        let kept = secrets.get(&mail_auth::Entry::new(&account_of(&store).await, slot));
+        assert_eq!(
+            kept.await.unwrap(),
+            Credential::Password(SecretText::new("right".to_owned())),
+            "{slot:?}"
+        );
+    }
+}
+
+/// The id the added account was given.
+async fn account_of(store: &Store) -> AccountId {
+    let mut read = store.read().await.unwrap();
+    account::by_address(&mut read, "ada@example.test")
+        .await
+        .unwrap()
+        .unwrap()
+        .id
+}
+
+/// An SMTP server that greets, lists `AUTH PLAIN` and refuses every sign-in. The port it listens
+/// on, and the lines it was sent.
+async fn refusing_smtp() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = heard.clone();
+    tokio::spawn(async move {
+        while let Ok((sock, _)) = listener.accept().await {
+            let kept = kept.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = sock.into_split();
+                let mut lines = BufReader::new(read).lines();
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the fake server's client may have hung up first"
+                )]
+                let _ = write.write_all(b"220 ready\r\n").await;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    kept.lock().unwrap().push(line.clone());
+                    let reply = match line.split_whitespace().next() {
+                        Some("EHLO") => "250-here\r\n250 AUTH PLAIN\r\n",
+                        _ => "535 5.7.8 Not with that password\r\n",
+                    };
+                    if write.write_all(reply.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, heard)
+}
+
+/// The server mail is sent through is asked too, and its refusal says which one refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_password_the_sending_server_refuses_is_said_to_be_its_refusal() {
+    let incoming = serve().await;
+    let (port, heard) = refusing_smtp().await;
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let mut preset = preset(on_port(incoming), Username::Literal("ada".to_owned()));
+    preset.plan.outgoing = Outgoing::Smtp(Endpoint {
+        host: "127.0.0.1".to_owned(),
+        port,
+        tls: Tls::Plaintext,
+    });
+    preset.plan.auth = AuthPlan::Password {
+        username: Username::Literal("ada".to_owned()),
+        sasl: vec![SaslMech::Plain],
+    };
+    let setup = mail_logic::account::Setup::Discovered(Box::new(preset));
+    let refused = mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+        .with_vault(mail_auth::Vault::in_memory())
+        .with_environment(mail_core::Environment {
+            password: Some("right".to_owned()),
+            ..Default::default()
+        })
+        .accounts()
+        .add(
+            mail_core::account::Requested {
+                address: "ada@example.test",
+                manual: Some(&setup),
+                microsoft: false,
+                graph: false,
+                receive: mail_core::account::Receive::Usual,
+            },
+            &|_| {},
+        )
+        .await
+        .expect_err("the sending server refuses it");
+    let said = refused.to_string();
+    assert!(said.starts_with("The server for sending refused"), "{said}");
+    assert!(said.contains("Not with that password"), "{said}");
+    let heard = heard.lock().unwrap().clone();
+    assert!(
+        heard.iter().all(|line| !line.starts_with("MAIL")),
+        "{heard:?}"
+    );
+    assert!(
+        crate::support::accounts(&store)
+            .await
+            .by_address("ada@example.test")
+            .is_none()
+    );
 }

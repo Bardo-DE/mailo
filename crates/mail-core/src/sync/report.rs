@@ -141,6 +141,18 @@ impl Pauses for mail_auth::CredentialError {
                 ..
             } => Pause::Unreachable,
             mail_auth::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,
+            mail_auth::CredentialError::Vault(why)
+                if matches!(
+                    mail_auth::SecretTrouble::of_vault(why),
+                    mail_auth::SecretTrouble::Unreachable(_)
+                ) =>
+            {
+                Pause::Keyring
+            }
+            // What the token endpoint said, where it said something.
+            mail_auth::CredentialError::Exchange {
+                said: Some(said), ..
+            } => Pause::busy(said),
             _ => Pause::ServerBusy { said: None },
         }
     }

@@ -185,6 +185,36 @@ async fn removing_an_account_forgets_every_slot_of_it_through_delete_account() {
     }
 }
 
+#[tokio::test]
+async fn removing_an_account_forgets_the_passwords_of_its_address_books() {
+    use crate::contacts::sources::{new_id, new_source, secret_key};
+    use mail_auth::SecretText;
+    use mail_store::contact::{self, SourceKind};
+    let secrets = mail_auth::Vault::in_memory();
+    let (_dir, store) = two_accounts(&secrets).await;
+    let gone = account_of(&store, GONE).await;
+    let source = new_source(
+        new_id(),
+        SourceKind::Server {
+            url: "https://dav.example.test/".to_owned(),
+            account: Some(gone.clone()),
+            login: Some("ada".to_owned()),
+        },
+    );
+    let key = secret_key(&source.id).unwrap();
+    secrets
+        .set(&key, &Credential::Password(SecretText::new("x")))
+        .await
+        .unwrap();
+    let mut write = store.write().await.unwrap();
+    contact::put_source(&mut write, &source).await.unwrap();
+    write.commit().await.unwrap();
+
+    remove(&store, &secrets, gone).await.unwrap();
+
+    assert!(secrets.get(&key).await.is_err());
+}
+
 /// A message on its way holds the account's turn: the removal waits for it, and is not said to
 /// have happened while it could still go out.
 #[tokio::test]

@@ -5,7 +5,7 @@
 
 use crate::clients::{OAuthClient, Whose};
 use crate::loopback::Loopback;
-use crate::{Credential, CredentialError, LoopbackError, oauth};
+use crate::{Credential, CredentialError, Declined, LoopbackError, oauth};
 use jiff::Timestamp;
 use mail_domain::OAuthIssuer;
 use mail_net::NetError;
@@ -49,10 +49,10 @@ pub async fn sign_in_within(
 /// differently: the person said no, nobody came back, or something else stopped it.
 #[derive(Debug, thiserror::Error)]
 pub enum SignInFault {
-    /// The issuer sent the browser back with an error: the person denied the sign-in or closed
-    /// it on the issuer's page. What the issuer said.
+    /// The issuer sent the browser back with an error: the person said no, or the issuer did
+    /// ([`Declined::by_the_person`]).
     #[error("authorization declined: {0}")]
-    Declined(String),
+    Declined(Declined),
     /// No browser came back before the wait ran out.
     #[error("the sign-in did not complete: {}", LoopbackError::TimedOut)]
     TimedOut,
@@ -69,7 +69,7 @@ impl From<SignInFault> for CredentialError {
     /// (`Secrets`), except what failed on its own.
     fn from(fault: SignInFault) -> Self {
         match fault {
-            SignInFault::Declined(why) => CredentialError::Declined(why),
+            SignInFault::Declined(said) => CredentialError::Declined(said.to_string()),
             SignInFault::TimedOut => CredentialError::Unfinished(LoopbackError::TimedOut),
             SignInFault::Unfinished(other) => CredentialError::Unfinished(other),
             SignInFault::Failed(error) => error,
@@ -95,7 +95,7 @@ pub async fn sign_in_told(
         .code(&page.state, wait)
         .await
         .map_err(|fault| match fault {
-            LoopbackError::Refused(why) => SignInFault::Declined(why),
+            LoopbackError::Refused(said) => SignInFault::Declined(said),
             LoopbackError::TimedOut => SignInFault::TimedOut,
             other => SignInFault::Unfinished(other),
         })?;

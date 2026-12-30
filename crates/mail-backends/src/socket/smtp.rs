@@ -66,6 +66,27 @@ impl Smtp {
         })
     }
 
+    /// Sign in as `address` and say goodbye, sending nothing. A refused sign-in is
+    /// [`ProtoError::AuthRejected`].
+    pub async fn check_sign_in(
+        &self,
+        address: &str,
+        cancel: &CancellationToken,
+    ) -> Result<(), Error> {
+        let nothing = Letter {
+            raw: Vec::new(),
+            mail_from: address.to_owned(),
+            rcpt_to: vec![address.to_owned()],
+            delivery: DeliveryReport::Unrequested,
+        };
+        let submission = self.submission(&nothing).await?;
+        let Endpoint { host, port, tls } = &self.server;
+        let mut transport = Transport::connect(host, *port, *tls).await?;
+        let mut session = SmtpSession::sign_in_only(submission);
+        drive(&mut session, &mut transport, cancel).await?;
+        Ok(())
+    }
+
     /// `letter` as this server is given it, signed in with the credential held now.
     async fn submission(&self, letter: &Letter) -> Result<Submission, Error> {
         let credential = self.tokens.current(Token::Sending).await?;

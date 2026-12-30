@@ -914,3 +914,38 @@ async fn declining_the_contacts_permission_leaves_mail_as_it_was() {
         .unwrap());
     assert!(sources.is_empty(), "{sources:?}");
 }
+
+/// A tenant or a registration that will not allow the sign-in answers `access_denied` too, and
+/// says why: that is not the person cancelling, and its words are what they are told.
+#[tokio::test]
+async fn a_refusal_the_issuer_explains_is_told_in_its_words() {
+    let (port, _) = issuer("you@example.test").await;
+    let (_dir, store) = seed::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let saved = mail_auth::clients::registry_of(vec![client(OAuthIssuer::Google, port)]);
+    let browse = browser(
+        Arc::default(),
+        Some("/?error=access_denied&error_description=Not+for+this+organisation&state={state}"),
+    );
+    let ended = sign_in_with(
+        OAuthIssuer::Google,
+        Mode::Add,
+        Direct {
+            store: &store,
+            secrets: &secrets,
+            saved: &saved,
+            environment: &Environment::default(),
+            browse: &browse,
+            providers: &Providers::default(),
+            wait: WAIT,
+            now: jiff::Timestamp::now(),
+        },
+        never(),
+    )
+    .await;
+    assert_eq!(
+        ended.unwrap_err().to_string(),
+        "Couldn't sign in: Not for this organisation"
+    );
+    assert!(accounts_of(&store).await.is_empty());
+}

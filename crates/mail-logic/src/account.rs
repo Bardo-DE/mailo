@@ -3,7 +3,7 @@
 //! to, and why a removal ended without one. Doing it, against the keyring and the store, is
 //! `mail_core::account`'s.
 
-use mail_domain::{HttpAuth, SaslMech};
+use mail_domain::{GraphReach, HttpAuth, SaslMech};
 use mail_domain::{OAuthIssuer, presets};
 use std::time::Duration;
 
@@ -72,7 +72,7 @@ impl Outcome {
     pub fn graph_refused(&self) -> Option<String> {
         match self {
             Outcome::SignedIn {
-                graph: Some(GraphSetup::Refused(why)),
+                graph: Some(GraphSetup::Refused { why, .. }),
                 ..
             } => crate::fetch::said(why, crate::fetch::REASON_AT_MOST),
             _ => None,
@@ -87,8 +87,10 @@ pub enum GraphSetup {
     ReadAndSend,
     /// Sending goes through Graph; reading does not.
     SendOnly,
-    /// Graph would not issue a token. Mail is received; sending needs a permission consented to.
-    Refused(String),
+    /// Graph would not issue a token, for what `reach` says the account uses it for: with
+    /// [`GraphReach::Send`] mail is still received, with [`GraphReach::ReadAndSend`] neither
+    /// direction works.
+    Refused { reach: GraphReach, why: String },
 }
 
 /// Whether the OAuth client of a sign-in was written down for renewing it later.

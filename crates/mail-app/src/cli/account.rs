@@ -8,7 +8,7 @@ use super::{Consent, account_named, accounts_of};
 use mail_core::account::{Added, Listed, Readiness};
 use mail_core::{Mail, Store};
 use mail_domain::presets::PasswordWarning;
-use mail_domain::{AccountPlan, OAuthIssuer, SaslMech};
+use mail_domain::{AccountPlan, GraphReach, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, GraphSetup, MicrosoftRoute, Outcome};
 use mail_logic::offline::may_be_only_copy;
 
@@ -169,12 +169,26 @@ pub(super) fn added(added: &Added) -> String {
                 Some(GraphSetup::SendOnly) => {
                     putln!(out, "sending goes through Microsoft Graph");
                 }
-                Some(GraphSetup::Refused(why)) => {
+                Some(GraphSetup::Refused {
+                    reach: GraphReach::Send,
+                    why,
+                }) => {
                     putln!(
                         out,
                         "warning: signed in, but Graph won't issue a sending token \
                          ({why}). Receiving works; sending needs the Mail.Send permission, with \
                          consent, on the app registration."
+                    );
+                }
+                Some(GraphSetup::Refused {
+                    reach: GraphReach::ReadAndSend,
+                    why,
+                }) => {
+                    putln!(
+                        out,
+                        "warning: signed in, but Graph won't issue a token ({why}). Reading and \
+                         sending are refused; they need the Mail.ReadWrite and Mail.Send \
+                         permissions, with consent, on the app registration."
                     );
                 }
                 None => {}

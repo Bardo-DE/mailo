@@ -37,9 +37,11 @@ use driven::Driven;
 use mail_auth::Credential;
 use mail_auth::tokens::{self, Now};
 use mail_auth::{ClientRegistry, Held, OAuthTokens, TokenSource, clients};
+use mail_backends::socket::Smtp;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Accounts;
+use mail_net::time::Clock;
 use mail_proto::backend::{Authenticate, ImapBackend};
 use mail_proto::{ImapAuth, ImapCommand, ImapSession};
 use mail_store::{Reads, Store, StoreError, account};
@@ -576,7 +578,7 @@ pub(crate) async fn stored_credential(
             }),
             trouble @ mail_auth::SecretTrouble::Unreachable(why) => PassFailure {
                 retry: trouble.retry(),
-                pause: crate::fetch::Pause::ServerBusy { said: None },
+                pause: crate::fetch::Pause::Keyring,
                 refused: None,
                 error: Arc::new(PassError::KeyringUnreachable { why }),
             },
@@ -701,14 +703,16 @@ async fn sending_token(
     }
     let client = clients::client(registry, issuer)
         .ok_or_else(|| PassFailure::fatal(PassError::NoClientIdToSend))?;
-    let reach = tokens::GraphReach::of(&account.plan);
+    let reach = GraphReach::of(&account.plan);
     tokens::graph_token(account.id.clone(), client, reach, secrets, now)
         .await
         .map(|_| ())
         .map_err(|e| PassFailure::of("cannot sign in to Microsoft Graph for sending: ", e))
 }
 
-/// Sign in to `address`'s incoming server once, as a pass would, and say what it answered.
+/// Sign in to `address`'s incoming server once, as a pass would, and then to the server it sends
+/// through, and say what they answered. Nothing is sent. A sending server that cannot be reached
+/// is not an answer: many networks close its port, and the account receives all the same.
 ///
 /// Adding an account only files its password, so a wrong user name or password was first met
 /// at the first sync, and arrived as "sign in again" with nothing to say what the server had
@@ -743,13 +747,52 @@ pub async fn check_sign_in(
     let registry = ClientRegistry::default();
     let run = Run {
         store,
-        secrets,
+        secrets: secrets.clone(),
         registry: &registry,
         now,
         account: &account,
         wanted: Default::default(),
     };
-    access(&account.plan.incoming).check_sign_in(&run).await
+    access(&account.plan.incoming).check_sign_in(&run).await?;
+    check_sending(&account, secrets).await
+}
+
+/// How long the sending server has to answer a sign-in check before it counts as unreachable.
+const SENDING_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// [`check_sign_in`]'s half for the server `account` sends through, where that is SMTP.
+async fn check_sending(account: &Configured, secrets: mail_auth::Vault) -> Result<(), CoreError> {
+    let Outgoing::Smtp(server) = &account.plan.outgoing else {
+        return Ok(());
+    };
+    let tokens = Arc::new(tokens::Stored::new(
+        account.id.clone(),
+        &account.plan,
+        secrets,
+    ));
+    let asked = async {
+        Smtp::new(&account.plan, tokens, Clock::system())?
+            .check_sign_in(&account.address, &CancellationToken::new())
+            .await
+    };
+    match tokio::time::timeout(SENDING_CHECK, asked).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(mail_backends::Error::Proto(mail_proto::ProtoError::AuthRejected(said)))) => {
+            Err(CoreError::from(SyncError::SendingRefused {
+                host: server.host.clone(),
+                login: account.plan.username(),
+                said,
+            }))
+        }
+        Ok(Err(why)) => {
+            log::warn!("the server for sending could not be asked about the sign-in: {why}");
+            Ok(())
+        }
+        Err(_) => {
+            log::warn!("the server for sending did not answer in time to check the sign-in");
+            Ok(())
+        }
+    }
 }
 
 /// The incoming server's name and port when its connections are to be upgraded with STARTTLS

@@ -39,6 +39,7 @@ use keyring_core::CredentialStore;
 use mail_domain::AccountId;
 use mail_domain::signing::{SigningKeyRef, SigningSecret};
 use signing::Stored;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use zeroize::Zeroizing;
 
@@ -185,6 +186,8 @@ struct Inner {
     /// Held while an entry is set or removed, so the parts of one value are not written among
     /// another's. Within this process; another process is not held back.
     writing: Mutex<()>,
+    /// One lock for each account that has been asked for ([`Vault::lock_account`]).
+    accounts: Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// The place mailo keeps its secrets: cheap to clone, one keyring behind every clone.
@@ -254,8 +257,28 @@ impl Vault {
                 source,
                 service: service.into(),
                 writing: Mutex::new(()),
+                accounts: Mutex::default(),
             }),
         }
+    }
+
+    /// `account`'s turn at its sign-in, held for as long as the guard: whoever spends a refresh
+    /// token holds it from the read through to the store, and so does whoever files a new
+    /// sign-in. An issuer that rotates refresh tokens takes a second spend of one as theft.
+    ///
+    /// Shared by every clone of this vault, so by every source of one. Another process is not
+    /// held back. Not reentrant.
+    pub async fn lock_account(&self, account: &AccountId) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = self
+            .inner
+            .accounts
+            .lock()
+            // The map is only ever added to, each entry whole.
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(account.clone())
+            .or_default()
+            .clone();
+        lock.lock_owned().await
     }
 
     /// The secret in `entry`.

@@ -294,7 +294,15 @@ fn refusal(status: StatusCode, body: &[u8]) -> (ExchangeFault, Option<String>) {
     let said: Said = serde_json::from_slice(body).unwrap_or_default();
     let fault = match status.as_u16() {
         401 => ExchangeFault::Refused,
-        400 if said.error.as_deref() == Some("invalid_grant") => ExchangeFault::Refused,
+        // RFC 6749 §5.2's answers about the grant, the client or what was asked: none is
+        // different for waiting.
+        400 if matches!(
+            said.error.as_deref(),
+            Some("invalid_grant" | "invalid_client" | "unauthorized_client" | "invalid_scope")
+        ) =>
+        {
+            ExchangeFault::Refused
+        }
         429 | 500..=599 => ExchangeFault::Unreachable,
         _ => ExchangeFault::Unreadable,
     };
@@ -308,7 +316,7 @@ fn refusal(status: StatusCode, body: &[u8]) -> (ExchangeFault, Option<String>) {
 
 /// Text from the network made safe to show: no control characters, and no more than
 /// [`MAX_SAID`] of it.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let kept: String = text
         .chars()
         .filter(|c| !c.is_control())
@@ -387,14 +395,26 @@ mod tests {
             (
                 400,
                 r#"{"error":"invalid_client"}"#,
-                Unreadable,
+                Refused,
                 Some("invalid_client"),
             ),
             (
                 400,
                 r#"{"error":"invalid_scope","error_description":""}"#,
-                Unreadable,
+                Refused,
                 Some("invalid_scope"),
+            ),
+            (
+                400,
+                r#"{"error":"unauthorized_client","error_description":"Not this client."}"#,
+                Refused,
+                Some("Not this client."),
+            ),
+            (
+                400,
+                r#"{"error":"temporarily_unavailable"}"#,
+                Unreadable,
+                Some("temporarily_unavailable"),
             ),
             (429, "", Unreachable, None),
             (503, "<html>down</html>", Unreachable, None),

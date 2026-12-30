@@ -96,6 +96,13 @@ pub fn server_said(words: &str) -> String {
     format!("Server busy: \u{201c}{words}\u{201d}")
 }
 
+/// The keyring, by what this system calls it, is locked or not answering.
+pub const KEYRING_LOCKED: &str = if cfg!(target_os = "macos") {
+    "Keychain locked"
+} else {
+    "Keyring locked"
+};
+
 /// "at 14:05", for an update an hour or more ago.
 pub fn at_clock(clock: &str) -> String {
     format!("at {clock}")

@@ -19,9 +19,9 @@ const READ_WAIT: Duration = Duration::from_secs(5);
 /// Why the browser brought no code.
 #[derive(Debug, thiserror::Error)]
 pub enum LoopbackError {
-    /// The issuer sent the browser back with this error.
+    /// The issuer sent the browser back with an error.
     #[error("the issuer refused: {0}")]
-    Refused(String),
+    Refused(Declined),
     /// Nobody came before the wait ran out.
     #[error("timed out waiting for the browser")]
     TimedOut,
@@ -33,6 +33,35 @@ pub enum LoopbackError {
     Strays,
     #[error("could not accept the browser's connection")]
     Accept(#[source] std::io::Error),
+}
+
+/// What an issuer said when it sent the browser back with an error. Its words are a
+/// stranger's: cleaned of control characters and cut short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declined {
+    /// The error code (RFC 6749 §4.1.2.1).
+    pub error: String,
+    /// The issuer's sentence about it, when it gave one.
+    pub description: Option<String>,
+}
+
+impl Declined {
+    /// Whether this is the person saying no: the plain `access_denied`, or Microsoft's code for
+    /// a consent declined. A tenant or an app registration that will not allow the sign-in
+    /// answers `access_denied` too, and says why.
+    pub fn by_the_person(&self) -> bool {
+        self.error == "access_denied"
+            && self
+                .description
+                .as_deref()
+                .is_none_or(|why| why.contains("AADSTS65004"))
+    }
+}
+
+impl std::fmt::Display for Declined {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.description.as_deref().unwrap_or(&self.error))
+    }
 }
 
 #[derive(Debug)]
@@ -151,7 +180,12 @@ fn read(target: &str, state: &CsrfToken) -> Visit {
         return Visit::Stray;
     }
     Visit::Answer(match (value("error"), value("code")) {
-        (Some(error), _) => Err(LoopbackError::Refused(error)),
+        (Some(error), _) => Err(LoopbackError::Refused(Declined {
+            error: crate::oauth::shown(&error),
+            description: value("error_description")
+                .map(|said| crate::oauth::shown(&said))
+                .filter(|said| !said.is_empty()),
+        })),
         (None, Some(code)) if !code.is_empty() => Ok(AuthorizationCode::new(code)),
         _ => Err(LoopbackError::NoCode),
     })
@@ -216,8 +250,41 @@ mod tests {
             LONG,
         )
         .await;
-        assert!(matches!(got, Err(LoopbackError::Refused(why)) if why == "<b>no"));
+        assert!(matches!(got, Err(LoopbackError::Refused(said)) if said.error == "<b>no"));
         assert!(!told[0].contains("<b>"), "{}", told[0]);
+    }
+
+    #[tokio::test]
+    async fn only_a_plain_no_is_the_persons_own() {
+        for (query, mine, words) in [
+            ("error=access_denied", true, "access_denied"),
+            (
+                "error=access_denied&error_description=AADSTS65004%3A+User+declined",
+                true,
+                "AADSTS65004: User declined",
+            ),
+            (
+                "error=access_denied&error_description=AADSTS50105%3A+Not+assigned",
+                false,
+                "AADSTS50105: Not assigned",
+            ),
+            (
+                "error=server_error&error_description=",
+                false,
+                "server_error",
+            ),
+        ] {
+            let request = format!("GET /?{query}&state=right HTTP/1.1\r\n\r\n");
+            let (got, _) = visit(&[&request], LONG).await;
+            let Err(LoopbackError::Refused(said)) = got else {
+                panic!("{got:?}")
+            };
+            assert_eq!(
+                (said.by_the_person(), said.to_string()),
+                (mine, words.to_owned()),
+                "{query}"
+            );
+        }
     }
 
     #[tokio::test]
