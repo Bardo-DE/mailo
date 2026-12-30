@@ -5,7 +5,7 @@ use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
     AccountId, Attachment, Body, DraftId, Fetched, FolderRoles, Ingest, Inline, IsDefault,
-    MailboxRef, MailboxRole, MessageKey, PartContent, ProtoOp, RemoteRef, RfcMessageId,
+    MailboxRef, MailboxRole, MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId,
     UidValidity,
 };
 use mail_logic::compose::Writing;
@@ -62,6 +62,7 @@ impl Assistant {
             seed::folders(&store, &account, &["INBOX", "Drafts"]).await;
             let mut caps = seed::caps();
             caps.folders = FolderRoles(vec![("Drafts".to_owned(), MailboxRole::Drafts)]);
+            caps.move_ext = MoveExt::Supported;
             seed::set_caps(&store, &account, &caps).await;
         }
         letter(&store, 1, "Spring figures", "The total is 40.").await;
