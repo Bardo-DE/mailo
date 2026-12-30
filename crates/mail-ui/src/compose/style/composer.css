@@ -480,12 +480,13 @@
   gap: var(--s-8);
   padding: 0 var(--s-8) var(--s-6);
 }
-/* the foot: a banner when it matters, then Attach, ⋯, and Send ▾ at the right edge */
+/* the foot: a banner when it matters, then Attach, ⋯, and Send ▾ at the right edge, as far from
+   the page's end as the subject is from its top */
 .c-foot {
   display: flex;
   align-items: center;
   gap: var(--s-8);
-  padding: 0 var(--s-18) var(--s-10);
+  padding: var(--s-2) var(--s-18) var(--s-16);
   flex-wrap: wrap;
 }
 /* Send and its ▾: the one filled button, then a plain chevron beside it, as the ⋯ and Attach are plain */
@@ -540,7 +541,7 @@
 }
 .app.writing .send-at,
 .app.writing ~ .ds-overlay .ds-toast:not([data-place="top"]) {
-  bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-10) * 2);
+  bottom: calc(var(--s-14) + var(--ctl-h-l) + var(--s-12) + var(--s-16));
 }
 .app.sending.writing ~ .ds-overlay .ds-toast:not([data-place="top"]) {
   bottom: calc(var(--s-14) + (var(--ctl-h-l) + var(--s-14)) * 2);
