@@ -44,7 +44,7 @@ pub fn turn(mut shell: Signal<Shell>) {
                 mail_core::client::act::Keep::View(view.clone()),
                 move |result| {
                     if let Err(why) = result {
-                        log::warn!("Organise by Conversation was not kept in the view: {why}");
+                        mail_ui_kit::prefs::not_remembered(&why);
                         return;
                     }
                     let mut write = shell.write();
@@ -63,12 +63,10 @@ pub fn turn(mut shell: Signal<Shell>) {
             }
             // Shown at once whatever the write does; a window with nowhere to write keeps it
             // until it closes.
-            if let Err(why) = mail_ui_kit::prefs::change(|settings| {
+            mail_ui_kit::prefs::remember(|settings| {
                 let window = &mut settings.window;
                 window.single_messages = kept_single(&window.single_messages, &place, next);
-            }) {
-                log::warn!("Organise by Conversation was not kept: {why}");
-            }
+            });
         }
     }
 }

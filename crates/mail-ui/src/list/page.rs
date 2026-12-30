@@ -264,9 +264,7 @@ pub fn more_items(
 /// What the list menu changed, kept in `settings.toml` so the next window opens the same way.
 /// Shown at once whatever the write does; a window with nowhere to write keeps it until it closes.
 fn kept(edit: impl FnOnce(&mut mail_ui_model::settings::WindowSettings)) {
-    if let Err(why) = mail_ui_kit::prefs::change(|settings| edit(&mut settings.window)) {
-        log::warn!("the list's look was not kept: {why}");
-    }
+    mail_ui_kit::prefs::remember(|settings| edit(&mut settings.window));
 }
 
 /// Sort the list by `sort`, and keep the choice: a saved view kept again in the client, which

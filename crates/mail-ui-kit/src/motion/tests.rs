@@ -50,6 +50,7 @@ fn a_dragged_row_lights_the_places_it_can_go_from_where_it_is() {
     let lit = |offered: &[OpKind]| {
         let drag = Drag::Live {
             on: On::Conversation(ThreadId::generate()),
+            account: None,
             offered: offered.to_vec(),
             subject: String::new(),
             sender: String::new(),
@@ -67,6 +68,27 @@ fn a_dragged_row_lights_the_places_it_can_go_from_where_it_is() {
     };
     assert_eq!(lit(&[Archive, Spam, Trash]), ["Archive", "Trash", "Spam"]);
     assert_eq!(lit(&[Restore, Spam]), ["Inbox", "Spam"]);
+}
+
+/// A folder takes mail of its own account and no other's, so only that folder lights.
+#[test]
+fn a_dragged_row_lights_folders_of_its_own_account_only() {
+    let (home, work) = (
+        AccountId::parse("home").unwrap(),
+        AccountId::parse("work").unwrap(),
+    );
+    let on = On::Conversation(ThreadId::generate());
+    let drag = Drag::Live {
+        on,
+        account: Some(home.clone()),
+        offered: Vec::new(),
+        subject: String::new(),
+        sender: String::new(),
+        at: (0.0, 0.0),
+        target: None,
+    };
+    assert_eq!(crate::move_to::of(&drag, &home), Some(on));
+    assert_eq!(crate::move_to::of(&drag, &work), None);
 }
 
 /// An Undo pressed before the write it means is done waits for it, and takes that gesture back,

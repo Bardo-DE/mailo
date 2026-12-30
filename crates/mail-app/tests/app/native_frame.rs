@@ -95,11 +95,12 @@ impl Fetched {
 struct Opened(Mutex<Vec<String>>);
 
 impl Browse for Opened {
-    fn open(&self, url: &str) {
+    fn open(&self, url: &str) -> Result<(), String> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(url.to_owned());
+        Ok(())
     }
 }
 

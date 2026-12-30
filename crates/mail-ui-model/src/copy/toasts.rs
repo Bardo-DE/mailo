@@ -35,6 +35,29 @@ pub fn stopped_following(name: &str) -> String {
     format!("Stopped following “{name}”")
 }
 
+/// The clipboard would not take what was copied.
+pub const NOT_COPIED: &str = "Couldn\u{2019}t copy that.";
+/// A link pressed, and no browser opened it.
+pub const LINK_NOT_OPENED: &str = "Couldn\u{2019}t open the link in your browser.";
+/// Mail dropped on, or sent to, a folder of an account it is not in.
+pub const FOLDER_ELSEWHERE: &str = "That folder is in another account, so nothing was moved.";
+
+/// A choice shown now that the settings file did not take: it is gone when mailo is opened again.
+pub fn not_remembered(why: &str) -> String {
+    format!(
+        "That won\u{2019}t be remembered: {}.",
+        why.trim_end_matches('.')
+    )
+}
+
+/// What is written in a message could not be stored. It is still in the window.
+pub fn draft_not_saved(why: &str) -> String {
+    format!(
+        "Your draft isn\u{2019}t saved: {}.",
+        why.trim_end_matches('.')
+    )
+}
+
 /// A window that would not open: `what` is the window, as a person names it. Why goes to the
 /// log; the toast says only what did not happen.
 pub fn would_not_open(what: &str) -> String {

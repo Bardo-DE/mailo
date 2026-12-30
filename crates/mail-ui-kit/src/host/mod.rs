@@ -7,6 +7,7 @@
 //! Tests hand the window a [`Recorder`] as its `Host`: every ask is kept, in order, and none is
 //! run, so a test asserts "the window asked to focus the find field" without a window.
 
+use crate::motion::{Follow, tell};
 use dioxus::core::provide_root_context;
 use dioxus::prelude::*;
 
@@ -124,10 +125,49 @@ impl Host {
         Host::ask(Ask::ScrollIntoView(selector));
     }
 
-    /// Put `text` on the clipboard.
+    /// Put `text` on the clipboard; a clipboard that will not take it is said in the toast.
     pub fn copy(text: &str) {
-        Host::ask(Ask::Copy(text.to_owned()));
+        if Host::put(text) == Copied::No {
+            not_copied();
+        }
     }
+
+    /// [`Host::copy`], saying `said` in the toast once the text is there.
+    pub fn copy_saying(text: &str, said: &str) {
+        match Host::put(text) {
+            Copied::Yes => tell(said.to_owned(), Follow::Nothing),
+            Copied::No => not_copied(),
+        }
+    }
+
+    /// Put `text` on the clipboard, for a caller that says itself what came of it.
+    pub fn put(text: &str) -> Copied {
+        match Host::current() {
+            Host::Absent => Copied::Yes,
+            Host::Native(_) => native::put(text),
+            #[cfg(any(test, feature = "testing"))]
+            Host::Recording(recorder) => {
+                recorder.0.borrow_mut().push(Ask::Copy(text.to_owned()));
+                Copied::Yes
+            }
+        }
+    }
+}
+
+/// Whether the clipboard took what it was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum Copied {
+    Yes,
+    No,
+}
+
+/// Say that the clipboard did not take what was copied.
+pub(crate) fn not_copied() {
+    tell(
+        mail_ui_model::copy::toasts::NOT_COPIED.to_owned(),
+        Follow::Nothing,
+    );
 }
 
 /// A host that keeps every ask, in order, and runs none: the test double.

@@ -5,7 +5,7 @@ use super::{Ask, Bodies, Offer, ask, cached, http, leave, lookup, said};
 use dioxus::prelude::*;
 use mail_core::client::unsubscribe::Outcome;
 use mail_domain::ThreadId;
-use mail_ui_kit::hover::copy;
+use mail_ui_kit::host::Host;
 use mail_ui_kit::motion::{Deed, Follow, tell};
 use mail_ui_kit::queued::ShowQueued;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
@@ -74,7 +74,7 @@ pub fn Confirm(offer: Offer, asked: Ask, phase: Signal<Phase>) -> Element {
     let answer = match (&asked, asked.action()) {
         (Ask::Web { url }, _) => {
             let url = url.clone();
-            Some(("Copy", EventHandler::new(move |()| copy(&url))))
+            Some(("Copy", EventHandler::new(move |()| Host::copy(&url))))
         }
         (_, Some(action)) => Some((
             action,

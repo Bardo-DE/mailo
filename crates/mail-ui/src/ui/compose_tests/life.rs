@@ -520,6 +520,67 @@ async fn esc_parks_the_draft_in_today_and_the_entry_brings_it_back_exactly() {
     );
 }
 
+/// A draft the store will not take is said so once on its page and asked about before the window
+/// closes; Esc says it too, and the words are still there when it is opened again.
+#[tokio::test]
+async fn a_draft_that_cannot_be_saved_says_so_and_keeps_its_words() {
+    use crate::compose::composer::page::Notice;
+    let (store, _dir) = seeded().await;
+    let draft = fresh_draft(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let (mut window, _seen) = Window::open(client, draft.clone(), None).await;
+    let (shell, desk) = (window.shell, window.desk);
+    mail_core::client::testing::seed::refuse_draft_writes(&store).await;
+    let mut page = window.page();
+    window
+        .dom
+        .in_runtime(|| type_text(&mut page.write(), "words to keep"));
+    let said = |window: &Window| {
+        let page = window.page();
+        window.dom.in_runtime(|| match &page.peek().notice {
+            Some(Notice::Failed(why)) => why.contains("isn\u{2019}t saved"),
+            Some(Notice::Told(_)) | None => false,
+        })
+    };
+    run_until(&mut window, std::time::Duration::from_secs(5), |page| {
+        page.contains("isn\u{2019}t saved")
+    })
+    .await;
+    assert!(said(&window), "the refused save was not said");
+    assert!(window.dom.in_runtime(|| desk.would_lose()));
+
+    // Put away, it does not come back with every try.
+    window.dom.in_runtime(|| page.write().notice = None);
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    window.settled().await;
+    assert!(!said(&window), "a notice put away came back");
+
+    window.dom.in_scope(dioxus::core::ScopeId::APP, || {
+        crate::compose::composer::park_current(desk, shell);
+    });
+    window.settled().await;
+    window.dom.in_scope(dioxus::core::ScopeId::APP, || {
+        spawn(reopen(desk, shell, draft.id));
+    });
+    window.settled().await;
+    let page = window.page();
+    let words = window.dom.in_runtime(|| to_html(&page.peek().session.doc));
+    assert!(words.contains("words to keep"), "{words}");
+    assert!(window.dom.in_runtime(|| desk.would_lose()));
+
+    // Once the store takes it, the page stops saying it is not saved.
+    mail_core::client::testing::seed::take_draft_writes(&store).await;
+    for _ in 0..40 {
+        if !window.dom.in_runtime(|| desk.would_lose()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        window.settled().await;
+    }
+    assert!(!window.dom.in_runtime(|| desk.would_lose()), "never saved");
+    assert_eq!(window.dom.in_runtime(|| page.peek().notice.clone()), None);
+}
+
 /// Draw what lands until `done` holds of the markup, for at most `bound` of the UI kit's clock. The
 /// markup `done` last saw, and when it first held (or when the bound ran out).
 async fn run_until(

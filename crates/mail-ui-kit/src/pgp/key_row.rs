@@ -134,15 +134,13 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
     items.push(Line::Separator);
     items.push(line(Act::Delete, menus::DELETE, Some(Icon::Trash)).with_availability(can));
     let onpick = move |act: Act| match act {
-        Act::Copy => {
-            if let Ok(armored) = mail_core::client::pgp::keys::export_public(&pgp) {
-                crate::hover::copy(&armored);
-                crate::motion::tell(
-                    "Public key copied".to_owned(),
-                    crate::motion::Follow::Nothing,
-                );
+        Act::Copy => match mail_core::client::pgp::keys::export_public(&pgp) {
+            Ok(armored) => crate::host::Host::copy_saying(&armored, "Public key copied"),
+            Err(why) => {
+                log::warn!("a copy could not be made: {why}");
+                crate::host::not_copied();
             }
-        }
+        },
         Act::Save => run.call(Job::SavePublic(pgp.clone())),
         Act::ExportSecret => confirm.set(Confirm::ExportSecret(fingerprint)),
         Act::Verify => run.call(Job::Verify(fingerprint)),

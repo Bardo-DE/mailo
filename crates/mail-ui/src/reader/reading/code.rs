@@ -52,8 +52,7 @@ pub(super) fn CodeLine(message: MessageId, body: Option<BlobHash>) -> Element {
                 label: controls::COPY_CODE,
                 common: Common { aria_label: Some(label), ..Common::default() },
                 onclick: on_primary(move || {
-                    mail_ui_kit::sensitive_copy::copy(&copied);
-                    mail_ui_kit::motion::tell(toasts::CODE_COPIED.to_owned(), mail_ui_kit::motion::Follow::Nothing);
+                    mail_ui_kit::sensitive_copy::copy_saying(&copied, toasts::CODE_COPIED);
                 }),
             }
         }

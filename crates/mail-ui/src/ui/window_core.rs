@@ -6,6 +6,7 @@
 
 use super::frame;
 use crate::compose::composer::{self, Desk};
+use crate::settings::unsaved::{Edits, use_unsaved};
 use dioxus::prelude::*;
 use mail_ui_kit::space::{Handle, Spaces};
 use mail_ui_kit::today::Today;
@@ -29,6 +30,7 @@ pub(super) fn use_window_core() -> WindowCore {
         Box::pin(crate::compose::composer::send_again(client, resend))
     });
     mail_ui_kit::frame_selection::use_selections();
+    mail_ui_kit::original::use_unopened_links();
     WindowCore { keys }
 }
 
@@ -44,6 +46,11 @@ pub(super) fn use_window_desk(
     dirs: Option<WindowDirs>,
 ) -> Desk {
     let desk = composer::use_desk(today, spaces, dirs);
+    // A draft the store will not take is asked about before the window closes over it.
+    use_unsaved(move || match desk.would_lose() {
+        true => Edits::Unsaved,
+        false => Edits::Kept,
+    });
     composer::use_test_dictionaries();
     frame::use_followed_configuration(shell, spaces, handle, core.keys);
     desk

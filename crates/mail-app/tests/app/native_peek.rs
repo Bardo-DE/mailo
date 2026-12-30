@@ -121,8 +121,9 @@ impl Fetch for NoFetch {
 #[derive(Clone, Default)]
 struct Opened(Arc<Mutex<Vec<String>>>);
 impl Browse for Opened {
-    fn open(&self, url: &str) {
+    fn open(&self, url: &str) -> Result<(), String> {
         self.0.lock().unwrap().push(url.to_owned());
+        Ok(())
     }
 }
 

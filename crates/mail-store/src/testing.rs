@@ -793,6 +793,20 @@ pub async fn refuse_draft_ends(store: &Store) {
     refuse(store, include_str!("../sql/fixture/refuse_draft_ends.sql")).await;
 }
 
+/// After this the database refuses to change a draft, as a full disk would.
+pub async fn refuse_draft_writes(store: &Store) {
+    refuse(
+        store,
+        include_str!("../sql/fixture/refuse_draft_writes.sql"),
+    )
+    .await;
+}
+
+/// Undoes [`refuse_draft_writes`], as space made on the disk would.
+pub async fn take_draft_writes(store: &Store) {
+    refuse(store, include_str!("../sql/fixture/take_draft_writes.sql")).await;
+}
+
 /// After this the database refuses to add a contact, as a full disk would.
 pub async fn refuse_contact_writes(store: &Store) {
     refuse(
@@ -802,7 +816,7 @@ pub async fn refuse_contact_writes(store: &Store) {
     .await;
 }
 
-/// Runs `trigger`, which makes the writing connection abort writes to one table.
+/// Runs `trigger`, which makes the writing connection abort writes to one table, or no longer.
 async fn refuse(store: &Store, trigger: &'static str) {
     use crate::transaction::sealed::Sealed;
     committed!(store, w => {

@@ -306,8 +306,11 @@ fn browser(choice: &Choice, page: &Page, send: Callback<Event>) -> Element {
                 Button {
                     label: copy,
                     onclick: move |_| {
-                        mail_ui_kit::hover::copy(&url);
-                        send.call(Event::Copied);
+                        // The address is on the page to be copied by hand, and the button says
+                        // Copied only once it is.
+                        if mail_ui_kit::host::Host::put(&url) == mail_ui_kit::host::Copied::Yes {
+                            send.call(Event::Copied);
+                        }
                     },
                 }
                 Press { label: controls::CANCEL, event: Pressed::Cancel, send }

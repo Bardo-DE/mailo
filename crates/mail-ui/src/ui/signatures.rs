@@ -327,10 +327,16 @@ fn picked(
 fn new_signature(whose: IdentityId, shell: Signal<Shell>, fresh: Fresh) {
     spawn(async move {
         let client = mail_ui_kit::live::client();
-        if let Ok(made) = client.signing().create(whose, "").await {
-            let mut fresh = fresh.0;
-            fresh.set(Some(made.id));
-            push(shell, SignaturesAt::Signature(made.id));
+        match client.signing().create(whose, "").await {
+            Ok(made) => {
+                let mut fresh = fresh.0;
+                fresh.set(Some(made.id));
+                push(shell, SignaturesAt::Signature(made.id));
+            }
+            Err(why) => {
+                log::warn!("a signature could not be made: {why}");
+                tell(copy::errors::NOT_KEPT_HERE.to_owned(), Follow::Nothing);
+            }
         }
     });
 }

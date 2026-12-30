@@ -233,9 +233,22 @@ impl Reauth {
         answered.write().insert(account.clone());
         dioxus::core::spawn_forever(async move {
             let switching = account.clone();
-            let browse = |url: &str| {
+            // The client calls this from its own thread, so what it heard is said from here.
+            let (unopened, mut heard) = tokio::sync::mpsc::unbounded_channel::<()>();
+            spawn(async move {
+                while heard.recv().await.is_some() {
+                    mail_ui_kit::motion::tell(
+                        copy::toasts::LINK_NOT_OPENED.to_owned(),
+                        Follow::Nothing,
+                    );
+                }
+            });
+            let browse = move |url: &str| {
                 if let Err(why) = webbrowser::open(url) {
                     log::warn!("the browser would not open the Microsoft sign-in: {why}");
+                    if unopened.send(()).is_err() {
+                        log::debug!("the window that asked is gone");
+                    }
                 }
             };
             let net = client.net();

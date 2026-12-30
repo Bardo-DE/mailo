@@ -52,7 +52,11 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     use_context_provider(|| icons);
     mail_ui_kit::provider_chip::use_fetch_missing(icons);
     mail_ui_kit::host::use_window_host();
-    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, |_| true);
+    let guard = crate::settings::unsaved::Guard::use_new();
+    use_context_provider(|| guard);
+    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, move |then| {
+        guard.may_close(move || then())
+    });
     // "Open in new window" from here opens through the UI kit too, unless a test gave a recorder.
     super::use_windows();
     // The settings its root watches (brand logos, spelling, server search), or, drawn by a test,
@@ -253,6 +257,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
                 }
                 crate::ui::command::Spotlight { shell, pages, side, spaces }
                 mail_ui_kit::motion::Toast { shell }
+                crate::settings::unsaved::AskBeforeLeaving {}
                 mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
             }
         }

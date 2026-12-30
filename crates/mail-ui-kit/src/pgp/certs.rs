@@ -289,15 +289,13 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
     ];
     let acted = cert.clone();
     let onpick = move |act: Act| match act {
-        Act::Copy => {
-            if let Ok(pem) = mail_core::client::smime::certs::export(&acted) {
-                crate::hover::copy(&pem);
-                crate::motion::tell(
-                    "Certificate copied".to_owned(),
-                    crate::motion::Follow::Nothing,
-                );
+        Act::Copy => match mail_core::client::smime::certs::export(&acted) {
+            Ok(pem) => crate::host::Host::copy_saying(&pem, "Certificate copied"),
+            Err(why) => {
+                log::warn!("a copy could not be made: {why}");
+                crate::host::not_copied();
             }
-        }
+        },
         Act::Save => run.call(Job::Cert(CertJob::Save(acted.clone()))),
         Act::Trust => run.call(Job::Cert(CertJob::Trust(fingerprint, KeyTrust::Verified))),
         Act::Distrust => run.call(Job::Cert(CertJob::Trust(fingerprint, KeyTrust::Unverified))),

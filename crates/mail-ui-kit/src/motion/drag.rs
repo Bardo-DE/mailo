@@ -32,6 +32,8 @@ pub enum Drag {
     /// Following the pointer.
     Live {
         on: On,
+        /// The account it is in, whose folders alone it can be filed into.
+        account: Option<AccountId>,
         /// What may be done to it where it is, as its row offers.
         offered: Vec<OpKind>,
         subject: String,
@@ -133,6 +135,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                     Ok::<_, mail_core::client::CallError>((loaded, message))
                 }
                 .await;
+                let account = crate::move_to::account_of(&client, on.thread()).await;
                 // Let go or cancelled meanwhile: nothing is left to go live.
                 if !matches!(*state.drag.peek(), Drag::Reading { on: reading } if reading == on) {
                     return;
@@ -147,6 +150,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                 );
                 state.drag.set(Drag::Live {
                     on,
+                    account,
                     offered: offered(&loaded.summary, message.as_ref()),
                     subject: loaded.summary.subject,
                     sender,

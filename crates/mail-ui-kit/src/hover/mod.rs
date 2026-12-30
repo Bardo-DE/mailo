@@ -7,11 +7,6 @@ pub use link::{LinkPill, url_spans};
 use dioxus::prelude::*;
 use mail_logic::trust::Destination;
 
-/// Put an address or text on the clipboard.
-pub fn copy(text: &str) {
-    crate::host::Host::copy(text);
-}
-
 /// The hover state the window shares: link previews in the reader.
 #[derive(Debug, Clone, Copy)]
 pub struct Hover {

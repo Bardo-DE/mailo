@@ -122,6 +122,10 @@ pub(crate) async fn put_all_into(
         }
     }
     if ours.is_empty() {
+        crate::motion::tell(
+            copy::toasts::FOLDER_ELSEWHERE.to_owned(),
+            crate::motion::Follow::Nothing,
+        );
         return 0;
     }
     match folder_label(client, folder.account.clone(), &folder.path).await {
@@ -131,23 +135,38 @@ pub(crate) async fn put_all_into(
         }
         Err(why) => {
             log::warn!("{gesture:?} to {}: {why}", folder.path);
+            crate::motion::tell(copy::toasts::not_done(&why), crate::motion::Follow::Nothing);
             0
         }
     }
 }
 
-/// Whether a row is being dragged. Read while drawing, so a folder row lights up for it.
-pub fn dragging() -> bool {
-    motion().is_some_and(|state| matches!(*state.drag.read(), Drag::Live { .. }))
+/// Whether a row of `account`'s is being dragged: a folder takes its own account's mail and no
+/// other's. Read while drawing, so a folder row lights up for it.
+pub fn dragging_of(account: &AccountId) -> bool {
+    motion().is_some_and(|state| of(&state.drag.read(), account).is_some())
+}
+
+/// What `drag` carries, when it is `account`'s.
+pub(crate) fn of(drag: &Drag, account: &AccountId) -> Option<On> {
+    match drag {
+        Drag::Live {
+            on,
+            account: Some(from),
+            ..
+        } if from == account => Some(*on),
+        Drag::Live { .. } | Drag::Idle | Drag::Armed { .. } | Drag::Reading { .. } => None,
+    }
 }
 
 /// A row let go over the folder row for `folder`: file it there, as the menu would. Returns
-/// whether a dragged row was there to take; the window's own release then has nothing to drop.
+/// whether a dragged row of its account was there to take; the window’s own release then has
+/// nothing to drop.
 pub fn drop_on(shell: Signal<Shell>, folder: &MailboxRef) -> bool {
     let Some(mut state) = motion() else {
         return false;
     };
-    let Drag::Live { on, .. } = state.drag.peek().clone() else {
+    let Some(on) = of(&state.drag.peek(), &folder.account) else {
         return false;
     };
     state.drag.set(Drag::Idle);

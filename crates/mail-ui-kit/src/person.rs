@@ -153,8 +153,7 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
             }
         }
         Act::Copy => {
-            crate::hover::copy(&person.address);
-            tell(copy::toasts::ADDRESS_COPIED.to_owned(), Follow::Nothing);
+            crate::host::Host::copy_saying(&person.address, copy::toasts::ADDRESS_COPIED);
         }
         Act::MailFrom => search(mail_from(&person.address)),
         Act::MailWith => search(mail_with(&person.address)),

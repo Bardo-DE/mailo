@@ -197,6 +197,22 @@ pub fn change(edit: impl FnOnce(&mut MailSettings)) -> Result<(), String> {
     Ok(())
 }
 
+/// [`change`], for a choice the window makes itself rather than Settings: one that could not be
+/// written is said in the toast.
+pub fn remember(edit: impl FnOnce(&mut MailSettings)) {
+    if let Err(why) = change(edit) {
+        not_remembered(&why);
+    }
+}
+
+/// Say that a choice could not be written.
+pub fn not_remembered(why: &str) {
+    crate::motion::tell(
+        mail_ui_model::copy::toasts::not_remembered(why),
+        crate::motion::Follow::Nothing,
+    );
+}
+
 /// Which request of a series is the newest: a write that lands after a newer one was asked for
 /// must not show its (older) settings over the newer.
 #[derive(Debug, Default)]

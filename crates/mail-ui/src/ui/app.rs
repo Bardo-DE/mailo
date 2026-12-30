@@ -142,7 +142,11 @@ fn Opened(boot: Booted) -> Element {
     // For what switches Space from elsewhere: ⌘K's Spaces.
     use_context_provider(|| handle);
     // This window's part in ending the program, and the question about mail still to send.
-    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Main, |_| true);
+    let guard = crate::settings::unsaved::Guard::use_new();
+    use_context_provider(|| guard);
+    let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Main, move |then| {
+        guard.may_close(move || then())
+    });
     // What a running window is asked from outside: a notification's click, `mailo open`. A
     // conversation opens here, where the person reads, in a Space that shows its account, and
     // the window is raised with the click's token.
@@ -1100,6 +1104,7 @@ fn Opened(boot: Booted) -> Element {
                 super::no_account::NoAccountAlert { shell }
             }
             super::reauth::ReauthPrompt {}
+            crate::settings::unsaved::AskBeforeLeaving {}
             mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
             // Once, at a launch with an account: make mailo the application email links open.
             super::default_mail::DefaultMailQuestion { shell }
@@ -1433,6 +1438,56 @@ mod tests {
         assert!(
             page.contains("Couldn\u{2019}t start that message"),
             "`r` did nothing and said nothing:\n{page}"
+        );
+    }
+
+    /// Closing the window over a reply the store will not take asks before its words are lost.
+    #[tokio::test]
+    async fn the_window_asks_before_closing_over_a_draft_it_could_not_save() {
+        use dioxus::prelude::{ReadableExt as _, WritableExt as _};
+        dispatching();
+        let (store, _dir) = realistic().await;
+        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
+        rebuild_settled(&mut dom).await;
+        press(&mut dom, "j", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
+        press(&mut dom, "r", INSIDE_THE_SHELL);
+        let desk = dom.in_scope(
+            crate::ui::fixtures::opened(),
+            dioxus::core::consume_context::<crate::compose::composer::Desk>,
+        );
+        let guard = dom.in_scope(
+            crate::ui::fixtures::opened(),
+            dioxus::core::consume_context::<crate::settings::unsaved::Guard>,
+        );
+        let open = |dom: &VirtualDom| dom.in_runtime(|| *desk.current.peek());
+        for _ in 0..20 {
+            if open(&dom).is_some() {
+                break;
+            }
+            settle_quiet(&mut dom).await;
+        }
+        let mut page = open(&dom).expect("`r` opens a reply");
+        let may_close = |dom: &VirtualDom| {
+            dom.in_scope(crate::ui::fixtures::opened(), || guard.may_close(|| ()))
+        };
+        assert!(may_close(&dom), "nothing written, and it asked");
+
+        seed::refuse_draft_writes(&store).await;
+        dom.in_runtime(|| page.write().touch());
+        for _ in 0..40 {
+            if dom.in_runtime(|| desk.would_lose()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            settle_quiet(&mut dom).await;
+        }
+        assert!(!may_close(&dom), "it closed over words nothing holds");
+        settle_quiet(&mut dom).await;
+        let drawn = dioxus_ssr::render(&dom);
+        assert!(
+            drawn.contains("Discard Changes?"),
+            "nothing was asked:\n{drawn}"
         );
     }
 

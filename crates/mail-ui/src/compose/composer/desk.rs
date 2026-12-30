@@ -6,6 +6,7 @@
 //! conversation, another draft or a closed window, the words are still here and are written by a
 //! task no view can cancel ([`life::flush`]).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dioxus::core::{Runtime, ScopeId, current_scope_id};
@@ -26,6 +27,7 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::space::Spaces;
 use mail_ui_kit::today::Today;
 use mail_ui_kit::view::Shell;
+use mail_ui_model::copy::toasts;
 
 /// How long the Send of a page that a cancelled send opened takes no press. The bar that held
 /// Cancel Sending goes as the page comes, and Send may then stand under the pointer: a second
@@ -54,6 +56,9 @@ pub struct Desk {
     pub current: Signal<Option<Signal<Page>>>,
     /// The page of each draft in hand, on screen or put aside, exactly as it was left.
     pages: Signal<Vec<(DraftId, Signal<Page>)>>,
+    /// The drafts in hand whose last save was refused, with what their page was told of it: their
+    /// words are in this window alone.
+    unkept: Signal<BTreeMap<DraftId, Notice>>,
     /// The scope the pages and their saves live in: the window's, which outlives every view.
     scope: ScopeId,
     /// This window's token, by which its views claim the drafts they draw ([`life::claim`]).
@@ -94,6 +99,7 @@ pub fn use_desk(today: Signal<Today>, spaces: Signal<Spaces>, dirs: Option<Windo
         ),
         current: Signal::new(None),
         pages: Signal::new(Vec::new()),
+        unkept: Signal::new(BTreeMap::new()),
         scope: current_scope_id(),
         window: CopyValue::new(Arc::new(())),
         outbox: Signal::new(None),
@@ -181,6 +187,38 @@ impl Desk {
             page.write().phase = Phase::Closed;
         }
         self.pages.write().retain(|(held, _)| *held != draft);
+        self.kept(draft);
+    }
+
+    /// The store would not take the words of `draft`, which stay in hand: the page says so, and
+    /// closing the window asks first. Said once, until a save is taken.
+    fn refused(mut self, draft: DraftId, why: &str) {
+        let Some(mut page) = self.page(draft) else {
+            return;
+        };
+        if !self.unkept.peek().contains_key(&draft) {
+            let notice = Notice::Failed(toasts::draft_not_saved(why));
+            self.unkept.write().insert(draft, notice.clone());
+            page.write().notice = Some(notice);
+        }
+    }
+
+    /// `draft` is as the store has it, or no longer in hand: its page no longer says otherwise.
+    fn kept(mut self, draft: DraftId) {
+        if !self.unkept.peek().contains_key(&draft) {
+            return;
+        }
+        let told = self.unkept.write().remove(&draft);
+        if let Some(mut page) = self.page(draft)
+            && page.peek().notice == told
+        {
+            page.write().notice = None;
+        }
+    }
+
+    /// Whether closing the window would lose words: those of a draft the store will not take.
+    pub(crate) fn would_lose(&self) -> bool {
+        !self.unkept.peek().is_empty()
     }
 }
 
@@ -220,9 +258,13 @@ async fn autosave(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
                 // Clean only when nothing was typed while it was written.
                 Ok(Some(written)) if page.peek().edits == edits => {
                     page.write().saved = Saved::Clean(written.fingerprint());
+                    desk.kept(draft);
                 }
-                Ok(_) => {}
-                Err(why) => page.write().notice = Some(Notice::Failed(why)),
+                Ok(_) => desk.kept(draft),
+                // Tried again until it is taken, and said once: put away, it stays away.
+                Err(why) => {
+                    desk.refused(draft, &why);
+                }
             }
         }
         last = edits;
@@ -413,6 +455,7 @@ pub(super) fn leave(
     if !drawn_again {
         // What the page was saying has been seen: it is not said again when it is opened.
         page.write().notice = None;
+        desk.kept(draft);
         desk.spawn(set_aside(desk, draft, page));
     }
 }
@@ -446,7 +489,9 @@ async fn set_aside(desk: Desk, draft: DraftId, mut page: Signal<Page>) {
                 }
                 Ok(life::Aside::Thrown | life::Aside::Left) => draft,
                 Err(why) => {
-                    log::warn!("park: {why}");
+                    // The page stays in hand, and is saved as soon as the store takes it.
+                    desk.refused(draft, &why);
+                    tell(toasts::draft_not_saved(&why), Follow::Nothing);
                     draft
                 }
             };
@@ -547,10 +592,21 @@ pub async fn take_back(
     Ok(())
 }
 
-/// Open a parked draft again.
+/// Open a parked draft again, or say why it cannot be.
 pub async fn reopen(desk: Desk, shell: Signal<Shell>, draft: DraftId) {
     let client = mail_ui_kit::live::client();
-    if Shell::compose_id(shell, &client, draft).await.is_err() {
-        unpark(desk, draft);
-    }
+    let said = match client.stored().draft(draft).await {
+        Ok(stored) => {
+            let mut shell = shell;
+            shell.write().compose(stored.id);
+            return;
+        }
+        Err(why) if *why.fault() == Fault::NoDraft => {
+            unpark(desk, draft);
+            mail_ui_model::copy::empty::DRAFT_GONE.to_owned()
+        }
+        // It may still be there: it stays listed.
+        Err(why) => toasts::not_opened(&mail_ui_kit::remedy::told(why)),
+    };
+    tell(said, Follow::Nothing);
 }

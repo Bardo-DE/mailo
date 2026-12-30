@@ -15,9 +15,13 @@
 
 use dioxus::prelude::*;
 use std::sync::Arc;
+use tokio::sync::oneshot;
 
 /// What puts a code on the clipboard.
-type Sink = dyn Fn(&str) + Send + Sync;
+type Sink = dyn Fn(&str) -> Refusal + Send + Sync;
+
+/// Told if the clipboard refuses the text; dropped untold when it takes it.
+type Refusal = oneshot::Receiver<()>;
 
 /// Whatever copies a sensitive text, as a root context.
 #[derive(Clone)]
@@ -32,39 +36,72 @@ impl std::fmt::Debug for SensitiveCopy {
 impl SensitiveCopy {
     /// A copy that hands the text to `sink`. For tests: no real clipboard.
     pub fn with_sink(sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
-        SensitiveCopy(Arc::new(sink))
+        SensitiveCopy(Arc::new(move |text| {
+            sink(text);
+            taken()
+        }))
     }
 
     /// The desktop's clipboard. In the window's own tests, one that copies nothing.
     fn real() -> Self {
         if cfg!(any(test, feature = "testing")) {
-            return SensitiveCopy(Arc::new(|_| {}));
+            return SensitiveCopy(Arc::new(|_| taken()));
         }
         SensitiveCopy(Arc::new(copy_system))
     }
 }
 
-/// Put `text` on the clipboard as something history and sync leave out.
-pub fn copy(text: &str) {
+/// The answer of a clipboard that took the text.
+fn taken() -> Refusal {
+    oneshot::channel().1
+}
+
+/// The answer of a clipboard that refused it before the text was handed over.
+fn refusal() -> Refusal {
+    let (tell, refused) = oneshot::channel();
+    match tell.send(()) {
+        Ok(()) | Err(()) => refused,
+    }
+}
+
+/// Put `text` on the clipboard as something history and sync leave out, saying `said` in the
+/// toast, or that it was not copied when the clipboard refuses it.
+pub fn copy_saying(text: &str, said: &str) {
     let copier = try_consume_context::<SensitiveCopy>().unwrap_or_else(SensitiveCopy::real);
-    (copier.0)(text);
+    let refused = (copier.0)(text);
+    crate::motion::tell(said.to_owned(), crate::motion::Follow::Nothing);
+    // A clipboard that takes it may hold the thread for as long as it serves the text, so only a
+    // refusal is waited for.
+    spawn(async move {
+        if refused.await.is_ok() {
+            crate::host::not_copied();
+        }
+    });
 }
 
 /// Copy on a thread of its own. On Linux the clipboard is served by the program that set it, for
 /// as long as it holds it, so the thread stays until another program takes the clipboard (a
 /// later copy among them); elsewhere the system keeps what was set and the thread ends at once.
-/// A clipboard that cannot be reached is said in the log.
-fn copy_system(text: &str) {
+/// A clipboard that cannot be reached is told to the receiver.
+fn copy_system(text: &str) -> Refusal {
+    let (tell, refused) = oneshot::channel();
     let text = text.to_owned();
     let spawned = std::thread::Builder::new()
         .name("mailo-clipboard".to_owned())
         .spawn(move || {
             if let Err(e) = put(text) {
                 log::warn!("a code could not be copied: {e}");
+                if tell.send(()).is_err() {
+                    log::debug!("nobody is left to hear that the code was not copied");
+                }
             }
         });
-    if let Err(e) = spawned {
-        log::warn!("a code could not be copied: {e}");
+    match spawned {
+        Ok(_) => refused,
+        Err(e) => {
+            log::warn!("a code could not be copied: {e}");
+            refusal()
+        }
     }
 }
 

@@ -20,7 +20,10 @@ mod net;
 pub use consent::Consent;
 pub use consent::Holder;
 pub use links::LinkAsked;
-pub use links::{Asking, Browse, FrameImages, FrameMenus, FramePill, LinkAlert, Questions, System};
+pub use links::{
+    Asking, Browse, FrameImages, FrameMenus, FramePill, LinkAlert, Questions, System,
+    use_unopened_links,
+};
 pub use net::data_uri;
 pub use net::follow as follow_privacy;
 pub use net::{Fetch, FetchImage, Got};

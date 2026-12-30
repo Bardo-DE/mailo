@@ -105,11 +105,9 @@ pub fn Warning(
                             label: copy::warnings::SENDER_IS_FINE.to_owned(),
                             onpress: move |()| {
                                 let address = address.clone();
-                                if let Err(why) = mail_ui_kit::prefs::change(|settings| {
+                                mail_ui_kit::prefs::remember(|settings| {
                                     settings.reading.stop_warning_about(&address);
-                                }) {
-                                    log::warn!("sender warnings: {why}");
-                                }
+                                });
                             },
                         }
                     }

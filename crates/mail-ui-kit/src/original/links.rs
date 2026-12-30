@@ -42,8 +42,8 @@ use ui_components::prelude::{Alert, Common, Point, TextLine};
 
 /// Whatever opens a link: the system browser in the window, a recorder in a test.
 pub trait Browse: Send + Sync + 'static {
-    /// Open `url`, already checked.
-    fn open(&self, url: &str);
+    /// Open `url`, already checked, or say why nothing opened it.
+    fn open(&self, url: &str) -> Result<(), String>;
 }
 
 /// The system browser, as the Add account sheet's sign-in opens it.
@@ -51,12 +51,8 @@ pub trait Browse: Send + Sync + 'static {
 pub struct System;
 
 impl Browse for System {
-    fn open(&self, url: &str) {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "best effort, as a click on a link in a browser is: nothing waits on it"
-        )]
-        let _ = webbrowser::open(url);
+    fn open(&self, url: &str) -> Result<(), String> {
+        webbrowser::open(url).map_err(|why| why.to_string())
     }
 }
 
@@ -138,6 +134,8 @@ pub struct FrameMenus {
     asked: Arc<Mutex<Option<LinkAsked>>>,
     browse: Arc<dyn Browse>,
     question: watch::Sender<Option<Asking>>,
+    /// Told each time a link was pressed and no browser opened it.
+    unopened: watch::Sender<()>,
     /// The tags of the frames whose links do nothing.
     shut: Arc<Mutex<HashSet<String>>>,
 }
@@ -155,6 +153,7 @@ impl FrameMenus {
             asked: Arc::default(),
             browse,
             question: watch::Sender::new(None),
+            unopened: watch::Sender::new(()),
             shut: Arc::default(),
         }
     }
@@ -191,7 +190,7 @@ impl FrameMenus {
                     question,
                 }));
             }
-            None => self.browse.open(href),
+            None => self.open(href),
         }
     }
 
@@ -226,7 +225,10 @@ impl FrameMenus {
     /// Open `href`, already checked, without asking: the person has answered, or there is
     /// nothing to ask.
     pub fn open(&self, href: &str) {
-        self.browse.open(href);
+        if let Err(why) = self.browse.open(href) {
+            log::warn!("no browser opened a link: {why}");
+            self.unopened.send_replace(());
+        }
     }
 }
 
@@ -288,6 +290,24 @@ impl LinkQuestion {
             Destination::Web { .. } | Destination::Other(_) => None,
         }
     }
+}
+
+/// Say, in the window's toast, each link that no browser opened. A press in a frame is heard
+/// outside any component, so the window listens here.
+pub fn use_unopened_links() {
+    let menus = use_hook(try_consume_context::<FrameMenus>);
+    use_future(move || {
+        let heard = menus.as_ref().map(|menus| menus.unopened.subscribe());
+        async move {
+            let Some(mut heard) = heard else { return };
+            while heard.changed().await.is_ok() {
+                crate::motion::tell(
+                    copy::toasts::LINK_NOT_OPENED.to_owned(),
+                    crate::motion::Follow::Nothing,
+                );
+            }
+        }
+    });
 }
 
 /// The question before a link that names one site and goes to another. Cancel comes first and

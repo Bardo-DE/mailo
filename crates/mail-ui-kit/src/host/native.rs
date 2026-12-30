@@ -16,7 +16,7 @@
 //!   not drawn yet.
 //! - The clipboard: `ui_host_hooks::clipboard::write_text`.
 
-use super::Ask;
+use super::{Ask, Copied};
 use base_machine::time::{FRAME_SLACK, clock::sleep};
 use blitz_dom::{NodeId, ScrollBehavior, ScrollLogicalPosition};
 use dioxus::prelude::*;
@@ -82,13 +82,10 @@ impl Blitz {
             Ask::FocusAll(selector) => self.focus(selector, Select::All),
             Ask::FocusBuilt(selector) => self.focus(selector, Select::None),
             Ask::ScrollIntoView(selector) => self.scroll(selector),
-            Ask::Copy(text) => {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "best-effort, as the webview's `navigator.clipboard` was: a desktop with no clipboard leaves the address where it was, and nothing else depends on it"
-                )]
-                let _ = ui_host_hooks::clipboard::write_text(&text);
-            }
+            Ask::Copy(text) => match put(&text) {
+                Copied::Yes => {}
+                Copied::No => super::not_copied(),
+            },
         }
     }
 
@@ -183,4 +180,15 @@ fn centred_in_scroller(doc: &blitz_dom::BaseDocument, node: NodeId) -> Option<(N
         at = parent.layout_parent.get();
     }
     None
+}
+
+/// Put `text` on the system clipboard.
+pub(super) fn put(text: &str) -> Copied {
+    match ui_host_hooks::clipboard::write_text(text) {
+        Ok(()) => Copied::Yes,
+        Err(why) => {
+            log::warn!("the clipboard did not take a copy: {why:?}");
+            Copied::No
+        }
+    }
 }

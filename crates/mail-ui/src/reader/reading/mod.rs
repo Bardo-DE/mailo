@@ -108,13 +108,14 @@ pub fn zoom(step: mail_ui_model::settings::ZoomStep) {
     shown.write().reading.text_zoom = next;
     let mine = PRESSES.press();
     let write = mail_ui_kit::prefs::change_later(move |settings| settings.reading.text_zoom = next);
+    let motion = mail_ui_kit::motion::motion();
     dioxus::core::spawn_forever(async move {
         base_machine::time::clock::sleep(ZOOM_SETTLES).await;
         if !PRESSES.is_last(mine) {
             return;
         }
         if let Err(why) = write.await {
-            log::warn!("text size: {why}");
+            mail_ui_kit::motion::tell_through(motion, copy::toasts::not_remembered(&why));
         }
     });
 }
@@ -1084,11 +1085,9 @@ fn ImagesHidden(
                         // (`ReadingSettings::trust_images_from`); written to settings.toml and told
                         // to the other windows.
                         let email = email.clone();
-                        if let Err(why) = mail_ui_kit::prefs::change(|settings| {
+                        mail_ui_kit::prefs::remember(|settings| {
                             settings.reading.trust_images_from(&email);
-                        }) {
-                            log::warn!("remote images: {why}");
-                        }
+                        });
                         // This conversation's images now, whatever the write did.
                         shell.write().read_on(|reading| reading.show_remote_images = true);
                         mail_ui_kit::host::Host::focus_app();

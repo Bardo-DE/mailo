@@ -74,7 +74,7 @@ pub(super) fn FolderRow(
     );
     let mut over = use_signal(|| Under::No);
     // Outlined while a dragged row could land here, lit under the pointer, as a place's is.
-    let landing = if takes && move_to::dragging() {
+    let landing = if takes && move_to::dragging_of(&mailbox.account) {
         Landing::Possible
     } else {
         Landing::Impossible
@@ -87,8 +87,9 @@ pub(super) fn FolderRow(
             event.stop_propagation();
         }
     };
+    let from = mailbox.account.clone();
     let on_enter = move |_: Event<PointerData>| {
-        over.set(if takes && move_to::dragging() {
+        over.set(if takes && move_to::dragging_of(&from) {
             Under::Yes
         } else {
             Under::No

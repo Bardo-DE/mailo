@@ -74,8 +74,9 @@ impl Picker {
 pub struct Opened(Mutex<Vec<String>>);
 
 impl Browse for Opened {
-    fn open(&self, url: &str) {
+    fn open(&self, url: &str) -> Result<(), String> {
         held(&self.0).push(url.to_owned());
+        Ok(())
     }
 }
 

@@ -177,8 +177,13 @@ fn Report(shell: Signal<Shell>) -> Element {
                 Button {
                     label: copy::controls::OPEN_ISSUE_PAGE,
                     onclick: on_primary(move || {
-                        if let Some(source) = &source {
-                            source.browse.open(NEW_ISSUE);
+                        if let Some(source) = &source
+                            && let Err(why) = source.browse.open(NEW_ISSUE) {
+                                log::warn!("no browser opened the new issue page: {why}");
+                                mail_ui_kit::motion::tell(
+                                    mail_ui_model::copy::toasts::LINK_NOT_OPENED.to_owned(),
+                                    mail_ui_kit::motion::Follow::Nothing,
+                                );
                         }
                     }),
                 }
