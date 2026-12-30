@@ -7,10 +7,10 @@ pub enum Missed {
     Change,
     /// The server's copy of a sent message, which is kept on this computer instead.
     SentCopy,
-    /// A rule's forward.
-    Forward,
-    /// A rule's reply.
-    Reply,
+    /// `count` forwards of rules not made for one reason.
+    Forward { count: u64 },
+    /// `count` replies of rules not made for one reason.
+    Reply { count: u64 },
     /// `count` messages of `folder`, by its path, could not be read and were skipped.
     Unreadable { folder: String, count: u64 },
 }

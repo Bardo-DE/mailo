@@ -1,6 +1,6 @@
 //! What did not happen and the person would otherwise never know of: the table `not_done`, a row
 //! for each change a server refused for good (written with its undo, [`crate::outbox::settle`]),
-//! each forward or reply of a rule that was not made, and each folder with messages that could not
+//! the forwards or replies of rules not made for one reason, and each folder with messages that could not
 //! be read. Kept until the person puts it away.
 
 use jiff::Timestamp;
@@ -14,6 +14,7 @@ use crate::transaction::sealed::Sealed;
 use crate::{Areas, Reads, StoreError, Write};
 
 const INSERT: &str = include_str!("../sql/not_done/insert.sql");
+const AUTOMATIC: &str = include_str!("../sql/not_done/automatic.sql");
 const LIST: &str = include_str!("../sql/not_done/list.sql");
 const REMOVE: &str = include_str!("../sql/not_done/remove.sql");
 const UNREADABLE: &str = include_str!("../sql/not_done/unreadable.sql");
@@ -55,18 +56,19 @@ pub async fn list(reads: &mut impl Reads) -> Result<Vec<NotDone>, StoreError> {
 
 fn row_of(row: &SqliteRow) -> Result<NotDone, StoreError> {
     let word: String = row.try_get("kind")?;
+    // A count is never negative.
+    let count = u64::try_from(row.try_get::<i64, _>("count")?).unwrap_or(0);
     let kind = match word.as_str() {
         "change" => Missed::Change,
         "sent_copy" => Missed::SentCopy,
-        "forward" => Missed::Forward,
-        "reply" => Missed::Reply,
+        "forward" => Missed::Forward { count },
+        "reply" => Missed::Reply { count },
         "unreadable" => Missed::Unreadable {
             folder: row
                 .try_get::<Option<String>, _>("folder")?
                 // The column is filled for every row of this kind.
                 .unwrap_or_default(),
-            // A count is never negative.
-            count: u64::try_from(row.try_get::<i64, _>("count")?).unwrap_or(0),
+            count,
         },
         _ => {
             return Err(unreadable("what was not done")(codec::DecodeError::Word {
@@ -135,12 +137,18 @@ pub(crate) async fn keep(
     }
     let (kind, subject) = match &entry.op {
         ProtoOp::Append { raw, .. } if crate::outbox::is_sent_copy(write, entry.id).await? => {
-            let subject = crate::blob::get(write, raw)
-                .await?
+            match crate::blob::readable(write, raw).await? {
                 // Bytes that are not a message have no subject to say.
-                .and_then(|bytes| mail_domain::mime::parse(&bytes).ok())
-                .map(|parsed| parsed.subject);
-            ("sent_copy", subject)
+                Some(bytes) => (
+                    "sent_copy",
+                    mail_domain::mime::parse(&bytes)
+                        // Not a message: no subject.
+                        .ok()
+                        .map(|parsed| parsed.subject),
+                ),
+                // No copy can be kept here, so none is said to be.
+                None => ("change", None),
+            }
         }
         _ => ("change", None),
     };
@@ -149,7 +157,8 @@ pub(crate) async fn keep(
 }
 
 /// Keeps that a rule's forward or reply about `message`, called `subject`, was not made, for
-/// `why`. `None` for a message that has been deleted.
+/// `why`. `None` for a message that has been deleted. One row for each account, kind and reason,
+/// its count growing until it is put away.
 pub async fn keep_automatic(
     write: &mut Write,
     account: &AccountId,
@@ -167,8 +176,17 @@ pub async fn keep_automatic(
         Some(id) if crate::message::thread_of(write, id).await?.is_some() => Some(id),
         _ => None,
     };
-    let subject = Some(subject.to_owned());
-    insert(write, account, message, why, now, (kind, subject)).await
+    sqlx::query(AUTOMATIC)
+        .bind(account.as_str())
+        .bind(message.map(|message| codec::id_blob(message.as_uuid())))
+        .bind(why)
+        .bind(codec::millis(now))
+        .bind(kind)
+        .bind(subject)
+        .execute(write.connection())
+        .await?;
+    write.touch(Areas::OUTBOX);
+    Ok(())
 }
 
 /// Keeps that `count` more messages of `folder` could not be read: one row for each folder, its

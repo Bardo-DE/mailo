@@ -1,4 +1,3 @@
--- One that waits on the person. No attempt is counted, so it is the only kind of row with an
--- error and none, which is how signing in finds it (unpark.sql); and its backoff starts afresh
--- once they have answered.
-UPDATE outbox SET attempts = 0, next_attempt = ?, last_error = ?, begun = 0 WHERE id = ?
+-- One that waits on the person, marked so signing in finds it (unpark.sql). No attempt is
+-- counted: the count says whether the server may already have heard of it (withdrawable.sql).
+UPDATE outbox SET parked = 1, next_attempt = ?, last_error = ?, begun = 0 WHERE id = ?

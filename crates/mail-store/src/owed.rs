@@ -23,6 +23,8 @@ const REFUSED: &str = include_str!("../sql/owed/refused.sql");
 const FORGIVE: &str = include_str!("../sql/owed/forgive.sql");
 const REACHED: &str = include_str!("../sql/owed/reached.sql");
 const EVER_TAKEN: &str = include_str!("../sql/owed/ever_taken.sql");
+const FOUND_NONE: &str = include_str!("../sql/owed/found_none.sql");
+const NOTHING_THERE: &str = include_str!("../sql/owed/nothing_there.sql");
 
 /// Which change of a copy is kept here: what a send notes before it reads what it sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +161,42 @@ pub async fn ever_taken(
         .fetch_optional(reads.connection())
         .await?
         .is_some())
+}
+
+/// Whether the service `copy` goes to was found not to be there, and has not taken it since. A
+/// change here and a sign-in keep that.
+pub async fn found_none(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    copy: ServerCopy,
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query(FOUND_NONE)
+        .bind(account.as_str())
+        .bind(word(copy))
+        .fetch_optional(reads.connection())
+        .await?
+        .is_some())
+}
+
+/// Notes that there is nothing on the server for `change` of `copy` to change: it is no longer
+/// owed, and the service stays found not to be there. Nothing for one that has since changed, or
+/// for a server that has ever taken it.
+pub async fn nothing_there(
+    write: &mut Write,
+    account: &AccountId,
+    copy: ServerCopy,
+    change: Change,
+) -> Result<(), StoreError> {
+    let done = sqlx::query(NOTHING_THERE)
+        .bind(account.as_str())
+        .bind(word(copy))
+        .bind(change.0)
+        .execute(write.connection())
+        .await?;
+    if done.rows_affected() > 0 {
+        write.touch(Areas::RULES);
+    }
+    Ok(())
 }
 
 /// Notes that sending `change` of `copy` failed, why, and when it is next tried. Nothing is noted

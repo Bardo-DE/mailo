@@ -269,6 +269,20 @@ pub async fn get(reads: &mut impl Reads, hash: &BlobHash) -> Result<Option<Vec<u
     Ok(Some(whole))
 }
 
+/// [`get`], `None` also when the blob is there and cannot be read: its file gone or its bytes
+/// damaged. A database that cannot be asked is still an error.
+pub async fn readable(
+    reads: &mut impl Reads,
+    hash: &BlobHash,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    match get(reads, hash).await {
+        Err(StoreError::NotFound { .. } | StoreError::Io(_) | StoreError::Unreadable { .. }) => {
+            Ok(None)
+        }
+        got => got,
+    }
+}
+
 /// A blob whose kept bytes and cuts do not make what was put.
 fn broken(what: &'static str) -> StoreError {
     io(std::io::Error::new(

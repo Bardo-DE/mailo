@@ -324,7 +324,7 @@ fn failed(
     again: bool,
     send: Callback<Event>,
 ) -> Element {
-    let refused_mail = failure.fault == Fault::MailRefused;
+    let kept = matches!(failure.fault, Fault::MailRefused | Fault::SendingRefused);
     let advice = warning.map(|warning| match warning {
         PasswordWarning::Google => errors::GOOGLE_WANTS_APP_PASSWORD,
         PasswordWarning::Microsoft365 => errors::MICROSOFT_REFUSES_PASSWORDS,
@@ -333,6 +333,7 @@ fn failed(
     let no_client = failure.fault == Fault::NoClient;
     let title = match failure.fault {
         Fault::MailRefused => titles::mail_refused(&spoken(choice)),
+        Fault::SendingRefused => titles::sending_refused(&spoken(choice)),
         _ if again => titles::NOT_SIGNED_IN.to_owned(),
         Fault::Keyring => titles::not_finished(&spoken(choice)),
         _ => titles::not_added(&spoken(choice)),
@@ -352,7 +353,7 @@ fn failed(
                 }
             },
             actions: rsx! {
-                if refused_mail {
+                if kept {
                     // The account is kept: there is nothing to go back over or to cancel.
                     Press { label: controls::DONE, event: Pressed::Cancel, send }
                     Press { label: controls::TRY_AGAIN, answers: Answers::Return, landing: true, event: Pressed::Retry, send }
@@ -662,6 +663,7 @@ fn sentence(fault: Fault, choice: &Choice) -> String {
         Fault::Keyring => errors::KEYRING_NOT_REACHED,
         Fault::Elsewhere => errors::ADDRESS_ELSEWHERE,
         Fault::MailRefused => errors::MAIL_REFUSED,
+        Fault::SendingRefused => errors::SENDING_REFUSED,
     };
     said.to_owned()
 }

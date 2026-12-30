@@ -463,6 +463,7 @@ async fn caps_come_back_with_the_folders_roles_and_the_persons_choices_laid_over
         folder::replace_listing(&mut w, &ada, &[
             folder::Listed { folder: fixture::folder(&ada, "Sent Items", Some(SpecialUse::Sent)), role: Some(MailboxRole::Sent) },
             folder::Listed { folder: fixture::folder(&ada, "Archive", Some(SpecialUse::Archive)), role: Some(MailboxRole::Archive) },
+            folder::Listed { folder: fixture::folder(&ada, "Old mail", None), role: None },
         ]).await.unwrap();
     });
     assert!(topics.accounts.contains(&ada));

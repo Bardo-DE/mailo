@@ -90,7 +90,8 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
     // real ones, here and only here. A test's root (`contexts`) has none of them, and a window
     // without one reaches nothing (`add_account::DirectSignIns`, `pgp::seams`, Settings'
     // account page): no browser, no issuer, no keyring, no dialog.
-    let sign_ins = crate::ui::add_account::DirectSignIns::real(client.clone());
+    let needing = mail_ui_kit::need::Needing::default();
+    let sign_ins = crate::ui::add_account::DirectSignIns::real(client.clone(), needing.clone());
     let keys = mail_ui_kit::pgp::Seams::real(&client);
     let removals = crate::ui::settings::AccountSeams::real();
     // The keys the person chose, as the windows open: the UI kit lays them over the system's keymap
@@ -185,7 +186,7 @@ pub(super) fn run(opening: Opening) -> Result<(), ui_blitz::LaunchError> {
         // And the page the Settings window shows next, which ⌘K and the composer turn it to.
         .with_context(mail_ui_kit::settings_at::SettingsAsked::default())
         // And who needs to sign in again, which only the first window knows and Settings shows.
-        .with_context(mail_ui_kit::need::Needing::default());
+        .with_context(needing);
     let config = match chosen {
         Some(chosen) => config.with_keymap_overrides(chosen),
         None => config,

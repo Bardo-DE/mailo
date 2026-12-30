@@ -27,7 +27,7 @@ use crate::ui::style::STYLE;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::need::Needing;
 use mail_ui_kit::space::{self, Spaces};
-use mail_ui_model::add_account::flow::{Do, Event, Flow, Step};
+use mail_ui_model::add_account::flow::{Do, Event, Flow, Request, Step};
 use mail_ui_model::add_account::run::{Seams, run};
 
 /// Open an address in the system browser.
@@ -174,6 +174,11 @@ fn AddAccountShell(
     });
     let handle = ui_blitz::use_window_handle();
     let reach = Arc::clone(&wiring.0);
+    let seams = use_hook({
+        let seams = wiring.0.seams.clone();
+        let needing = needing.clone();
+        move || reporting(seams, mail_ui_kit::live::try_client(), needing)
+    });
     let send = use_callback(move |event: Event| {
         let now = std::mem::take(&mut *flow.write());
         let (next, todo) = now.update(event, jiff::Timestamp::now());
@@ -195,7 +200,7 @@ fn AddAccountShell(
                     )]
                     let _ = answers.unbounded_send(event);
                 };
-                running.set(Some(spawn(run(job, reach.seams.clone(), tell))));
+                running.set(Some(spawn(run(job, seams.clone(), tell))));
             }
             Some(Do::OpenPage(page)) => {
                 #[expect(
@@ -205,17 +210,15 @@ fn AddAccountShell(
                 let _ = (reach.browse)(&page);
             }
             Some(Do::Keep(address)) => {
-                let needing = needing.clone();
                 spawn(async move {
-                    took_in(&mut spaces, &address, *joins.peek(), needing.as_ref()).await;
+                    took_in(&mut spaces, &address, *joins.peek()).await;
                 });
             }
             Some(Do::Close(added)) => {
                 let handle = handle.clone();
-                let needing = needing.clone();
                 spawn(async move {
                     if let Some(address) = added {
-                        took_in(&mut spaces, &address, *joins.peek(), needing.as_ref()).await;
+                        took_in(&mut spaces, &address, *joins.peek()).await;
                     }
                     if let Some(handle) = &handle {
                         handle.close();
@@ -288,20 +291,43 @@ fn AddAccountShell(
     }
 }
 
-/// The account at `address` joins the Space `join` names, and the first window is told its
-/// sign-in was kept.
-async fn took_in(
-    spaces: &mut Signal<Spaces>,
-    address: &str,
-    join: Join,
-    needing: Option<&Needing>,
-) {
+/// The account at `address` joins the Space `join` names.
+async fn took_in(spaces: &mut Signal<Spaces>, address: &str, join: Join) {
     let Some(account) = mail_ui_kit::add_account::account_at(address).await else {
         return;
     };
-    mail_ui_kit::add_account::into_scope(spaces, account.clone(), join);
-    if let Some(needing) = needing {
-        needing.signed_in(account);
+    mail_ui_kit::add_account::into_scope(spaces, account, join);
+}
+
+/// `seams`, whose add tells the first window itself that an account's sign-in was kept: it runs
+/// on the client's runtime, so it ends and is heard when this window was closed while it ran.
+pub(super) fn reporting(seams: Seams, client: Option<Client>, needing: Option<Needing>) -> Seams {
+    let (Some(client), Some(needing)) = (client, needing) else {
+        return seams;
+    };
+    let add = Arc::clone(&seams.add);
+    Seams {
+        add: Arc::new(move |request: Request| {
+            let (add, client, needing) = (Arc::clone(&add), client.clone(), needing.clone());
+            Box::pin(async move {
+                client
+                    .on_runtime(async move |client| {
+                        let address = request.address.clone();
+                        let answer = add(request).await;
+                        if answer.is_ok()
+                            && let Some(row) = mail_ui_kit::data::account_rows(&client)
+                                .await
+                                .into_iter()
+                                .find(|row| row.address.eq_ignore_ascii_case(&address))
+                        {
+                            needing.signed_in(row.id);
+                        }
+                        answer
+                    })
+                    .await
+            })
+        }),
+        ..seams
     }
 }
 

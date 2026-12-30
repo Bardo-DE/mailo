@@ -143,3 +143,26 @@ async fn an_older_send_that_ends_last_leaves_the_newer_change_owed() {
     take(&store, &ada, old).await;
     assert!(now_owed(&store, &ada).await.is_some());
 }
+
+#[tokio::test]
+async fn an_off_with_nothing_there_is_dropped_and_the_missing_service_is_remembered() {
+    let (_folder, store, ada) = open().await;
+    keep(&store, &ada, Some(&reply(&ada))).await;
+    keep(&store, &ada, None).await;
+    let off = sent(&store, &ada).await;
+    let mut write = store.write().await.unwrap();
+    nothing_there(&mut write, &ada, ServerCopy::Reply, off)
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+    assert_eq!(now_owed(&store, &ada).await, None);
+
+    keep(&store, &ada, Some(&reply(&ada))).await;
+    assert!(now_owed(&store, &ada).await.is_some());
+    let mut read = store.read().await.unwrap();
+    assert!(
+        found_none(&mut read, &ada, ServerCopy::Reply)
+            .await
+            .unwrap()
+    );
+}

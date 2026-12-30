@@ -8,25 +8,28 @@
 //!
 //! A forward carries every attachment of its message or is not made. One with attachments still
 //! on the server is held ([`mail_store::rule::hold_forward`]) until a pass has fetched them
-//! ([`waiting`], [`forward_held`]). A forward or reply that cannot be made is kept as not done
-//! ([`mail_store::not_done`]), so the person is told.
+//! ([`waiting`], [`forward_held`]), at most [`HELD_AT_MOST`], and is let go of unsent once its
+//! rule no longer asks for it. A forward or reply that the guard lets through and that cannot be
+//! made is kept as not done ([`mail_store::not_done`]), so the person is told.
 
 use super::guard;
 use crate::error::{CoreError, Logged};
 use crate::rules::RuleError;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use mail_domain::{
-    Address, Attachment, EmailAddress, Inline, Message, MessageId, RuleAction, Section,
+    Address, Attachment, EmailAddress, Inline, Message, MessageId, RuleAction, RuleState, Section,
 };
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
-use mail_logic::compose::Leaves;
 use mail_logic::compose::{ATTACHMENT_BUDGET, Writing};
 use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::own::Own;
 use mail_logic::rules::guard::{Occasion, Refusal};
 use mail_store::not_done::Automatic;
 use mail_store::rule::HeldForward;
-use mail_store::{Store, StoreError};
+use mail_store::{Reads, Store, StoreError, Write};
+
+/// How long a forward waits for its attachments before it is given up.
+pub const HELD_AT_MOST: SignedDuration = SignedDuration::from_hours(24 * 3);
 
 /// Carry out `effects`, in order, and return the messages a rule asked to hear of, once each, for
 /// the pass's notifications to say. A forward or reply that cannot be made — a template since
@@ -34,8 +37,8 @@ use mail_store::{Store, StoreError};
 /// rule's trouble is no reason to keep another's mail back. A forward or reply the guard refuses
 /// ([`guard::guard`]) is not made, and is not an error.
 ///
-/// Each makes and queues a draft in transactions of its own, so the arrival that asked for them
-/// is committed first.
+/// Each makes and queues its draft in a transaction of its own, so the arrival that asked for
+/// them is committed first.
 pub async fn carry_out(
     store: &Store,
     effects: &[ArrivalEffect],
@@ -124,15 +127,57 @@ async fn keep(
     mail_store::not_done::keep_automatic(write, account, what, message, &why, now).await
 }
 
-/// The forwards `account` holds until their attachments are here. One that cannot be read is
-/// said in the log and left for the next pass.
-pub async fn waiting(store: &Store, account: &mail_domain::AccountId) -> Vec<HeldForward> {
-    let read = async {
-        let mut read = store.read().await?;
-        mail_store::rule::held_forwards(&mut read, account).await
+/// The forwards `account` holds until their attachments are here. One its rule no longer asks
+/// for is let go of, and one held longer than [`HELD_AT_MOST`] is given up. One that cannot be
+/// read is said in the log and left for the next pass.
+pub async fn waiting(
+    store: &Store,
+    account: &mail_domain::AccountId,
+    now: Timestamp,
+) -> Vec<HeldForward> {
+    let swept = async {
+        let mut write = store.write().await?;
+        let mut held = Vec::new();
+        for one in mail_store::rule::held_forwards(&mut write, account).await? {
+            if asked_for(&mut write, &one).await? {
+                held.push(one);
+            } else {
+                mail_store::rule::release_forward(&mut write, one.id).await?;
+            }
+        }
+        write.commit().await?;
+        Ok::<_, StoreError>(held)
     };
-    read.await
-        .or_log_default("the forwards waiting for attachments could not be read")
+    let held = swept
+        .await
+        .or_log_default("the forwards waiting for attachments could not be read");
+    let mut fresh = Vec::new();
+    for one in held {
+        if now.duration_since(one.held_at) > HELD_AT_MOST {
+            let why = RuleError::ForwardWaitedTooLong.to_string();
+            give_up(store, &one, &why, now).await;
+        } else {
+            fresh.push(one);
+        }
+    }
+    fresh
+}
+
+/// Whether the rule of `held` is on and still forwards to where `held` goes.
+async fn asked_for(reads: &mut impl Reads, held: &HeldForward) -> Result<bool, StoreError> {
+    let rules = mail_store::rule::list(reads, &held.account).await?;
+    // A held address that no longer reads is one no rule names.
+    let Ok(to) = held.to.parse::<EmailAddress>() else {
+        return Ok(false);
+    };
+    Ok(rules.iter().any(|rule| {
+        rule.id == held.rule
+            && rule.state == RuleState::Enabled
+            && rule.actions.iter().any(|action| {
+                matches!(action, RuleAction::Forward(at)
+                    if at.trim().parse::<EmailAddress>().is_ok_and(|at| at == to))
+            })
+    }))
 }
 
 /// The sections of `message` that are attachments still on the server.
@@ -206,37 +251,25 @@ async fn message_of(store: &Store, id: MessageId) -> Result<Message, StoreError>
         .ok_or(StoreError::NotFound { what: "message" })
 }
 
-/// Whether the account of `message` may send now, asked before a draft is made that would be left
-/// behind unsent, or a sender recorded as answered who was not.
+/// Whether the account of `message` may send now.
 async fn may_send(store: &Store, message: &Message) -> Result<(), CoreError> {
     let accounts = crate::gather::acting_accounts(&mut store.read().await?).await?;
     crate::compose::freeze::sends_from(&message.account, &accounts)
 }
 
-/// Make `draft` the rule's, not a person's, and queue it.
+/// Make `draft` the rule's, not a person's, and queue it, both in `write`.
 ///
 /// A rule's message is not encrypted, whatever it answers: it says the rule's words, nothing that
 /// was decrypted, and no one is there to choose what to do about a missing key.
 async fn send(
-    store: &Store,
+    write: &mut Write,
     mut draft: mail_domain::Draft,
     now: Timestamp,
 ) -> Result<(), CoreError> {
     draft.automatic = true;
     (draft.openpgp, draft.smime) = (None, None);
-    let mut write = store.write().await?;
-    crate::compose::save(&mut write, &draft).await?;
-    write.commit().await?;
-    crate::compose::queue(
-        store,
-        &mail_auth::Vault::unavailable(),
-        &mail_logic::protection::no_passphrase,
-        draft.id,
-        Leaves::Now,
-        now,
-    )
-    .await?;
-    Ok(())
+    crate::compose::save(write, &draft).await?;
+    crate::compose::queue_unsealed(write, draft.id, now).await
 }
 
 async fn forward(
@@ -248,20 +281,29 @@ async fn forward(
     occasion: Occasion,
     now: Timestamp,
 ) -> Result<(), CoreError> {
-    // A rule written before the address was checked: not a thing to hand a server.
-    let not_one = || RuleError::NotAnAddressToForwardTo(to.to_owned());
-    RuleAction::forward(to).map_err(|_| not_one())?;
-    let to = to.trim().parse::<EmailAddress>().map_err(|_| not_one())?;
+    // Said below, once the guard has had its say.
+    let parsed = RuleAction::forward(to)
+        // `None` is refused below as not an address.
+        .ok()
+        // The same.
+        .and_then(|_| to.trim().parse::<EmailAddress>().ok());
     // Never back to whoever sent it: two people's rules forwarding to each other would loop.
-    if message.from.as_ref().is_some_and(|from| from.email == to) {
+    if message
+        .from
+        .as_ref()
+        .is_some_and(|from| parsed.as_ref() == Some(&from.email))
+    {
         return Ok(());
     }
-    may_send(store, message).await?;
+    // Before anything that can fail: what the guard refuses is not a failure to tell of.
     match guard::guard(store, one, message, own, occasion, now).await {
         Ok(()) => {}
         Err(Refusal::NotHere) => return Err(CoreError::from(RuleError::NotDownloaded)),
         Err(_) => return Ok(()),
     }
+    // A rule written before the address was checked: not a thing to hand a server.
+    let to = parsed.ok_or_else(|| RuleError::NotAnAddressToForwardTo(to.to_owned()))?;
+    may_send(store, message).await?;
     if attached(message).all(Attachment::is_here) {
         return pass_on(store, message, to, None, now).await;
     }
@@ -277,9 +319,11 @@ async fn forward(
     mail_store::rule::hold_forward(
         &mut write,
         &message.account,
+        one.rule,
         message.id,
         to.as_ref(),
         &message.subject,
+        now,
     )
     .await?;
     write.commit().await?;
@@ -300,8 +344,8 @@ fn too_large() -> CoreError {
     })
 }
 
-/// Draft the forward of `message` to `to` and queue it, letting go of `held` with the draft. A
-/// draft that leaves an attachment behind is not kept.
+/// Draft the forward of `message` to `to` and queue it, letting go of `held`, all in one
+/// transaction. A draft that leaves an attachment behind is not kept.
 async fn pass_on(
     store: &Store,
     message: &Message,
@@ -310,11 +354,16 @@ async fn pass_on(
     now: Timestamp,
 ) -> Result<(), CoreError> {
     let mut write = store.write().await?;
-    if let Some(held) = held
-        && !mail_store::rule::release_forward(&mut write, held.id).await?
-    {
-        // Another pass has it.
-        return Ok(());
+    if let Some(held) = held {
+        if !mail_store::rule::release_forward(&mut write, held.id).await? {
+            // Another pass has it.
+            return Ok(());
+        }
+        // Switched off or changed while its attachments were fetched.
+        if !asked_for(&mut write, held).await? {
+            write.commit().await?;
+            return Ok(());
+        }
     }
     let draft = crate::compose::draft_forward(
         &mut write,
@@ -335,8 +384,9 @@ async fn pass_on(
             false => CoreError::from(RuleError::ForwardAttachment),
         });
     }
+    send(&mut write, draft, now).await?;
     write.commit().await?;
-    send(store, draft, now).await
+    Ok(())
 }
 
 async fn reply(
@@ -348,6 +398,16 @@ async fn reply(
     occasion: Occasion,
     now: Timestamp,
 ) -> Result<(), CoreError> {
+    // Before anything that can fail: what the guard refuses is not a failure to tell of.
+    match guard::guard(store, one, message, own, occasion, now).await {
+        Ok(()) => {}
+        Err(Refusal::NotHere) => return Err(CoreError::from(RuleError::NotDownloaded)),
+        Err(_) => return Ok(()),
+    }
+    // The guard lets no message without a sender be answered.
+    let Some(from) = &message.from else {
+        return Ok(());
+    };
     let kept = {
         let mut read = store.read().await?;
         mail_store::draft::templates(&mut read, &message.account).await?
@@ -356,16 +416,14 @@ async fn reply(
     .find(|kept| kept.name == template)
     .ok_or_else(|| CoreError::from(RuleError::NoTemplate(template.to_owned())))?;
     may_send(store, message).await?;
-    // Last: it is what records the sender as answered.
-    match guard::guard(store, one, message, own, occasion, now).await {
-        Ok(()) => {}
-        Err(Refusal::NotHere) => return Err(CoreError::from(RuleError::NotDownloaded)),
-        Err(_) => return Ok(()),
-    }
     let mut write = store.write().await?;
+    if !guard::claim_reply(&mut write, one, from.email.as_str(), now).await? {
+        return Ok(());
+    }
     let draft = crate::compose::draft_auto_reply(&mut write, one.message, &kept.text, now).await?;
+    send(&mut write, draft, now).await?;
     write.commit().await?;
-    send(store, draft, now).await
+    Ok(())
 }
 
 #[cfg(test)]
@@ -431,7 +489,10 @@ mod tests {
                 position: 1,
                 state: mail_domain::RuleState::Enabled,
                 filter: mail_domain::Filter::All,
-                actions: vec![RuleAction::Reply("Away".to_owned())],
+                actions: vec![
+                    RuleAction::Reply("Away".to_owned()),
+                    RuleAction::Forward("me@elsewhere.example".to_owned()),
+                ],
                 after: mail_domain::AfterMatch::Continue,
                 made: now - jiff::SignedDuration::from_hours(24),
                 reply_days: 4,
@@ -656,7 +717,7 @@ mod tests {
             carry_out(&store, &forwarded(message.id, now), Occasion::Arrival, now).await;
         }
         assert_eq!(queued(&store).await, before, "not without its attachment");
-        let held = waiting(&store, &account()).await;
+        let held = waiting(&store, &account(), now).await;
         let [one] = held.as_slice() else {
             panic!("held once: {held:?}");
         };
@@ -674,7 +735,7 @@ mod tests {
         forward_held(&store, one, now).await;
         forward_held(&store, one, now).await;
         assert_eq!(queued(&store).await - before, 1);
-        assert!(waiting(&store, &account()).await.is_empty());
+        assert!(waiting(&store, &account(), now).await.is_empty());
         assert!(not_done(&store).await.is_empty());
     }
 
@@ -685,22 +746,22 @@ mod tests {
         on_the_server(&store, message.id, ATTACHMENT_BUDGET * 3).await;
         let before = queued(&store).await;
         carry_out(&store, &forwarded(message.id, now), Occasion::Arrival, now).await;
-        assert!(waiting(&store, &account()).await.is_empty());
+        assert!(waiting(&store, &account(), now).await.is_empty());
         let said = not_done(&store).await;
         let [one] = said.as_slice() else {
             panic!("one notice: {said:?}");
         };
         assert_eq!(
             (&one.kind, one.subject.as_deref()),
-            (&mail_domain::Missed::Forward, Some("Lunch"))
+            (&mail_domain::Missed::Forward { count: 1 }, Some("Lunch"))
         );
         assert!(one.why.contains("over"), "{}", one.why);
 
         on_the_server(&store, message.id, 900).await;
         carry_out(&store, &forwarded(message.id, now), Occasion::Arrival, now).await;
-        let held = waiting(&store, &account()).await;
+        let held = waiting(&store, &account(), now).await;
         give_up(&store, &held[0], "NO no such part", now).await;
-        assert!(waiting(&store, &account()).await.is_empty());
+        assert!(waiting(&store, &account(), now).await.is_empty());
         assert_eq!(not_done(&store).await.len(), 2);
         assert_eq!(queued(&store).await, before);
     }
@@ -712,14 +773,137 @@ mod tests {
         let reply = vec![left(
             message.id,
             RuleAction::Reply("No such template".to_owned()),
-            now,
+            now - jiff::SignedDuration::from_hours(24),
         )];
         carry_out(&store, &reply, Occasion::Arrival, now).await;
         let said = not_done(&store).await;
         let [one] = said.as_slice() else {
             panic!("one notice: {said:?}");
         };
-        assert_eq!(one.kind, mail_domain::Missed::Reply);
+        assert_eq!(one.kind, mail_domain::Missed::Reply { count: 1 });
         assert!(one.why.contains("No such template"), "{}", one.why);
+    }
+
+    /// Changes the rule the lefts name, or removes it.
+    async fn rule_becomes(store: &Store, change: impl FnOnce(&mut mail_domain::Rule)) {
+        let mut write = store.write().await.unwrap();
+        let mut rules = mail_store::rule::list(&mut write, &account())
+            .await
+            .unwrap();
+        let mut rule = rules.remove(0);
+        change(&mut rule);
+        mail_store::rule::put(&mut write, &rule).await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// A held forward and its store, the attachment still on the server.
+    async fn holding() -> (tempfile::TempDir, Store, HeldForward, Timestamp) {
+        let (dir, store, message) = setup(PERSON).await;
+        let now = mail_domain::testing::now();
+        on_the_server(&store, message.id, 900).await;
+        carry_out(&store, &forwarded(message.id, now), Occasion::Arrival, now).await;
+        let held = waiting(&store, &account(), now).await.remove(0);
+        (dir, store, held, now)
+    }
+
+    #[tokio::test]
+    async fn a_held_forward_its_rule_no_longer_asks_for_is_not_sent() {
+        let off: fn(&mut mail_domain::Rule) = |rule| rule.state = RuleState::Disabled;
+        let elsewhere: fn(&mut mail_domain::Rule) =
+            |rule| rule.actions = vec![RuleAction::Forward("new@elsewhere.example".to_owned())];
+        for change in [off, elsewhere] {
+            let (_dir, store, held, now) = holding().await;
+            let before = queued(&store).await;
+            rule_becomes(&store, change).await;
+            // Changed while a pass was fetching its attachments.
+            forward_held(&store, &held, now).await;
+            assert_eq!(queued(&store).await, before);
+            assert!(waiting(&store, &account(), now).await.is_empty());
+            assert!(not_done(&store).await.is_empty());
+        }
+
+        let (_dir, store, held, now) = holding().await;
+        let mut write = store.write().await.unwrap();
+        mail_store::rule::remove(&mut write, held.rule)
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert!(waiting(&store, &account(), now).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_forward_held_for_three_days_is_given_up_and_said() {
+        let (_dir, store, _held, now) = holding().await;
+        assert_eq!(
+            waiting(&store, &account(), now + HELD_AT_MOST).await.len(),
+            1
+        );
+        let late = now + HELD_AT_MOST + SignedDuration::from_secs(1);
+        assert!(waiting(&store, &account(), late).await.is_empty());
+        assert_eq!(not_done(&store).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_broken_rule_is_said_once_with_a_count_and_only_for_mail_it_would_send_for() {
+        let now = mail_domain::testing::now();
+        let made = now - SignedDuration::from_hours(24);
+        let broken =
+            |message, made| vec![left(message, RuleAction::Reply("Gone".to_owned()), made)];
+        let (_dir, store, message) =
+            setup("Return-Path: <a@b.c>\r\nList-Id: <x.example>\r\n\r\nHi").await;
+        carry_out(&store, &broken(message.id, made), Occasion::Arrival, now).await;
+        assert!(not_done(&store).await.is_empty(), "a newsletter");
+
+        let (_dir, store, message) = setup(PERSON).await;
+        let after = now + SignedDuration::from_hours(24);
+        carry_out(&store, &broken(message.id, after), Occasion::Arrival, now).await;
+        assert!(
+            not_done(&store).await.is_empty(),
+            "mail older than the rule"
+        );
+
+        for _ in 0..3 {
+            carry_out(&store, &broken(message.id, made), Occasion::Arrival, now).await;
+        }
+        let said = not_done(&store).await;
+        assert!(
+            matches!(said.as_slice(), [one] if one.kind == mail_domain::Missed::Reply { count: 3 }),
+            "{said:?}"
+        );
+    }
+
+    async fn drafts(store: &Store) -> usize {
+        let mut read = store.read().await.unwrap();
+        crate::read::drafts(&mut read, &account())
+            .await
+            .unwrap()
+            .len()
+    }
+
+    /// The draft, the queued send, the held row and the answered sender are one write.
+    #[tokio::test]
+    async fn a_send_that_cannot_be_queued_leaves_no_draft_and_answers_nobody() {
+        let (_dir, store, message) = setup(PERSON).await;
+        let now = mail_domain::testing::now();
+        let made = now - SignedDuration::from_hours(24);
+        let before = drafts(&store).await;
+        mail_store::testing::refuse_submissions(&store).await;
+        let both = vec![
+            left(
+                message.id,
+                RuleAction::Forward("me@elsewhere.example".to_owned()),
+                made,
+            ),
+            left(message.id, RuleAction::Reply("Away".to_owned()), made),
+        ];
+        carry_out(&store, &both, Occasion::Arrival, now).await;
+        assert_eq!(drafts(&store).await, before);
+        assert_eq!(not_done(&store).await.len(), 2);
+        let mut read = store.read().await.unwrap();
+        let rule = RuleId::from_uuid(uuid::Uuid::from_u128(77));
+        let answered = mail_store::rule::last_reply(&mut read, rule, "a@b.c")
+            .await
+            .unwrap();
+        assert_eq!(answered, None);
     }
 }

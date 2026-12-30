@@ -363,6 +363,8 @@ pub enum RuleError {
     ForwardTooLarge { limit: String },
     #[error("an attachment could not be read")]
     ForwardAttachment,
+    #[error("its attachments could not be fetched for 3 days")]
+    ForwardWaitedTooLong,
     #[error("the server answered a status request with something else")]
     StatusExpected,
     #[error("{0:?} is not an address to block")]

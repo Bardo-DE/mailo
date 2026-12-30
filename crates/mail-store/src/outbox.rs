@@ -18,6 +18,7 @@ use mail_domain::{
     RemoteRef, ThreadId, UndoId,
 };
 use mail_logic::dispatch::{self, Dispatch, Place};
+use mail_logic::outbox::Waits;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -81,6 +82,8 @@ pub struct Entry {
     pub superseded: bool,
     /// Whether an attempt has begun whose end is not written down ([`set_begun`]).
     pub begun: bool,
+    /// What it waits on after a failure.
+    pub waits: Waits,
 }
 
 /// What a caller says to queue one entry.
@@ -608,6 +611,10 @@ async fn entry_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Entry, Stor
         created: codec::instant_from(row.try_get("created_at")?).map_err(unreadable(what))?,
         superseded: row.try_get("superseded")?,
         begun: row.try_get("begun")?,
+        waits: match row.try_get("parked")? {
+            true => Waits::Person,
+            false => Waits::Retry,
+        },
     })
 }
 

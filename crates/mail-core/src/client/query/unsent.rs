@@ -94,7 +94,7 @@ async fn what_of(
     else {
         return Ok(None);
     };
-    let long = worth_saying(entry.attempts, entry.next_attempt, now);
+    let long = worth_saying(entry.waits, entry.attempts, entry.next_attempt, now);
     if let Some(stored) = crate::read::draft(read, *draft).await? {
         if !long && !stored.state.not_sent() {
             return Ok(None);
@@ -154,7 +154,7 @@ impl Query for UnsentAnswer {
                 continue;
             };
             if entry.account != message.account
-                || !worth_saying(entry.attempts, entry.next_attempt, now)
+                || !worth_saying(entry.waits, entry.attempts, entry.next_attempt, now)
             {
                 continue;
             }

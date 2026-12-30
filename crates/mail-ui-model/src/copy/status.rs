@@ -109,10 +109,16 @@ pub fn not_done(missed: &Missed, count: usize, subject: Option<&str>) -> String 
             format!("The copy of “{about}” is in Sent on this computer only")
         }
         (Missed::SentCopy, None) => "A sent copy is on this computer only".to_owned(),
-        (Missed::Forward, Some(about)) => format!("Couldn’t forward “{about}”"),
-        (Missed::Forward, None) => "Couldn’t forward a message".to_owned(),
-        (Missed::Reply, Some(about)) => format!("Couldn’t reply to “{about}”"),
-        (Missed::Reply, None) => "Couldn’t reply to a message".to_owned(),
+        (Missed::Forward { count: count @ 2.. }, _) => {
+            format!("Couldn’t forward {}", messages(*count))
+        }
+        (Missed::Reply { count: count @ 2.. }, _) => {
+            format!("Couldn’t reply to {}", messages(*count))
+        }
+        (Missed::Forward { .. }, Some(about)) => format!("Couldn’t forward “{about}”"),
+        (Missed::Forward { .. }, None) => "Couldn’t forward a message".to_owned(),
+        (Missed::Reply { .. }, Some(about)) => format!("Couldn’t reply to “{about}”"),
+        (Missed::Reply { .. }, None) => "Couldn’t reply to a message".to_owned(),
         (Missed::Unreadable { folder, count }, _) => unreadable(folder, *count),
     }
 }

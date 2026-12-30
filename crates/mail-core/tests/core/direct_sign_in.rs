@@ -435,6 +435,7 @@ async fn letting_go_of_a_clients_sign_in_frees_the_listener() {
         OAuthIssuer::Google,
         Mode::Add,
         mail_core::client::SignIn {
+            kept: Arc::new(|_| {}),
             browse: Arc::new(move |url: &str| {
                 said.send(url.to_owned()).map_err(std::io::Error::other)
             }),

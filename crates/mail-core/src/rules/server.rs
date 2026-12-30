@@ -21,8 +21,8 @@ use crate::rules::RuleError;
 use crate::runtime::Logged;
 use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::rules::server::{
-    Again, AwayServer, History, Owed, Reach, Refusal, ServerCopy, again, away_server, failed,
-    instant, server_keeps, vacation_for,
+    Again, AwayServer, Failure, History, MailServer, Owed, Reach, Refusal, Sent, ServerCopy,
+    Verdict, again, away_server, failed, instant, server_keeps, vacation_for,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -398,8 +398,8 @@ async fn is_due(
         .is_some_and(|owed| owed.due(now))
 }
 
-/// Send the account's server what it is owed and is due. What a pass does, so nothing changed
-/// while it could not be told stays only here. What comes of it is kept ([`settle`]).
+/// Send the account's server what it is owed and is due. What a pass does once it has reached
+/// the mail server, so nothing changed while the server could not be told stays only here. What comes of it is kept ([`settle`]).
 pub(crate) async fn send_owed(
     store: &Arc<Store>,
     secrets: mail_auth::Vault,
@@ -411,8 +411,15 @@ pub(crate) async fn send_owed(
     let reply = is_due(store, account, ServerCopy::Reply, now).await;
     if reply
         && !scripted
-        && let PushDone::NotPushed(why) =
-            put_away(store, secrets.clone(), account, saved, now).await
+        && let PushDone::NotPushed(why) = put_away_as(
+            store,
+            secrets.clone(),
+            account,
+            saved,
+            now,
+            MailServer::JustReached,
+        )
+        .await
     {
         log::warn!(
             "{}: the vacation reply kept here is still not on the server: {why}",
@@ -421,7 +428,16 @@ pub(crate) async fn send_owed(
     }
     // Asked after the reply: setting a JMAP one writes the script again.
     if (is_due(store, account, ServerCopy::Rules, now).await || (reply && scripted))
-        && let Err(why) = pushed(store, &secrets, account, Takeover::Refuse, saved, now).await
+        && let Err(why) = push_as(
+            store,
+            &secrets,
+            account,
+            Takeover::Refuse,
+            saved,
+            now,
+            MailServer::JustReached,
+        )
+        .await
     {
         log::warn!(
             "{}: the rules kept here are still not on the server: {why}",
@@ -448,12 +464,7 @@ async fn sending(store: &Store, account: &AccountId, copy: ServerCopy) -> Option
 #[derive(Debug)]
 enum Came {
     Taken,
-    /// The send failed, `said` being how.
-    Failed {
-        said: String,
-        retry: Retry,
-        reach: Reach,
-    },
+    Failed(Failure),
     /// The server answered that it will not run it.
     Refused(Refusal, Retry),
     /// Not taken, and tried again from this time.
@@ -470,17 +481,19 @@ impl Came {
     fn of(done: Result<(), &CoreError>) -> Came {
         match done {
             Ok(()) => Came::Taken,
-            Err(why) => Came::Failed {
+            Err(why) => Came::Failed(Failure {
                 said: words(&why.to_string()),
                 retry: why.retry(),
                 reach: Reach::Answered,
-            },
+                mail: MailServer::Unproven,
+                sent: Sent::Kept,
+            }),
         }
     }
 }
 
-/// Whether the account's server has ever taken anything from this client where `copy` goes:
-/// one Sieve script carries the rules and the reply both.
+/// What is known of the service `copy` goes to: one Sieve script carries the rules and the reply
+/// both.
 async fn history(
     reads: &mut impl Reads,
     account: &mail_logic::accounts::Configured,
@@ -490,12 +503,16 @@ async fn history(
         Ok(AwayServer::Sieve) => &[ServerCopy::Rules, ServerCopy::Reply][..],
         _ => std::slice::from_ref(&copy),
     };
+    let mut known = History::NeverTaken;
     for &copy in copies {
         if mail_store::owed::ever_taken(reads, &account.id, copy).await? {
             return Ok(History::Taken);
         }
+        if mail_store::owed::found_none(reads, &account.id, copy).await? {
+            known = History::FoundNone;
+        }
     }
-    Ok(History::NeverTaken)
+    Ok(known)
 }
 
 /// Keep what came of sending `change` of `copy`.
@@ -516,21 +533,20 @@ async fn settle(
             }
             (None, Came::Taken) => mail_store::owed::reached(&mut write, id, copy).await?,
             // Nothing was ever changed here, so nothing is owed.
-            (None, Came::Failed { .. } | Came::Refused(..) | Came::Waits(..)) => {}
-            (Some(change), Came::Failed { said, retry, reach }) => {
+            (None, Came::Failed(_) | Came::Refused(..) | Came::Waits(..)) => {}
+            (Some(change), Came::Failed(failure)) => {
                 let failures = mail_store::owed::owed(&mut write, id, copy)
                     .await?
                     .map_or(0, |owed| owed.failures);
                 let history = history(&mut write, account, copy).await?;
-                let (why, next) = failed(
-                    reach,
-                    history,
-                    said,
-                    &retry,
-                    failures.saturating_add(1),
-                    now,
-                );
-                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+                match failed(failure, history, failures.saturating_add(1), now) {
+                    Verdict::Owed(why, next) => {
+                        mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+                    }
+                    Verdict::NothingOwed => {
+                        mail_store::owed::nothing_there(&mut write, id, copy, change).await?;
+                    }
+                }
             }
             (Some(change), Came::Refused(why, retry)) => {
                 let failures = mail_store::owed::owed(&mut write, id, copy)
@@ -577,6 +593,18 @@ pub async fn put_away(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> PushDone {
+    put_away_as(store, secrets, account, saved, now, MailServer::Unproven).await
+}
+
+/// [`put_away`], knowing whether the mail server was just reached.
+async fn put_away_as(
+    store: &Arc<Store>,
+    secrets: mail_auth::Vault,
+    account: &mail_logic::accounts::Configured,
+    saved: &ClientRegistry,
+    now: Timestamp,
+    mail: MailServer,
+) -> PushDone {
     let set = |on, done: Result<(), CoreError>| match done {
         Ok(()) => PushDone::Set {
             address: account.address.clone(),
@@ -596,9 +624,8 @@ pub async fn put_away(
                 // would go on answering after: the script is written again without it. A server
                 // with no ManageSieve has no script to scrub, and says so by refusing the
                 // connection, which is not a reason to call the reply not set.
-                if let Err(why) =
-                    pushed(store, &secrets, account, Takeover::Refuse, saved, now).await
-                {
+                let script = push_as(store, &secrets, account, Takeover::Refuse, saved, now, mail);
+                if let Err(why) = script.await {
                     log::debug!(
                         "{}: the Sieve script was not rewritten: {why}",
                         account.address
@@ -785,6 +812,20 @@ pub async fn pushed(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<Pushed, CoreError> {
+    let mail = MailServer::Unproven;
+    push_as(store, secrets, account, takeover, saved, now, mail).await
+}
+
+/// [`pushed`], knowing whether the mail server was just reached.
+async fn push_as(
+    store: &Store,
+    secrets: &mail_auth::Vault,
+    account: &mail_logic::accounts::Configured,
+    takeover: Takeover,
+    saved: &ClientRegistry,
+    now: Timestamp,
+    mail: MailServer,
+) -> Result<Pushed, CoreError> {
     let at = endpoint(&account.plan).map_err(|why| {
         CoreError::from(RuleError::NoSieve {
             address: account.address.clone(),
@@ -799,18 +840,26 @@ pub async fn pushed(
     let done = install(store, secrets, account, &at, takeover, saved, now).await;
     let ((rules, reply), done) = match done {
         Ok((Ok(pushed), vacation)) => (came_of(&pushed, vacation.as_ref(), now), Ok(pushed)),
-        Ok((Err(why), _)) => {
+        Ok((Err(why), vacation)) => {
             let reach = match &why {
                 RuntimeError::Net(net) if net.is_unreachable() => Reach::NotReached,
                 _ => Reach::Answered,
             };
             let why = CoreError::from(why);
-            let came = || Came::Failed {
-                said: words(&why.to_string()),
-                retry: why.retry(),
-                reach,
+            let came = |sent| {
+                Came::Failed(Failure {
+                    said: words(&why.to_string()),
+                    retry: why.retry(),
+                    reach,
+                    mail,
+                    sent,
+                })
             };
-            ((came(), came()), Err(why))
+            let reply = match vacation {
+                Some(_) => Sent::Kept,
+                None => Sent::Off,
+            };
+            ((came(Sent::Kept), came(reply)), Err(why))
         }
         Err(why) => ((Came::of(Err(&why)), Came::of(Err(&why))), Err(why)),
     };

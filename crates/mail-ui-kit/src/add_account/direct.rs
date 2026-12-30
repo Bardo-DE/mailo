@@ -42,6 +42,7 @@ use ui_components::prelude::*;
 use super::{Ask, Join};
 use crate::fetching::Fetching;
 use crate::motion::{Deed, Follow};
+use crate::need::Needing;
 use crate::provider_chip::{self, MarkAt, logo, mark_of};
 use crate::space::Spaces;
 
@@ -151,8 +152,8 @@ pub struct DirectSignIns(pub Arc<dyn SignInDirectly>);
 impl DirectSignIns {
     /// The program's: `clients`, the system browser, the keyring and `client`. For the launched
     /// window's root alone.
-    pub fn real(client: Client) -> DirectSignIns {
-        DirectSignIns(Arc::new(Real { client }))
+    pub fn real(client: Client, needing: Needing) -> DirectSignIns {
+        DirectSignIns(Arc::new(Real { client, needing }))
     }
 }
 
@@ -185,7 +186,9 @@ impl SignedIn {
                 reach,
                 why,
             },
+            // The password outcomes are never a browser sign-in's.
             Outcome::PasswordStored { .. }
+            | Outcome::SendingRefused { .. }
             | Outcome::PasswordMissing { .. }
             | Outcome::SignedIn { .. }
             | Outcome::NeedsClientId { .. } => SignedIn::Working(address),
@@ -219,6 +222,7 @@ impl std::fmt::Debug for DirectSignIns {
 /// The program's: its OAuth clients, the system browser, the keyring and `client`.
 struct Real {
     client: Client,
+    needing: Needing,
 }
 
 impl SignInDirectly for Real {
@@ -232,12 +236,16 @@ impl SignInDirectly for Real {
 
     fn sign_in(&self, issuer: OAuthIssuer, mode: Mode) -> Signing {
         let client = self.client.clone();
+        let needing = self.needing.clone();
         Box::pin(async move {
             let net = client.net();
             let signing = net.sign_in(
                 issuer,
                 mode,
                 mail_core::client::SignIn {
+                    // Said from the sign-in's own task: this future may be let go of after the
+                    // credential came back, by Cancel or another pick.
+                    kept: Arc::new(move |account| needing.signed_in(account.clone())),
                     browse: Arc::new(|url: &str| webbrowser::open(url)),
                     wait: WAIT,
                     now: Timestamp::now(),

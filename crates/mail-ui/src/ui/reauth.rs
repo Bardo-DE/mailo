@@ -270,6 +270,7 @@ impl Reauth {
                         said
                     }
                     Outcome::PasswordStored { .. }
+                    | Outcome::SendingRefused { .. }
                     | Outcome::PasswordMissing { .. }
                     | Outcome::NeedsClientId { .. } => copy::toasts::graph_waits(&name),
                 },

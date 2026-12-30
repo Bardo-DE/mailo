@@ -169,6 +169,14 @@ pub(super) fn added(added: &Added) -> String {
                 putln!(out, "\nwarning: {}", password_warning_words(*warning));
             }
         }
+        Outcome::SendingRefused { host, why } => {
+            putln!(out, "password stored in the keyring");
+            putln!(
+                out,
+                "\nwarning: receiving works, but the server for sending ({host}) refused the \
+                 sign-in: {why}"
+            );
+        }
         Outcome::PasswordMissing { jmap, login, sasl } => {
             if *jmap {
                 putln!(

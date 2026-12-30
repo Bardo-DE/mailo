@@ -594,6 +594,9 @@ impl std::fmt::Debug for Proof {
 /// Open a page in the person's browser.
 pub type Browse = dyn Fn(&str) -> std::io::Result<()> + Send + Sync;
 
+/// Told the account a sign-in was kept for.
+pub type Kept = dyn Fn(&AccountId) + Send + Sync;
+
 /// What a sign-in in the browser is given: [`crate::account::Direct`] but the store, which is
 /// the client's.
 #[derive(Clone)]
@@ -601,6 +604,9 @@ pub struct SignIn {
     pub browse: Arc<Browse>,
     pub wait: std::time::Duration,
     pub now: Timestamp,
+    /// Called once the sign-in is kept, from the task that keeps it: that goes on when the
+    /// caller has stopped waiting.
+    pub kept: Arc<Kept>,
 }
 
 impl std::fmt::Debug for SignIn {
@@ -626,8 +632,13 @@ impl Net<'_> {
             .on_runtime(async move |client| {
                 let mail = client.shared_mail();
                 let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
-                let SignIn { browse, wait, now } = given;
-                crate::account::sign_in_with(
+                let SignIn {
+                    browse,
+                    wait,
+                    now,
+                    kept,
+                } = given;
+                let added = crate::account::sign_in_with(
                     issuer,
                     mode,
                     crate::account::Direct {
@@ -642,7 +653,11 @@ impl Net<'_> {
                     },
                     async move { cancelled.cancelled().await },
                 )
-                .await
+                .await;
+                if let Ok(added) = &added {
+                    kept(&added.account);
+                }
+                added
             })
             .await
     }

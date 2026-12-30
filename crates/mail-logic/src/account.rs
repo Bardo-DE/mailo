@@ -67,6 +67,14 @@ pub enum Outcome {
         why: String,
         client: ClientRecord,
     },
+    /// The password is in the keyring and the incoming server took it, so mail is received; the
+    /// server for sending refused it. The account is kept.
+    SendingRefused {
+        /// The server for sending.
+        host: String,
+        /// Its words, as one line fit to show.
+        why: String,
+    },
     /// The issuer's sign-in cannot start: this installation has no OAuth client id for it.
     NeedsClientId {
         issuer: OAuthIssuer,

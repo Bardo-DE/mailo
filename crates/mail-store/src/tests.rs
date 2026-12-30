@@ -70,9 +70,10 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
         "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
          ALTER TABLE message DROP COLUMN via_list; \
          ALTER TABLE outbox DROP COLUMN begun; DROP TABLE server_owed; DROP TABLE relisting; \
-         DROP INDEX not_done_unreadable; ALTER TABLE not_done DROP COLUMN kind; \
+         DROP INDEX not_done_unreadable; DROP INDEX not_done_automatic; ALTER TABLE not_done DROP COLUMN kind; \
          ALTER TABLE not_done DROP COLUMN subject; ALTER TABLE not_done DROP COLUMN folder; \
          ALTER TABLE not_done DROP COLUMN count; ALTER TABLE outbox DROP COLUMN sent_copy; \
+         ALTER TABLE outbox DROP COLUMN parked; \
          DROP INDEX folder_role; \
          CREATE UNIQUE INDEX folder_role ON folder(account, role) WHERE role IS NOT NULL; \
          DROP TABLE held_forward; PRAGMA user_version = 13",

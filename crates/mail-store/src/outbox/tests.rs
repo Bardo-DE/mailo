@@ -3,9 +3,10 @@ use std::time::Duration;
 
 use mail_domain::{
     BlobHash, Change, ChangeId, DeliveryReport, DraftId, IdentityId, IsDefault, MailboxRef,
-    MessageId, Missed, ReadState, RemoteRef, Retry, Star, ThreadId,
+    MessageId, Missed, ReadState, RemoteRef, Retry, Star, ThreadId, UndoId,
 };
 use mail_logic::dispatch::{Dispatch, Place};
+use mail_logic::outbox::Waits;
 
 use super::*;
 use crate::fixture::{self, at, committed, hash, id, open};
@@ -513,6 +514,28 @@ async fn signing_in_makes_what_was_parked_due_and_nothing_else() {
     assert_eq!(due, vec![parked]);
     let waits = get(&mut read, later).await.unwrap().unwrap();
     assert_eq!(waits.next_attempt, at(9_000_000));
+}
+
+/// A move whose answer was lost and that then waits on a sign-in may have reached the server, so
+/// undoing it must not drop it here alone.
+#[tokio::test]
+async fn an_entry_tried_before_it_was_parked_is_not_withdrawn() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let (_, messages) = thread_of(&store, &ada, 1, 1).await;
+    let act = UndoId::from_uuid(uuid::Uuid::from_u128(5));
+    let id = queue_read(&store, &ada, &messages, Vec::new(), Some(act), 1_000).await;
+    for retry in [Retry::Now, Retry::NeedsReauth] {
+        let failed = Settle::Failed {
+            reason: "no answer".to_owned(),
+            retry,
+        };
+        settle_as(&store, id, failed, 2_000).await;
+    }
+    let taken = committed!(store, w => withdraw(&mut w, act, at(3_000)).await.unwrap());
+    assert_eq!(taken.0, None);
+    let mut read = store.read().await.unwrap();
+    let entry = get(&mut read, id).await.unwrap().unwrap();
+    assert_eq!((entry.attempts, entry.waits), (1, Waits::Person));
 }
 
 #[tokio::test]
@@ -1288,6 +1311,27 @@ async fn a_refused_upload_of_a_sent_copy_is_said_as_that_with_its_subject() {
     assert_eq!(
         said,
         [(Missed::Change, None), (Missed::SentCopy, Some("Lunch"))]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_sent_copy_that_cannot_be_read_is_given_up_and_not_said_to_be_kept() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let bytes = b"Subject: Lunch\r\n\r\nYes\r\n";
+    let copy = enqueue_upload(&store, &ada, bytes, 1_000).await;
+    committed!(store, w => set_sent_copy(&mut w, copy).await.unwrap());
+    fixture::damage_blob(&store, &BlobHash::of(bytes)).await;
+    let refused = Settle::Failed {
+        reason: "cannot be read".to_owned(),
+        retry: Retry::Fatal,
+    };
+    settle_as(&store, copy, refused, 2_000).await;
+    let mut read = store.read().await.unwrap();
+    assert_eq!(get(&mut read, copy).await.unwrap(), None);
+    let kept = crate::not_done::list(&mut read).await.unwrap();
+    assert!(
+        matches!(kept.as_slice(), [one] if one.kind == Missed::Change),
+        "{kept:?}"
     );
 }
 

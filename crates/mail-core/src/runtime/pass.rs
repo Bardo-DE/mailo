@@ -289,7 +289,11 @@ async fn keep_refused_copy(
     if entry.superseded || !outbox::is_sent_copy(write, id).await? {
         return Ok(());
     }
-    let copy = crate::read::blob(write, &raw).await?;
+    // One that cannot be read must not hold the entry's settling back for good: it goes, and its
+    // notice does not say a copy was kept ([`mail_store::not_done`]).
+    let Some(copy) = mail_store::blob::readable(write, &raw).await? else {
+        return Ok(());
+    };
     crate::runtime::assemble::sent(write, account.clone(), copy, date.unwrap_or(now)).await?;
     Ok(())
 }

@@ -45,25 +45,33 @@ pub struct HeldForward {
     pub to: String,
     /// The message's subject, to say what was not forwarded.
     pub subject: String,
+    /// The rule that asks for it.
+    pub rule: RuleId,
+    pub held_at: Timestamp,
 }
 
 /// Which held forward.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct HeldForwardId(i64);
 
-/// Holds a forward of `message`, called `subject`, to `to`. One already held for the two stays.
+/// Holds the forward of `message`, called `subject`, to `to`, that `rule` asks for. One already
+/// held for the three stays, as old as it was.
 pub async fn hold_forward(
     write: &mut Write,
     account: &AccountId,
+    rule: RuleId,
     message: MessageId,
     to: &str,
     subject: &str,
+    now: Timestamp,
 ) -> Result<(), StoreError> {
     sqlx::query(HOLD_FORWARD)
         .bind(account.as_str())
         .bind(codec::id_blob(message.as_uuid()))
         .bind(to)
         .bind(subject)
+        .bind(codec::id_blob(rule.as_uuid()))
+        .bind(codec::millis(now))
         .execute(write.connection())
         .await?;
     Ok(())
@@ -89,6 +97,11 @@ pub async fn held_forwards(
                     .transpose()?,
                 to: row.try_get("recipient")?,
                 subject: row.try_get("subject")?,
+                rule: codec::id_from(&row.try_get::<Vec<u8>, _>("rule")?)
+                    .map(RuleId::from_uuid)
+                    .map_err(codec::unreadable("held forward"))?,
+                held_at: codec::instant_from(row.try_get("held_at")?)
+                    .map_err(codec::unreadable("held forward"))?,
             })
         })
         .collect()

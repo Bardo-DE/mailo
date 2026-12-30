@@ -295,6 +295,8 @@ pub const SIGN_IN_DID_NOT_HELP: &str = "Signing in didn’t help.";
 /// Add Account, for a sign-in that was made to an account then refused mail access.
 pub const MAIL_REFUSED: &str =
     "You’re signed in and the account is kept, but it can’t get mail yet.";
+pub const SENDING_REFUSED: &str =
+    "The account is kept and receives mail, but the server for sending refused the sign-in.";
 
 // Add Account: why a server will probably not take a password, under its refusal.
 pub const GOOGLE_WANTS_APP_PASSWORD: &str =

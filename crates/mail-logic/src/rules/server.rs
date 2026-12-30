@@ -130,37 +130,84 @@ pub enum Reach {
     NotReached,
 }
 
-/// Whether the server has ever taken anything from this client there.
+/// What is known of the service a copy goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum History {
+    /// It has taken something from this client.
     Taken,
     NeverTaken,
+    /// It has never taken anything, and was found not to be there.
+    FoundNone,
+}
+
+/// Whether the account's mail server was reached a moment before the send: what tells a service
+/// that is not there from a computer that is offline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailServer {
+    JustReached,
+    Unproven,
+}
+
+/// What was being sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// Something kept here.
+    Kept,
+    /// That the reply is switched off, with none kept here.
+    Off,
+}
+
+/// A send that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    /// Its words.
+    pub said: String,
+    pub retry: Retry,
+    pub reach: Reach,
+    pub mail: MailServer,
+    pub sent: Sent,
+}
+
+/// What is kept of a send that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// The server is still owed it, for this reason, and it is next tried then.
+    Owed(Refusal, Again),
+    /// There is no service there, so nothing on it to switch off.
+    NothingOwed,
 }
 
 /// How long between tries at a service that has never been there.
 const NO_SERVICE_WAIT: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
-/// What is kept of a send that failed, `said` being its words: the refusal, and when it is next
-/// tried ([`again`], or seldom where there has never been a service to reach).
-pub fn failed(
-    reach: Reach,
-    history: History,
-    said: String,
-    retry: &Retry,
-    failures: u32,
-    now: Timestamp,
-) -> (Refusal, Again) {
-    match (reach, history) {
-        (Reach::NotReached, History::NeverTaken) => {
+/// What a `failure` comes to, the `failures`th in a row. A service that has never taken anything
+/// is judged not there only with the mail server just reached, and then tried seldom; switching a
+/// reply off is given up once that has been found twice. Anything else is tried as [`again`] says.
+pub fn failed(failure: Failure, history: History, failures: u32, now: Timestamp) -> Verdict {
+    let Failure {
+        said,
+        retry,
+        reach,
+        mail,
+        sent,
+    } = failure;
+    match (reach, history, mail, sent) {
+        (Reach::NotReached, History::FoundNone, MailServer::JustReached, Sent::Off) => {
+            Verdict::NothingOwed
+        }
+        (Reach::NotReached, History::NeverTaken, MailServer::JustReached, _)
+        | (Reach::NotReached, History::FoundNone, _, _) => {
             // a wait past the end of time is one that never comes
             let next = match now.checked_add(NO_SERVICE_WAIT) {
                 Ok(at) => Again::At(at),
                 Err(_) => Again::Never,
             };
-            (Refusal::NoService, next)
+            Verdict::Owed(Refusal::NoService, next)
         }
-        (Reach::NotReached, History::Taken) | (Reach::Answered, _) => {
-            (Refusal::Said(said), again(retry, failures, now))
+        (Reach::NotReached, History::NeverTaken, MailServer::Unproven, _)
+        | (Reach::NotReached, History::Taken, _, _)
+        | (Reach::Answered, _, _, _) => {
+            Verdict::Owed(Refusal::Said(said), again(&retry, failures, now))
         }
     }
 }
@@ -250,37 +297,52 @@ mod tests {
         assert!(!owed(Again::Never).due(later));
     }
 
-    #[test]
-    fn rules_with_no_service_to_go_to_are_no_fault_and_are_seldom_offered_again() {
-        let now = Timestamp::UNIX_EPOCH;
-        let day = Again::At(now + jiff::SignedDuration::from_hours(24));
-        let failed = |reach, history| failed(reach, history, "no".to_owned(), &Retry::Now, 1, now);
-        let (why, next) = failed(Reach::NotReached, History::NeverTaken);
-        assert_eq!((&why, next), (&Refusal::NoService, day));
-        assert!(!why.is_fault(ServerCopy::Rules));
-        // One that took them before, or that answered, is a fault and tried as usual.
-        for (reach, history) in [
-            (Reach::NotReached, History::Taken),
-            (Reach::Answered, History::NeverTaken),
-        ] {
-            let (why, next) = failed(reach, history);
-            assert!(why.is_fault(ServerCopy::Rules), "{why:?}");
-            assert_eq!(next, again(&Retry::Now, 1, now));
-        }
+    fn unreached(history: History, mail: MailServer, sent: Sent) -> Verdict {
+        let failure = Failure {
+            said: "no".to_owned(),
+            retry: Retry::Now,
+            reach: Reach::NotReached,
+            mail,
+            sent,
+        };
+        failed(failure, history, 1, Timestamp::UNIX_EPOCH)
+    }
+
+    fn no_service() -> Verdict {
+        let day = Timestamp::UNIX_EPOCH + jiff::SignedDuration::from_hours(24);
+        Verdict::Owed(Refusal::NoService, Again::At(day))
+    }
+
+    fn as_usual() -> Verdict {
+        let next = again(&Retry::Now, 1, Timestamp::UNIX_EPOCH);
+        Verdict::Owed(Refusal::Said("no".to_owned()), next)
     }
 
     #[test]
-    fn a_reply_with_no_service_to_go_to_is_still_a_fault_and_is_seldom_offered_again() {
-        let now = Timestamp::UNIX_EPOCH;
-        let (why, next) = failed(
-            Reach::NotReached,
-            History::NeverTaken,
-            "no".to_owned(),
-            &Retry::Now,
-            1,
-            now,
+    fn no_service_is_judged_only_with_the_mail_server_just_reached() {
+        use History::{FoundNone, NeverTaken, Taken};
+        use MailServer::{JustReached, Unproven};
+        assert_eq!(unreached(NeverTaken, JustReached, Sent::Kept), no_service());
+        // Offline looks the same from here, so it is tried again soon.
+        assert_eq!(unreached(NeverTaken, Unproven, Sent::Kept), as_usual());
+        assert_eq!(unreached(FoundNone, Unproven, Sent::Kept), no_service());
+        assert_eq!(unreached(Taken, JustReached, Sent::Kept), as_usual());
+        assert!(!Refusal::NoService.is_fault(ServerCopy::Rules));
+        assert!(Refusal::NoService.is_fault(ServerCopy::Reply));
+    }
+
+    #[test]
+    fn switching_off_where_there_is_no_service_is_given_up_once_that_is_found_twice() {
+        use History::{FoundNone, NeverTaken, Taken};
+        use MailServer::{JustReached, Unproven};
+        assert_eq!(unreached(NeverTaken, JustReached, Sent::Off), no_service());
+        assert_eq!(
+            unreached(FoundNone, JustReached, Sent::Off),
+            Verdict::NothingOwed
         );
-        assert!(why.is_fault(ServerCopy::Reply));
-        assert_eq!(next, Again::At(now + jiff::SignedDuration::from_hours(24)));
+        // Offline, or on a server that has taken something, the off stays owed.
+        assert_eq!(unreached(FoundNone, Unproven, Sent::Off), no_service());
+        assert_eq!(unreached(NeverTaken, Unproven, Sent::Off), as_usual());
+        assert_eq!(unreached(Taken, JustReached, Sent::Off), as_usual());
     }
 }

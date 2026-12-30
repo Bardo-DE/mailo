@@ -292,18 +292,26 @@ fn refusal(status: StatusCode, body: &[u8]) -> (ExchangeFault, Option<String>) {
     }
     // A body that is not OAuth's (a proxy's page) says nothing.
     let said: Said = serde_json::from_slice(body).unwrap_or_default();
-    let fault = match status.as_u16() {
-        401 => ExchangeFault::Refused,
-        // RFC 6749 §5.2's answers about the grant, the client or what was asked: none is
-        // different for waiting.
-        400 if matches!(
-            said.error.as_deref(),
-            Some("invalid_grant" | "invalid_client" | "unauthorized_client" | "invalid_scope")
-        ) =>
-        {
-            ExchangeFault::Refused
+    let fault = match (status.as_u16(), said.error.as_deref()) {
+        // Ask again later, in the issuer's own code or by the status.
+        (429 | 500..=599, _) | (_, Some("temporarily_unavailable" | "server_error")) => {
+            ExchangeFault::Unreachable
         }
-        429 | 500..=599 => ExchangeFault::Unreachable,
+        (401, _) => ExchangeFault::Refused,
+        // The answers about the grant, the client, what was asked or what the person has to
+        // do: none is different for waiting.
+        (
+            400 | 403,
+            Some(
+                "invalid_grant"
+                | "invalid_client"
+                | "unauthorized_client"
+                | "invalid_scope"
+                | "consent_required"
+                | "interaction_required"
+                | "access_denied",
+            ),
+        ) => ExchangeFault::Refused,
         _ => ExchangeFault::Unreadable,
     };
     let words = [said.error_description, said.error]
@@ -412,8 +420,32 @@ mod tests {
             ),
             (
                 400,
+                r#"{"error":"consent_required"}"#,
+                Refused,
+                Some("consent_required"),
+            ),
+            (
+                400,
+                r#"{"error":"interaction_required"}"#,
+                Refused,
+                Some("interaction_required"),
+            ),
+            (
+                400,
+                r#"{"error":"access_denied"}"#,
+                Refused,
+                Some("access_denied"),
+            ),
+            (
+                400,
+                r#"{"error":"server_error"}"#,
+                Unreachable,
+                Some("server_error"),
+            ),
+            (
+                400,
                 r#"{"error":"temporarily_unavailable"}"#,
-                Unreadable,
+                Unreachable,
                 Some("temporarily_unavailable"),
             ),
             (429, "", Unreachable, None),

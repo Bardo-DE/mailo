@@ -8,6 +8,7 @@
 
 use crate::environment::Environment;
 use crate::error::{CoreError, Logged};
+use crate::sync::SyncError;
 use mail_auth::Credential;
 use mail_auth::OAuthClient;
 use mail_auth::SecretText;
@@ -136,13 +137,15 @@ impl crate::mail::AccountOps<'_> {
     /// `added` once its server has taken the password or token it was given, tried now, while the
     /// person is still there to correct it: an add only files it.
     ///
-    /// An account that is new and cannot sign in is not kept, so nobody is left with one that says
-    /// "sign in again" and can only be removed. One that was already here stays as it was
-    /// `before`: its servers, user name and password. One whose password is taken sends what
-    /// waited for it.
+    /// An account that is new and cannot be tried is not kept, so nobody is left with one that
+    /// says "sign in again" and can only be removed. One that was already here stays as it was
+    /// `before`, its servers, user name and password, where the incoming server refused what it
+    /// was given; where the server could not be asked, the new ones stay, as they may well be
+    /// right. One whose password the incoming server takes is kept, whatever the server for
+    /// sending says ([`Outcome::SendingRefused`]), and sends what waited for it.
     pub(crate) async fn tried(
         &self,
-        added: Added,
+        mut added: Added,
         before: Before,
         now: jiff::Timestamp,
     ) -> Result<Added, CoreError> {
@@ -153,20 +156,33 @@ impl crate::mail::AccountOps<'_> {
         let accounts = mail.roster().await?;
         let tried =
             crate::sync::check_sign_in(mail.store(), &accounts, &added.address, mail.vault(), now);
-        if let Err(refused) = tried.await {
-            match before.0 {
-                Some(held) => self
-                    .put_back(*held, now)
-                    .await
-                    .or_log("the account that could not sign in could not be put back"),
-                None => self
-                    .remove(added.account)
-                    .await
-                    .map(|_| ())
-                    .or_log("the account that could not sign in is still here"),
-            };
-            return Err(refused);
+        match tried.await {
+            Ok(()) => {}
+            Err(CoreError::Sync(SyncError::SendingRefused { host, said, .. })) => {
+                let why = mail_logic::fetch::said(&said, mail_logic::fetch::REASON_AT_MOST)
+                    // A refusal whose words are all unprintable is still a refusal.
+                    .unwrap_or(said);
+                added.outcome = Outcome::SendingRefused { host, why };
+            }
+            Err(failed) => {
+                let refused = matches!(failed, CoreError::Sync(SyncError::SignInRefused { .. }));
+                match before.0 {
+                    Some(held) if refused => {
+                        self.put_back(*held, now)
+                            .await
+                            .or_log("the account that could not sign in could not be put back");
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.remove(added.account)
+                            .await
+                            .or_log("the account that could not sign in is still here");
+                    }
+                }
+                return Err(failed);
+            }
         }
+        // `updated`: a new account has nothing waiting.
         if added.updated {
             send_what_waited(mail.store(), &added.account, now).await?;
         }
@@ -890,17 +906,12 @@ async fn graph_refused(
 ) -> Option<String> {
     match tokens::graph_token(account, client, reach, secrets, now).await {
         Ok(_) => None,
-        // A token endpoint that says why, other than to wait, has said no.
+        // Which answers are a no is the exchange's to tell (`mail_auth::oauth`).
         Err(
-            why @ (CredentialError::Exchange {
+            why @ CredentialError::Exchange {
                 fault: ExchangeFault::Refused,
                 ..
-            }
-            | CredentialError::Exchange {
-                fault: ExchangeFault::Unreadable,
-                said: Some(_),
-                ..
-            }),
+            },
         ) => {
             let words = why.to_string();
             // An error always has words; were they all unprintable, they are still a refusal.

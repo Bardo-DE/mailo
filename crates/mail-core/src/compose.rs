@@ -1695,6 +1695,37 @@ async fn queue_inner(
     Err(CoreError::from(DraftError::Changing))
 }
 
+/// [`queue`] of a draft that asks for no protection, to leave now, in the caller's transaction:
+/// what else it writes stands or falls with the submission.
+pub(crate) async fn queue_unsealed(
+    write: &mut Write,
+    draft: DraftId,
+    now: Timestamp,
+) -> Result<(), CoreError> {
+    let snapshot = crate::gather::sending(write, draft, PictureSize::Actual).await?;
+    let keys = freeze::keys(
+        write,
+        &mail_auth::Vault::unavailable(),
+        &mail_logic::protection::no_passphrase,
+        &snapshot,
+        now,
+    )
+    .await?;
+    let frozen = freeze::freeze(
+        &snapshot,
+        keys,
+        Leaves::Now,
+        None,
+        now,
+        freeze::Ids::generate(),
+    )?;
+    let raw = mail_store::blob::put(write, &frozen.post.message).await?;
+    crate::write::commit(write, &frozen.commit(raw))
+        .await
+        .map_err(committed)?;
+    Ok(())
+}
+
 /// Take back a send that has not left: the queued submission goes, the draft is editable again.
 ///
 /// One commit of two changes and the reminder's release. Deleting the draft withdraws its outbox

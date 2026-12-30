@@ -100,6 +100,8 @@ pub enum Fault {
     Elsewhere,
     /// The sign-in was made and the account kept, and then refused mail access.
     MailRefused,
+    /// The account was kept and receives, and the server for sending refused the sign-in.
+    SendingRefused,
 }
 
 /// Whether an account that was kept can get mail.
@@ -108,6 +110,8 @@ pub enum Mail {
     Working,
     /// Refused after the sign-in, in the issuer's words.
     Refused(String),
+    /// Received, and refused by the server for sending, in its words.
+    SendingRefused(String),
 }
 
 impl Fault {
@@ -238,6 +242,8 @@ pub enum Event {
     Added,
     /// The account was kept, and refused mail access: why.
     MailRefused(String),
+    /// The account was kept and receives, and sending was refused: why.
+    SendingRefused(String),
     Failed(Failure),
 }
 
@@ -624,6 +630,23 @@ impl Flow {
                     address: address.clone(),
                     failure: Failure {
                         fault: Fault::MailRefused,
+                        detail: Some(why),
+                    },
+                    warning: None,
+                },
+                Some(Do::Keep(address)),
+            ),
+            (
+                Step::Adding {
+                    choice, address, ..
+                },
+                Event::SendingRefused(why),
+            ) => (
+                Step::Failed {
+                    choice,
+                    address: address.clone(),
+                    failure: Failure {
+                        fault: Fault::SendingRefused,
                         detail: Some(why),
                     },
                     warning: None,

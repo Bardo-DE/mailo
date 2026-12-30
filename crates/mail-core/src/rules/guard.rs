@@ -8,14 +8,15 @@
 
 use crate::error::Logged;
 use jiff::Timestamp;
-use mail_domain::{Message, RuleId};
+use mail_domain::Message;
 use mail_logic::arrival::DraftRequest;
 use mail_logic::own::Own;
 use mail_logic::rules::guard::{Occasion, Refusal, Sends, headers_allow, reply_allowed, timely};
-use mail_store::{Store, StoreError};
+use mail_store::{Reads, Store, StoreError, Write};
 
-/// Whether the rule behind `left` may send for `message`, and, for a Reply, that it has now
-/// answered the sender. The one function every automatic send goes through.
+/// Whether the rule behind `left` may send for `message`. The one function every automatic send
+/// goes through. A Reply that may be sent is recorded by [`claim_reply`], in the transaction that
+/// queues it.
 pub async fn guard(
     store: &Store,
     left: &DraftRequest,
@@ -39,11 +40,13 @@ pub async fn guard(
         .flatten();
     headers_allow(raw.as_deref(), &from.email, own, sends)?;
     if sends == Sends::Reply {
-        let within = jiff::SignedDuration::from_hours(24 * i64::from(left.reply_days));
-        // A claim that cannot be made (said in the log) is a sender not free to be answered.
-        let free = claim_reply(store, left.rule, from.email.as_str(), now, within)
-            .await
-            .or_log_default("a reply could not be claimed");
+        // One that cannot be asked (said in the log) is a sender not free to be answered.
+        let free = async {
+            let mut read = store.read().await?;
+            free_to_answer(&mut read, left, from.email.as_str(), now).await
+        }
+        .await
+        .or_log_default("whom a rule has answered could not be read");
         if !free {
             return Err(Refusal::Recently);
         }
@@ -51,21 +54,30 @@ pub async fn guard(
     Ok(())
 }
 
-/// Whether `rule` may answer `sender` now, at most once in `within`, and if so, that it has.
-async fn claim_reply(
-    store: &Store,
-    rule: RuleId,
+/// Whether the rule behind `left` has not answered `sender` within its days.
+async fn free_to_answer(
+    reads: &mut impl Reads,
+    left: &DraftRequest,
     sender: &str,
     now: Timestamp,
-    within: jiff::SignedDuration,
 ) -> Result<bool, StoreError> {
-    let mut write = store.write().await?;
-    let last = mail_store::rule::last_reply(&mut write, rule, sender).await?;
-    if !reply_allowed(last, now, within) {
+    let within = jiff::SignedDuration::from_hours(24 * i64::from(left.reply_days));
+    let last = mail_store::rule::last_reply(reads, left.rule, sender).await?;
+    Ok(reply_allowed(last, now, within))
+}
+
+/// Records in `write` that the rule behind `left` answers `sender` now, unless it has within its
+/// days. Whether it may: of two passes answering one sender, one is told so.
+pub async fn claim_reply(
+    write: &mut Write,
+    left: &DraftRequest,
+    sender: &str,
+    now: Timestamp,
+) -> Result<bool, StoreError> {
+    if !free_to_answer(write, left, sender, now).await? {
         return Ok(false);
     }
-    mail_store::rule::record_reply(&mut write, rule, sender, now).await?;
-    write.commit().await?;
+    mail_store::rule::record_reply(write, left.rule, sender, now).await?;
     Ok(true)
 }
 

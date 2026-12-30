@@ -138,6 +138,7 @@ impl Pauses for mail_auth::CredentialError {
             mail_auth::CredentialError::Io { .. } => Pause::Unreachable,
             mail_auth::CredentialError::Exchange {
                 fault: mail_auth::ExchangeFault::Unreachable,
+                said: None,
                 ..
             } => Pause::Unreachable,
             mail_auth::CredentialError::Net(net) if net.is_unreachable() => Pause::Unreachable,

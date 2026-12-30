@@ -119,6 +119,10 @@ pub const NOT_SIGNED_IN: &str = "Couldn’t sign in";
 pub fn mail_refused(provider: &str) -> String {
     format!("{provider} refused mail access")
 }
+/// Added and receiving, and refused by the server for sending.
+pub fn sending_refused(provider: &str) -> String {
+    format!("{provider} refused sending")
+}
 pub fn not_added(provider: &str) -> String {
     format!("Couldn’t add {provider}")
 }

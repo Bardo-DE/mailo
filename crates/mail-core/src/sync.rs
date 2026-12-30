@@ -1140,7 +1140,7 @@ async fn held_forwards<E: Driven>(
     cancel: &CancellationToken,
     now: jiff::Timestamp,
 ) {
-    for held in crate::rules::speak::waiting(engine.store(), account).await {
+    for held in crate::rules::speak::waiting(engine.store(), account, now).await {
         let missing = match held.message {
             Some(message) => crate::rules::speak::missing_parts(engine.store(), message)
                 .await

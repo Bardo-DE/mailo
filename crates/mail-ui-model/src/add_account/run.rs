@@ -136,6 +136,7 @@ async fn add(client: Client, request: Request) -> Result<Mail, Failure> {
         })?;
     Ok(match added.outcome {
         Outcome::MailRefused { why, .. } => Mail::Refused(why),
+        Outcome::SendingRefused { why, .. } => Mail::SendingRefused(why),
         Outcome::PasswordStored { .. }
         | Outcome::PasswordMissing { .. }
         | Outcome::SignedIn { .. }
@@ -165,6 +166,7 @@ pub async fn run(job: Job, seams: Seams, tell: impl Fn(Event) + Clone + Send + S
         Job::Add(request) => match survive("adding an account", (seams.add)(request)).await {
             Some(Ok(Mail::Working)) => Event::Added,
             Some(Ok(Mail::Refused(why))) => Event::MailRefused(why),
+            Some(Ok(Mail::SendingRefused(why))) => Event::SendingRefused(why),
             Some(Err(failure)) => Event::Failed(failure),
             None => Event::Failed(Fault::Unsaved.into()),
         },

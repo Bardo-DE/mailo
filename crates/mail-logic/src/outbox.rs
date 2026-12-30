@@ -25,12 +25,23 @@ const SAID_AFTER: u32 = 5;
 /// A wait for the next try this long is said at once, whatever the number of failures.
 const SAID_WAIT: SignedDuration = SignedDuration::from_secs(5 * 60);
 
+/// What an operation that has failed, and is still queued, waits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waits {
+    /// Its next try.
+    Retry,
+    /// The person, to sign in or allow Mail again ([`Retry::needs_person`]).
+    Person,
+}
+
 /// Whether a send that has failed, and is still queued, is worth telling the person has not gone.
-/// `attempts` and `next_attempt` are its outbox entry's. One with a failure and no attempt
-/// counted is parked for the person ([`Retry::needs_person`]) and is said at once; else it is
-/// said after [`SAID_AFTER`] failures, or when the next try is [`SAID_WAIT`] or more away.
-pub fn worth_saying(attempts: u32, next_attempt: Timestamp, now: Timestamp) -> bool {
-    attempts == 0 || attempts >= SAID_AFTER || next_attempt.duration_since(now) >= SAID_WAIT
+/// `waits`, `attempts` and `next_attempt` are its outbox entry's. One that waits on the person is
+/// said at once; else it is said after [`SAID_AFTER`] failures, or when the next try is
+/// [`SAID_WAIT`] or more away.
+pub fn worth_saying(waits: Waits, attempts: u32, next_attempt: Timestamp, now: Timestamp) -> bool {
+    waits == Waits::Person
+        || attempts >= SAID_AFTER
+        || next_attempt.duration_since(now) >= SAID_WAIT
 }
 
 /// The wait before retrying an operation that has failed `attempts` times before this failure:
@@ -85,22 +96,23 @@ mod tests {
     fn a_send_is_said_once_it_has_failed_a_while_waits_long_or_waits_on_the_person() {
         let now = Timestamp::UNIX_EPOCH;
         let due = |n| now + secs(n);
-        const CASES: &[(u32, i64, bool)] = &[
-            // Parked for the person: no attempt is counted.
-            (0, 86_400, true),
-            (1, 1, false),
-            (1, 60, false),
-            (4, 60, false),
-            (5, 1, true),
+        use Waits::{Person, Retry as Next};
+        const CASES: &[(Waits, u32, i64, bool)] = &[
+            (Person, 0, 86_400, true),
+            (Person, 2, 1, true),
+            (Next, 1, 1, false),
+            (Next, 1, 60, false),
+            (Next, 4, 60, false),
+            (Next, 5, 1, true),
             // Refused the protocol: a day's wait on the first failure.
-            (1, 86_400, true),
-            (1, 300, true),
+            (Next, 1, 86_400, true),
+            (Next, 1, 300, true),
         ];
-        for (attempts, wait, want) in CASES {
+        for (waits, attempts, wait, want) in CASES {
             assert_eq!(
-                worth_saying(*attempts, due(*wait), now),
+                worth_saying(*waits, *attempts, due(*wait), now),
                 *want,
-                "{attempts} attempts, {wait} s"
+                "{waits:?}, {attempts} attempts, {wait} s"
             );
         }
     }

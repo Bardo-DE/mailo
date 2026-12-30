@@ -442,17 +442,19 @@ async fn refusing_smtp() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
     (port, heard)
 }
 
-/// The server mail is sent through is asked too, and its refusal says which one refused.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_password_the_sending_server_refuses_is_said_to_be_its_refusal() {
-    let incoming = serve().await;
-    let (port, heard) = refusing_smtp().await;
-    let (_dir, store) = seed::open().await;
-    let store = Arc::new(store);
+/// An account reading from `incoming` and sending through `outgoing`, both on this machine,
+/// added to `store` with `password`.
+async fn add_over(
+    store: &Arc<Store>,
+    secrets: &mail_auth::Vault,
+    incoming: u16,
+    outgoing: u16,
+    password: &str,
+) -> Result<mail_core::account::Added, CoreError> {
     let mut preset = preset(on_port(incoming), Username::Literal("ada".to_owned()));
     preset.plan.outgoing = Outgoing::Smtp(Endpoint {
         host: "127.0.0.1".to_owned(),
-        port,
+        port: outgoing,
         tls: Tls::Plaintext,
     });
     preset.plan.auth = AuthPlan::Password {
@@ -460,10 +462,10 @@ async fn a_password_the_sending_server_refuses_is_said_to_be_its_refusal() {
         sasl: vec![SaslMech::Plain],
     };
     let setup = mail_logic::account::Setup::Discovered(Box::new(preset));
-    let refused = mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
-        .with_vault(mail_auth::Vault::in_memory())
+    mail_core::Mail::new(store.clone(), tokio::runtime::Handle::current())
+        .with_vault(secrets.clone())
         .with_environment(mail_core::Environment {
-            password: Some("right".to_owned()),
+            password: Some(password.to_owned()),
             ..Default::default()
         })
         .accounts()
@@ -478,19 +480,80 @@ async fn a_password_the_sending_server_refuses_is_said_to_be_its_refusal() {
             &|_| {},
         )
         .await
-        .expect_err("the sending server refuses it");
-    let said = refused.to_string();
-    assert!(said.starts_with("The server for sending refused"), "{said}");
-    assert!(said.contains("Not with that password"), "{said}");
+}
+
+/// The password kept for the incoming server.
+async fn kept_password(store: &Store, secrets: &mail_auth::Vault) -> Credential {
+    let entry = mail_auth::Entry::new(&account_of(store).await, mail_auth::Slot::IncomingPassword);
+    secrets.get(&entry).await.unwrap()
+}
+
+/// The server mail is sent through is asked too. Its refusal does not cost the account or the
+/// password its incoming server took: the add says which one refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_password_only_the_sending_server_refuses_leaves_an_account_that_receives() {
+    let incoming = serve().await;
+    let (port, heard) = refusing_smtp().await;
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let secrets = mail_auth::Vault::in_memory();
+    // New the first time, here already the second.
+    for updated in [false, true] {
+        let added = add_over(&store, &secrets, incoming, port, "right")
+            .await
+            .expect("mail is received");
+        assert_eq!(added.updated, updated);
+        assert!(
+            matches!(
+                &added.outcome,
+                mail_logic::account::Outcome::SendingRefused { why, .. }
+                    if why.contains("Not with that password")
+            ),
+            "{added:?}"
+        );
+        assert_eq!(
+            kept_password(&store, &secrets).await,
+            Credential::Password(SecretText::new("right".to_owned()))
+        );
+    }
     let heard = heard.lock().unwrap().clone();
     assert!(
         heard.iter().all(|line| !line.starts_with("MAIL")),
         "{heard:?}"
     );
+}
+
+/// A server that could not be asked has refused nothing: the new password stays on an account
+/// that was here, and a new account is not kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_cannot_be_asked_leaves_the_new_password_in_place() {
+    let port = serve().await;
+    // Bind and drop, so the port is one nobody answers on.
+    let nobody = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let (_dir, store) = seed::open().await;
+    let store = Arc::new(store);
+    let secrets = mail_auth::Vault::in_memory();
+    add_over(&store, &secrets, nobody, nobody, "right")
+        .await
+        .expect_err("nothing answers");
     assert!(
         crate::support::accounts(&store)
             .await
             .by_address("ada@example.test")
             .is_none()
+    );
+
+    add_over(&store, &secrets, port, nobody, "right")
+        .await
+        .expect("the server takes it");
+    add_over(&store, &secrets, nobody, nobody, "newer")
+        .await
+        .expect_err("nothing answers");
+    assert_eq!(
+        kept_password(&store, &secrets).await,
+        Credential::Password(SecretText::new("newer".to_owned()))
     );
 }

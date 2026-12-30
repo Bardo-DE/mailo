@@ -770,6 +770,23 @@ pub async fn refuse_outbox_writes(store: &Store) {
     .await;
 }
 
+/// After this the database refuses to queue a message to be sent, and nothing else.
+pub async fn refuse_submissions(store: &Store) {
+    refuse(store, include_str!("../sql/fixture/refuse_submissions.sql")).await;
+}
+
+/// Damages the small blob `hash`, so that it is there and cannot be read.
+pub async fn damage_blob(store: &Store, hash: &mail_domain::BlobHash) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/damage_blob.sql"))
+            .bind(crate::codec::hash_blob(hash))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
 /// After this the database refuses to say that a draft was sent or failed to be, as a full disk
 /// would, so a write that says so fails as a whole.
 pub async fn refuse_draft_ends(store: &Store) {
