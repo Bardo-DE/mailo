@@ -191,7 +191,7 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
         "{markup}"
     );
     assert!(markup.contains("class=\"ds-inline-banner\""), "{markup}");
-    assert!(markup.contains("Look up keys"), "{markup}");
+    assert!(markup.contains("Look Up Keys"), "{markup}");
     assert!(
         queued_raw(&client, &store).await.is_empty(),
         "sent without a key"
@@ -211,13 +211,13 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
     assert!(again.contains("No OpenPGP key for dana@example.test"));
 
     // Looking the key up asks the seam, which here finds nothing, and says so.
-    let mut looked = click(&mut window.dom, last(&after, "aria-label", "Look up keys"));
+    let mut looked = click(&mut window.dom, last(&after, "aria-label", "Look Up Keys"));
     let markup = until(&mut window, &mut looked, |page| {
-        page.contains("Could not ask about dana@example.test")
+        page.contains("Couldn’t ask about dana@example.test")
     })
     .await;
     assert!(
-        markup.contains("Could not ask about dana@example.test: no lookups in tests."),
+        markup.contains("Couldn’t ask about dana@example.test: no lookups in tests."),
         "{markup}"
     );
     // Still no key: the bar still names them.
@@ -230,7 +230,7 @@ async fn no_key_for_a_recipient_names_them_and_holds_the_send_until_a_choice() {
     let all = after.merge(looked);
     click(
         &mut window.dom,
-        last(&all, "aria-label", "Send without encryption"),
+        last(&all, "aria-label", "Send Without Encryption"),
     );
     window.settled().await;
     let sent = queued_raw(&client, &store).await;
@@ -287,11 +287,11 @@ async fn a_key_found_by_looking_up_clears_the_bar_and_the_send_goes_encrypted() 
         seen.one("aria-label", mail_ui_model::copy::controls::SEND),
     )
     .merge(settle_quiet_seen(&mut window.dom).await);
-    let mut looked = click(&mut window.dom, last(&after, "aria-label", "Look up keys"));
+    let mut looked = click(&mut window.dom, last(&after, "aria-label", "Look Up Keys"));
     let markup = until(&mut window, &mut looked, |page| page.contains("Found dana")).await;
     assert_eq!(*asked.lock().unwrap(), ["dana@example.test"]);
     assert!(
-        !markup.contains("Look up keys"),
+        !markup.contains("Look Up Keys"),
         "the bar is still up: {markup}"
     );
     assert!(

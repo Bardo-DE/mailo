@@ -13,7 +13,7 @@ pub fn said(finding: &Finding) -> (String, String) {
             ),
         ),
         Finding::ImitatesDomain { real, address } => (
-            format!("{address} is not at {real}"),
+            format!("{address} isn’t at {real}"),
             "The domain only looks like it. Check with them another way before acting.".to_owned(),
         ),
         Finding::ImitatesContact { name, address } => (
@@ -21,7 +21,7 @@ pub fn said(finding: &Finding) -> (String, String) {
             format!("It was sent from {address}. Ask them another way before acting."),
         ),
         Finding::ImitatesOrganisation { domain, address } => (
-            format!("This is not from {domain}"),
+            format!("This isn’t from {domain}"),
             format!(
                 "It was sent from {address}, a public mail address. Check with your organisation before acting."
             ),
@@ -59,22 +59,22 @@ pub const REPORTED_DETAIL: &str = "Its links and remote pictures stay off.";
 
 /// The question's title.
 pub fn goes_to(site: &str) -> String {
-    format!("This link goes to {site}")
+    format!("This Link Goes to {site}")
 }
 
 /// The question's body.
 pub fn named_but_goes(claims: &str, href: &str) -> String {
-    format!("Its text names {claims}, but it opens {href}. If you did not expect this, cancel.")
+    format!("Its text names {claims}, but it opens {href}. If you didn’t expect this, cancel.")
 }
 
 pub const OPEN_ANYWAY: &str = "Open Link";
 
-pub const REPORT_TITLE: &str = "Report as phishing?";
+pub const REPORT_TITLE: &str = "Report as Phishing?";
 pub const REPORT_BODY: &str = "It moves to Spam, your junk filter learns from it, and it is marked as phishing where your mail server keeps that. Nothing is sent to the sender or anyone else; only your mail provider learns of it.";
 pub const REPORT: &str = "Report";
 pub const REPORT_AND_BLOCK: &str = "Report and Block Sender";
 pub fn not_reported(why: &str) -> String {
-    format!("Not reported: {why}")
+    super::because("Couldn’t report that", why)
 }
 
 pub const REPORTED_TOAST: &str = "Reported as phishing and moved to Spam";

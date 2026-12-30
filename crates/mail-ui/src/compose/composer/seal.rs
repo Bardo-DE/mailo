@@ -82,7 +82,7 @@ pub(crate) async fn sealable(
 }
 
 /// Ask each address's domain for its OpenPGP key, then ask again what stands in the way.
-/// Only "Look up keys" asks. Returns the bar, and what the lookups found in words.
+/// Only "Look Up Keys" asks. Returns the bar, and what the lookups found in words.
 pub(crate) async fn look_up(
     client: &Client,
     lookup: std::sync::Arc<mail_ui_kit::pgp::Lookup>,
@@ -96,7 +96,7 @@ pub(crate) async fn look_up(
             said.push(match lookup(client.clone(), address.clone()).await {
                 Ok(Some(key)) => format!("found {address}'s key {}", short(key.fingerprint)),
                 Ok(None) => format!("{address}'s domain publishes no key"),
-                Err(why) => format!("could not ask about {address}: {why}"),
+                Err(why) => format!("couldn’t ask about {address}: {why}"),
             });
         }
         said
@@ -142,7 +142,7 @@ fn act(words: &'static str, on_act: EventHandler<BarAct>, what: fn() -> BarAct) 
 /// could be done about it.
 #[component]
 pub(crate) fn SealWarn(bar: SealBar, on_act: EventHandler<BarAct>) -> Element {
-    let without = "Send without encryption";
+    let without = "Send Without Encryption";
     let (severity, text, actions, detail) = match bar {
         SealBar::Clear => return rsx! {},
         // Work with no count: a small spinner leading the words, not a banner.
@@ -159,7 +159,7 @@ pub(crate) fn SealWarn(bar: SealBar, on_act: EventHandler<BarAct>) -> Element {
         }
         SealBar::NoKeyFor(addresses) => {
             let listed = addresses.join(", ");
-            let look = "Look up keys";
+            let look = "Look Up Keys";
             (
                 Severity::Warn,
                 format!("No OpenPGP key for {listed}"),

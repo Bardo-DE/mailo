@@ -31,7 +31,7 @@ pub enum PgpError {
     NoKeyFor(Vec<String>),
     /// Encryption was asked for with blind recipients, whose key ids every recipient would see.
     #[error(
-        "an encrypted message cannot have Bcc recipients ({}): every recipient would see the \
+        "an encrypted message can’t have Bcc recipients ({}): every recipient would see the \
          blind ones' key ids. Send them a separate message",
         .0.join(", ")
     )]

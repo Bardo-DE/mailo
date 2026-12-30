@@ -260,7 +260,7 @@ pub fn rule_action(action: &mail_domain::RuleAction) -> String {
 pub const RULE_NOTIFY: &str = "Notify Me";
 pub const RULE_FORWARD: &str = "Forward to…";
 pub const RULE_REPLY: &str = "Reply with Template…";
-pub const RULE_SENDS_HELP: &str = "As mail arrives, while Mailo runs";
+pub const RULE_SENDS_HELP: &str = "As mail arrives, while mailo runs";
 pub const FORWARD_TO: &str = "Forward to";
 pub const AN_ADDRESS: &str = "Type an address";
 pub const REPLY_WITH: &str = "Reply with";

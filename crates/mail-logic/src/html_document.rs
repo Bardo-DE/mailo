@@ -20,8 +20,8 @@ pub const LABELS: Labels<'static> = Labels {
     image: "[image",
     image_alt: ": {alt}",
     image_host: ", from {host}",
-    no_body: "The body of this message has not been downloaded, so only its headers are printed.",
-    cut_off: "This message is longer than can be shown; the rest of it is not printed.",
+    no_body: "The body of this message hasn’t been downloaded, so only its headers are printed.",
+    cut_off: "This message is longer than can be shown; the rest of it isn’t printed.",
     attachments: "Attachments ({n})",
     unnamed: "(unnamed)",
 };

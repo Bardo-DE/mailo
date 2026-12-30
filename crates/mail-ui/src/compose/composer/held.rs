@@ -80,7 +80,7 @@ pub(super) fn HeldPage(draft: Draft, shell: Signal<Shell>) -> Element {
         div { class: css::cpage, "data-held": "{subject}",
             div { class: css::c_scroll,
                 InlineBanner {
-                    severity: if failed { Severity::Warn } else { Severity::Info },
+                    severity: if failed { Severity::Danger } else { Severity::Info },
                     icon: (!failed).then_some(Icon::Clock),
                     common: mail_ui_kit::common::classed(shared::banner_inset),
                     text: says,

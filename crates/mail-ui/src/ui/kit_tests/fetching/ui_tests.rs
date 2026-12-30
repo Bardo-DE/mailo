@@ -68,7 +68,7 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
         "a banner is back: {page}"
     );
     assert!(
-        page.contains("Sign in to me@nowhere.example again?"),
+        page.contains("Sign In to me@nowhere.example Again?"),
         "no dialog: {page}"
     );
     assert!(
@@ -90,7 +90,7 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
     );
     settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(!page.contains("again?"), "asked after Sign In: {page}");
+    assert!(!page.contains("Again?"), "asked after Sign In: {page}");
     let ask = crate::ui::add_account::Ask {
         address: Some("me@nowhere.example".to_owned()),
         provider: None,
@@ -123,7 +123,7 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
     click(&mut dom, seen.one("data-answer", "later"));
     let seen = seen.merge(settle_quiet_seen(&mut dom).await);
     let page = dioxus_ssr::render(&dom);
-    assert!(!page.contains("again?"), "asked after Later: {page}");
+    assert!(!page.contains("Again?"), "asked after Later: {page}");
 
     // The sidebar foot's mark is the way back: it says so, and a press asks again.
     click(
@@ -133,7 +133,7 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
     settle_quiet(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
     assert!(
-        page.contains("again?"),
+        page.contains("Again?"),
         "the mark did not ask again: {page}"
     );
 }

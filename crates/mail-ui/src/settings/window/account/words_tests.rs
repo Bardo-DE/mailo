@@ -239,7 +239,7 @@ fn a_refusal_says_the_account_was_not_removed_or_already_was() {
         ),
         (
             RemoveError::Store("disk full".to_owned()),
-            "Nothing was removed: disk full",
+            "Nothing was removed. Disk full",
         ),
     ];
     for (error, has) in cases {

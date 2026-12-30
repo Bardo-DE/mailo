@@ -158,7 +158,7 @@ pub fn KeysPage(whose: Whose) -> Element {
         });
     });
     let working = busy() == Busy::Working;
-    let import_label = "Import from a file…";
+    let import_label = "Import from a File…";
     let nothing = keys.is_empty() && certs.is_empty() && make.is_empty();
     let mut items: Vec<ListItem<String>> = keys
         .into_iter()

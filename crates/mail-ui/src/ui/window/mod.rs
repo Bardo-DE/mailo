@@ -1,4 +1,4 @@
-//! A conversation in a window of its own: "Open in new window" in the reader's menu and on a
+//! A conversation in a window of its own: "Open in New Window" in the reader's menu and on a
 //! row's context menu, and Shift+Enter.
 //!
 //! The window is the UI kit's (`ui_blitz::open_window_with`): a VirtualDom of its own with the same
@@ -38,7 +38,7 @@ pub(in crate::ui) fn use_opened() {
     use_windows();
 }
 
-/// Where "Open in new window" goes when nothing else was given: the UI kit's event loop. A test hands
+/// Where "Open in New Window" goes when nothing else was given: the UI kit's event loop. A test hands
 /// the window a [`Windows`] of its own as a root context, and this leaves it be.
 pub(in crate::ui) fn use_windows() {
     use_hook(|| {

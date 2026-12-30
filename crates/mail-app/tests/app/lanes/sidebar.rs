@@ -169,7 +169,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
 
         // The one Space left offers no Delete.
         right_click(&mut window, name);
-        assert_eq!(last_row(&window), copy::controls::NEW_SPACE);
+        assert_eq!(last_row(&window), copy::controls::NEW_SPACE_ROW);
         window.press(&[], Key::Escape, 1);
         window.until("the menu goes", |h| h.count(".ds-menu") == 0);
 

@@ -42,7 +42,6 @@ use mail_ui_kit::book;
 use mail_ui_kit::debounce::use_debounced_text;
 use mail_ui_kit::escape::clear_on_escape;
 use mail_ui_kit::key_list::KeyList;
-use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::{ContactsPage, Shell};
@@ -406,7 +405,7 @@ fn make_group(shell: Signal<Shell>, mut edits: Signal<u64>, mut made: Signal<Opt
                 made.set(Some(group.id.clone()));
                 push(shell, ContactsPage::Group(group.id));
             }
-            Err(why) => tell(why, Follow::Nothing),
+            Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
         }
     });
 }
@@ -709,9 +708,12 @@ fn choose_photo(mut draft: Signal<Details>) {
             match read {
                 Ok(Ok(bytes)) => match book::photo_url(&name, &bytes) {
                     Ok(url) => draft.write().photo = Some(url),
-                    Err(why) => tell(why, Follow::Nothing),
+                    Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
                 },
-                _ => tell(copy::errors::cannot_read(&name), Follow::Nothing),
+                _ => crate::settings::refused::say(
+                    copy::titles::NOT_READ,
+                    copy::errors::cannot_read(&name),
+                ),
             }
         });
     });
@@ -746,7 +748,7 @@ fn keep(
                     popped(shell);
                 }
             }
-            Err(why) => tell(why, Follow::Nothing),
+            Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
         }
     });
 }
@@ -760,7 +762,7 @@ fn forget(shell: Signal<Shell>, mut edits: Signal<u64>, id: &CardId) {
                 edits += 1;
                 popped(shell);
             }
-            Err(why) => tell(why, Follow::Nothing),
+            Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
         }
     });
 }
@@ -981,7 +983,7 @@ where
             true
         }
         Err(why) => {
-            tell(why, Follow::Nothing);
+            crate::settings::refused::say(copy::titles::NOT_SAVED, why);
             false
         }
     }

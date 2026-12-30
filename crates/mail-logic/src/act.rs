@@ -178,7 +178,7 @@ pub enum Refused {
     TooLate,
     /// The account it is on is not among those that could be read, so what its server would have
     /// to be told is not known.
-    #[error("the account it is on could not be read")]
+    #[error("the account it is on couldn’t be read")]
     UnknownAccount,
 }
 
@@ -194,8 +194,8 @@ fn not_offered(kind: OpKind) -> &'static str {
     match kind {
         OpKind::Archive => "only mail in the inbox can be archived",
         OpKind::Restore => "only mail in Archive, Trash or Spam can go back to the inbox",
-        OpKind::Spam => "your own mail is not made spam",
-        _ => "that cannot be done where it is",
+        OpKind::Spam => "your own mail isn’t made spam",
+        _ => "that can’t be done where it is",
     }
 }
 

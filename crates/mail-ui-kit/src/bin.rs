@@ -105,8 +105,9 @@ pub fn words(destroying: &Destroying) -> Words {
         (Reach::Chosen, [On::Message(..)]) => {
             mail_ui_model::copy::confirm::DELETE_THIS_MESSAGE.to_owned()
         }
-        (Reach::Chosen, [_]) => "Delete this conversation forever?".to_owned(),
-        (Reach::Chosen, several) => format!("Delete {} conversations forever?", several.len()),
+        (Reach::Chosen, several) => {
+            mail_ui_model::copy::confirm::delete_conversations(several.len())
+        }
     };
     let messages = match destroying.messages {
         1 => "1 message".to_owned(),

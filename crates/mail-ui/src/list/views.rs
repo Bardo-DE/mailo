@@ -1,6 +1,6 @@
 //! The saved-view sheet: make a view, change one, or forget it.
 //!
-//! Opened by "Save as view" beside a search, by "Edit view" while a view is shown, and by
+//! Opened by "Save as view" beside a search, by "Edit View" while a view is shown, and by
 //! "New view…" in the search bar. Drawn as the other sheets are, in the UI kit's `Sheet` with a form's
 //! rows: a view is a search that stays, and the field that keeps a rule's search is the one
 //! people already know. What it writes is [`mail_ui_kit::saved`]'s to decide; this only draws the draft and hands it
@@ -158,7 +158,7 @@ pub fn ViewSheet(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
     };
     let labels = shell.read().labels.clone();
     let editing = draft.id.is_some();
-    let title = if editing { "Edit view" } else { "New view" };
+    let title = if editing { "Edit View" } else { "New View" };
     let group_label = group_name(draft.group.as_ref(), &labels);
     let items = group_items(&draft, &labels);
     let sort_label = copy::menus::sort_key(draft.property);

@@ -29,7 +29,7 @@ pub enum PgpError {
     NoKeyFor(Vec<String>),
     /// Encryption was asked for with blind recipients, whose key ids every recipient would see.
     #[error(
-        "an encrypted message cannot have Bcc recipients ({}): every recipient would see the \
+        "an encrypted message can’t have Bcc recipients ({}): every recipient would see the \
          blind ones' key ids. Send them a separate message",
         .0.join(", ")
     )]
@@ -93,7 +93,7 @@ pub enum SmimeError {
     /// Encryption was asked for with blind recipients, whose certificates every recipient would
     /// see named.
     #[error(
-        "an encrypted message cannot have Bcc recipients ({}): every recipient would see the \
+        "an encrypted message can’t have Bcc recipients ({}): every recipient would see the \
          blind ones' certificates named. Send them a separate message",
         .0.join(", ")
     )]
@@ -103,7 +103,7 @@ pub enum SmimeError {
     NoOwnCert(String),
     /// The user's own certificate has a key mail cannot be encrypted to here.
     #[error(
-        "your S/MIME certificate for {0} cannot be encrypted to (only RSA certificates for mail \
+        "your S/MIME certificate for {0} can’t be encrypted to (only RSA certificates for mail \
          can), so the sent copy could not be read; send without --encrypt"
     )]
     OwnCertCannotEncrypt(String),

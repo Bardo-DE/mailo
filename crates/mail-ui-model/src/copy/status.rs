@@ -90,11 +90,11 @@ pub fn drafts_on_server_only(count: u64) -> String {
 pub fn not_done_on_server(count: usize, subject: Option<&str>) -> String {
     match (count, subject) {
         (1, Some(subject)) => format!(
-            "The mail server did not change “{}”",
+            "The mail server didn’t change “{}”",
             mail_domain::subject_or_none(subject)
         ),
-        (1, None) => "A change did not happen on the mail server".to_owned(),
-        (count, _) => format!("{count} changes did not happen on the mail server"),
+        (1, None) => "A change didn’t happen on the mail server".to_owned(),
+        (count, _) => format!("{count} changes didn’t happen on the mail server"),
     }
 }
 
@@ -137,20 +137,20 @@ fn unreadable(folder: &str, count: u64) -> String {
 /// What Apply Rules did.
 pub fn rules_applied(acted: usize) -> String {
     match acted {
-        0 => "No rule matched.".to_owned(),
-        1 => "Rules acted on 1 message.".to_owned(),
-        n => format!("Rules acted on {n} messages."),
+        0 => "No rule matched".to_owned(),
+        1 => "Rules acted on 1 message".to_owned(),
+        n => format!("Rules acted on {n} messages"),
     }
 }
 
 /// Why Apply Rules did nothing.
 pub fn rules_not_applied(why: &str) -> String {
-    format!("Rules not applied: {why}.")
+    super::because("Couldn’t apply your rules", why)
 }
 
 /// A list order that could not be kept, so the list is back in the order it had.
 pub fn sort_not_kept(why: &str) -> String {
-    format!("The order was not kept: {}.", why.trim_end_matches('.'))
+    super::because("Couldn’t remember that order", why)
 }
 
 /// "1 min ago", "3 min ago".
@@ -233,7 +233,7 @@ pub fn source_kind(slug: &str) -> &'static str {
 pub fn source_note(slug: &str) -> Option<&'static str> {
     match slug {
         "thunderbird" => Some(
-            "Only the mail Thunderbird kept offline is imported, so messages it left on the server are not included.",
+            "Only the mail Thunderbird kept offline is imported, so messages it left on the server aren’t included.",
         ),
         _ => None,
     }
@@ -272,7 +272,7 @@ pub fn one_time_code(code: &str) -> String {
 pub const IMAGES_HIDDEN: &str = "Images hidden";
 /// Under a message mailo read only part of: it has more parts, or deeper nesting, than mailo reads,
 /// so what is shown, its attachments included, stops short of the end.
-pub const CUT_SHORT: &str = "This message is too large to show all of: only its first parts are shown, and attachments after them are not listed";
+pub const CUT_SHORT: &str = "This message is too large to show all of: only its first parts are shown, and attachments after them aren’t listed";
 
 /// The same line when the relay or proxy chosen in Privacy settings cannot be used: images wait
 /// for it rather than load straight from the sender, and the line says what to mend.
@@ -535,7 +535,7 @@ pub mod protection {
 
     // A signature that does not hold.
     pub const SMIME_ALTERED: &str = "Bad S/MIME signature: changed after signing";
-    pub const SMIME_FORGED: &str = "Bad S/MIME signature: does not match its certificate";
+    pub const SMIME_FORGED: &str = "Bad S/MIME signature: doesn’t match its certificate";
     pub fn smime_weak(algorithm: &str) -> String {
         format!("S/MIME signature made with {algorithm}, which is too weak")
     }
@@ -661,7 +661,7 @@ pub fn members(count: usize) -> String {
 pub const CANNOT_LOAD: &str = "Couldn\u{2019}t load this mailbox";
 
 /// Under [`CANNOT_LOAD`] when the client could not read the accounts or the rows from the store.
-pub const NOT_READ: &str = "The mail on this computer could not be read. Try again.";
+pub const NOT_READ: &str = "The mail on this computer couldn’t be read. Try again.";
 
 /// The title of the reader when the conversation could not be read.
 pub const CONVERSATION_CANNOT_LOAD: &str = "Couldn\u{2019}t load this conversation";

@@ -60,7 +60,7 @@ pub(super) fn rows<A: Clone>(
     ];
     out.extend(extra.into_iter().map(|item| item.map(&SpacePick::Extra)));
     out.push(MenuItem::Separator);
-    out.push(MenuItem::new(SpacePick::New, copy::controls::NEW_SPACE));
+    out.push(MenuItem::new(SpacePick::New, copy::controls::NEW_SPACE_ROW));
     if count > 1 {
         out.push(MenuItem::new(
             SpacePick::Delete,

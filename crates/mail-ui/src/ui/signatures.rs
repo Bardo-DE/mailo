@@ -242,7 +242,7 @@ fn start_with(purpose: SignatureUse, chosen: Option<SignatureId>, next: Option<S
             .await
             .or_log("the signature's default was not kept");
         if kept.is_none() {
-            tell(copy::errors::NOT_KEPT_HERE.to_owned(), Follow::Nothing);
+            not_kept();
         }
     });
 }
@@ -323,6 +323,14 @@ fn picked(
     })
 }
 
+/// Say that a change here was not kept.
+fn not_kept() {
+    crate::settings::refused::say(
+        copy::titles::NOT_SAVED,
+        copy::errors::NOT_KEPT_HERE.to_owned(),
+    );
+}
+
 /// Make a signature for `whose` and push its page.
 fn new_signature(whose: IdentityId, shell: Signal<Shell>, fresh: Fresh) {
     spawn(async move {
@@ -335,7 +343,7 @@ fn new_signature(whose: IdentityId, shell: Signal<Shell>, fresh: Fresh) {
             }
             Err(why) => {
                 log::warn!("a signature could not be made: {why}");
-                tell(copy::errors::NOT_KEPT_HERE.to_owned(), Follow::Nothing);
+                not_kept();
             }
         }
     });

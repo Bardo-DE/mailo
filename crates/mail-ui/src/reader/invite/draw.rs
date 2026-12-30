@@ -539,7 +539,10 @@ fn save_file(message: MessageId, title: String, mut phase: Signal<Phase>) {
                 saving.end(Some(&path), origin);
                 tell(toasts::saved_to(&path), Follow::Nothing);
             }
-            Err(why) => phase.set(Phase::Failed(format!("Couldn’t save the file: {why}"))),
+            Err(why) => phase.set(Phase::Failed(mail_ui_model::copy::because(
+                "Couldn’t save the file",
+                &why,
+            ))),
         }
     });
 }

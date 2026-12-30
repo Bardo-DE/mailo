@@ -46,7 +46,7 @@ pub fn Problem(title: String, why: String, onclose: EventHandler<()>) -> Element
     rsx! {
         Alert {
             title,
-            message: Some(TextLine::from(why)),
+            message: Some(TextLine::from(copy::sentence(&why))),
             style: AlertStyle::Warning,
             buttons: vec![AlertButton::new(copy::controls::OK, AlertRole::Normal, onclose)],
             on_dismiss: Some(onclose),

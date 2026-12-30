@@ -91,7 +91,7 @@ fn deleting_one_message_asks_about_that_message() {
         targets: vec![On::Message(ThreadId::generate(), MessageId::generate())],
         ..destroying(Reach::Chosen, 1, 1)
     };
-    assert_eq!(words(&one).title, "Delete this message forever?");
+    assert_eq!(words(&one).title, "Delete This Message Forever?");
 }
 
 #[test]
@@ -102,14 +102,14 @@ fn the_sheet_names_the_count_and_says_it_cannot_be_undone() {
             Reach::Chosen,
             1,
             1,
-            "Delete this conversation forever?",
+            "Delete This Conversation Forever?",
             mail_ui_model::copy::aria::DELETE_FOREVER,
         ),
         (
             Reach::Chosen,
             3,
             5,
-            "Delete 3 conversations forever?",
+            "Delete 3 Conversations Forever?",
             mail_ui_model::copy::aria::DELETE_FOREVER,
         ),
         (Reach::Everything, 12, 20, "Empty Trash?", "Empty Trash"),

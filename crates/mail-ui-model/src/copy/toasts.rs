@@ -1,7 +1,9 @@
 //! Toasts and notices: what the window says once, after something happened.
 //!
-//! Case: One short sentence, sentence case ("Moved to Archive.").
+//! Case: One short sentence, sentence case ("Moved to Trash"). What was done has no full stop; what
+//! was not opens with "Couldn’t" and ends with one.
 
+use super::because;
 use mail_domain::{FollowUp, GraphReach, Membership, Mute, Op, Pin, ReadState, Snooze, Star};
 use mail_logic::when::{HourCycle, Stamp, stamp};
 
@@ -40,22 +42,16 @@ pub const NOT_COPIED: &str = "Couldn\u{2019}t copy that.";
 /// A link pressed, and no browser opened it.
 pub const LINK_NOT_OPENED: &str = "Couldn\u{2019}t open the link in your browser.";
 /// Mail dropped on, or sent to, a folder of an account it is not in.
-pub const FOLDER_ELSEWHERE: &str = "That folder is in another account, so nothing was moved.";
+pub const FOLDER_ELSEWHERE: &str = "Couldn’t move that. The folder is in another account.";
 
 /// A choice shown now that the settings file did not take: it is gone when mailo is opened again.
 pub fn not_remembered(why: &str) -> String {
-    format!(
-        "That won\u{2019}t be remembered: {}.",
-        why.trim_end_matches('.')
-    )
+    because("Couldn’t remember that choice", why)
 }
 
 /// What is written in a message could not be stored. It is still in the window.
 pub fn draft_not_saved(why: &str) -> String {
-    format!(
-        "Your draft isn\u{2019}t saved: {}.",
-        why.trim_end_matches('.')
-    )
+    because("Couldn’t save your draft", why)
 }
 
 /// A window that would not open: `what` is the window, as a person names it. Why goes to the
@@ -102,32 +98,35 @@ pub fn mail_refused(address: &str, reach: GraphReach, why: &str) -> String {
         GraphReach::ReadAndSend => "mail access",
         GraphReach::Send => "sending",
     };
-    format!("Signed in to {address}, but Microsoft refused {what}: {why}")
+    because(
+        &format!("Signed in to {address}, but Microsoft refused {what}"),
+        why,
+    )
 }
 
 // An account moved to Microsoft Graph, or not.
 pub fn graph_signed_in(name: &str) -> String {
-    format!("{name} now uses Microsoft Graph.")
+    format!("{name} now uses Microsoft Graph")
 }
 
 pub fn graph_waits(name: &str) -> String {
-    format!("{name} will use Microsoft Graph once you sign in.")
+    format!("{name} will use Microsoft Graph once you sign in")
 }
 
 pub fn graph_refused(name: &str, why: &str) -> String {
-    format!("Couldn’t switch {name} to Microsoft Graph. {why}")
+    because(&format!("Couldn’t switch {name} to Microsoft Graph"), why)
 }
 
 // A program or script asked to open: shown in its folder instead.
 pub fn shown_not_run(name: &str) -> String {
-    format!("“{name}” is a program, so it’s shown in its folder rather than opened")
+    format!("Couldn’t open “{name}”. It’s a program, so it’s shown in its folder.")
 }
 
 // Settings › Vacation Reply, kept.
-pub const VACATION_OFF: &str = "Vacation reply off.";
+pub const VACATION_OFF: &str = "Vacation reply off";
 /// The reply kept: its subject, and when it runs ([`super::status::vacation::runs`]).
 pub fn vacation_saved(subject: &str, runs: &str) -> String {
-    format!("Saved: “{subject}”, {runs}.")
+    format!("Saved: “{subject}”, {runs}")
 }
 
 /// Delete View, done: its Undo puts it back.
@@ -147,7 +146,7 @@ pub fn blocked(email: &str) -> String {
 
 /// Block Sender, refused.
 pub fn not_blocked(email: &str, why: &str) -> String {
-    format!("{email} was not blocked: {why}")
+    because(&format!("Couldn’t block {email}"), why)
 }
 
 /// A redirect queued: whom it goes to, as the envelope names them.
@@ -158,20 +157,25 @@ pub fn redirected(to: &[String]) -> String {
 /// A redirect, a reply to the list, or Edit as New that did not start: `why` is the core's
 /// sentence.
 pub fn not_redirected(why: &str) -> String {
-    format!("Not redirected: {why}.")
+    because("Couldn’t redirect that", why)
 }
 
 pub fn not_opened(why: &str) -> String {
-    format!("Couldn\u{2019}t start that message: {why}.")
+    because("Couldn’t start that message", why)
+}
+
+/// A kept draft that would not open again.
+pub fn draft_not_opened(why: &str) -> String {
+    because("Couldn’t open that draft", why)
 }
 
 /// ⌘K's Forward as Attachment, when the message could not be made.
 pub fn not_forwarded_as_attachment(why: &str) -> String {
-    format!("Not forwarded as an attachment: {why}.")
+    because("Couldn’t forward that as an attachment", why)
 }
 /// Add to Contacts made a card.
 pub fn added_to_contacts(name: &str) -> String {
-    format!("Added {name} to Contacts.")
+    format!("Added {name} to Contacts")
 }
 
 /// What one operation did, in words: "Archived". A time in it is written as `clock` says.
@@ -182,15 +186,15 @@ pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String
         Op::Trash => "Moved to Trash".to_owned(),
         Op::Restore => "Moved to Inbox".to_owned(),
         Op::Spam => "Marked as spam".to_owned(),
-        Op::SetRead(ReadState::Read) => "Marked read".to_owned(),
-        Op::SetRead(ReadState::Unread) => "Marked unread".to_owned(),
+        Op::SetRead(ReadState::Read) => "Marked as read".to_owned(),
+        Op::SetRead(ReadState::Unread) => "Marked as unread".to_owned(),
         Op::SetStar(Star::Starred) => "Starred".to_owned(),
         Op::SetStar(Star::Unstarred) => "Unstarred".to_owned(),
         Op::Flag(hue) => format!("Flagged {hue}"),
         Op::Label(_, Membership::In) => "Labelled".to_owned(),
         Op::Label(_, Membership::Out) => "Label removed".to_owned(),
         Op::SetSnooze(Snooze::Until(at)) => format!("Snoozed until {}", when(*at)),
-        Op::SetSnooze(Snooze::Inactive) => "Back in the inbox".to_owned(),
+        Op::SetSnooze(Snooze::Inactive) => "Moved to Inbox".to_owned(),
         Op::SetPin(Pin::Rank(_)) => "Pinned".to_owned(),
         Op::SetPin(Pin::Unpinned) => "Unpinned".to_owned(),
         Op::SetMute(Mute::Muted) => "Muted".to_owned(),
@@ -219,17 +223,17 @@ pub fn performed_on(op: &Op, count: usize, zone: &jiff::tz::TimeZone, clock: Hou
 
 /// What a gesture says when nothing of it was done.
 pub fn not_done(why: &str) -> String {
-    format!("Not done: {why}")
+    because("Couldn’t do that", why)
 }
 
 /// What a gesture says when `count` of what it was asked for were not done: `said` of the rest.
 pub fn done_but(said: &str, count: usize, why: &str) -> String {
-    format!("{said}. Not done for {count}: {why}")
+    because(&format!("{said}, but not {count} of them"), why)
 }
 
 /// What Undo says for what could not be put back.
 pub fn not_undone(why: &str) -> String {
-    format!("Not undone: {why}")
+    because("Couldn’t undo that", why)
 }
 
 // A calendar invitation and the calendar.
@@ -245,14 +249,14 @@ pub fn removed_from_calendar(calendar: &str) -> String {
     format!("Removed from {calendar}")
 }
 pub const NOT_IN_CALENDAR: &str = "It wasn’t in your calendar.";
-pub const PROPOSAL_SENT: &str = "Proposal queued for the organiser.";
+pub const PROPOSAL_SENT: &str = "Proposal queued for the organiser";
 
 pub fn updated_in_calendar(calendar: &str) -> String {
-    format!("Updated in {calendar}.")
+    format!("Updated in {calendar}")
 }
 
 pub fn taken_out_of_calendar(calendar: &str) -> String {
-    format!("Removed from {calendar}.")
+    format!("Removed from {calendar}")
 }
 
 /// The body refused what was typed or pressed, and is as it was.
@@ -261,6 +265,45 @@ pub const EDIT_REFUSED: &str = "That can’t be done there.";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What was done has no full stop; what was not opens with "Couldn’t" and ends with one.
+    #[test]
+    fn each_toast_ends_as_its_kind_does() {
+        for done in [
+            graph_signed_in("Work"),
+            graph_waits("Work"),
+            VACATION_OFF.to_owned(),
+            vacation_saved("Away", "today"),
+            blocked("ada@example.test"),
+            added_to_contacts("Ada"),
+            PROPOSAL_SENT.to_owned(),
+            updated_in_calendar("Work"),
+            taken_out_of_calendar("Work"),
+            added_to_calendar("Work"),
+        ] {
+            assert!(!done.ends_with('.'), "{done}");
+        }
+        let why = "the disk is full";
+        for failed in [
+            NOT_COPIED.to_owned(),
+            LINK_NOT_OPENED.to_owned(),
+            FOLDER_ELSEWHERE.to_owned(),
+            not_remembered(why),
+            draft_not_saved(why),
+            would_not_open("Settings"),
+            graph_refused("Work", why),
+            shown_not_run("setup.exe"),
+            not_blocked("ada@example.test", why),
+            not_redirected(why),
+            not_opened(why),
+            not_forwarded_as_attachment(why),
+            not_done(why),
+            not_undone(why),
+        ] {
+            assert!(failed.starts_with("Couldn’t "), "{failed}");
+            assert!(failed.ends_with('.'), "{failed}");
+        }
+    }
 
     #[test]
     fn a_gesture_on_several_conversations_counts_them() {

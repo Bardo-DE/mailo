@@ -11,7 +11,6 @@ use mail_core::client::calls::{KeptBook, Run, SyncState, SyncedAccount};
 use mail_core::client::contacts::{Ask, ConsentError, Failure, OnRemove, Target};
 use mail_domain::AccountId;
 use mail_ui_kit::common::refusal;
-use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
 use std::collections::BTreeSet;
@@ -65,7 +64,7 @@ impl Work {
             self.busy.write().remove(&key);
             *self.edits.write() += 1;
             if let Err(why) = done {
-                tell(why, Follow::Nothing);
+                crate::settings::refused::say(copy::titles::NOT_SAVED, why);
             }
         }));
     }

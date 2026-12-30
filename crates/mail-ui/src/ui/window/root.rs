@@ -57,7 +57,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
     let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, move |then| {
         guard.may_close(move || then())
     });
-    // "Open in new window" from here opens through the UI kit too, unless a test gave a recorder.
+    // "Open in New Window" from here opens through the UI kit too, unless a test gave a recorder.
     super::use_windows();
     // The settings its root watches (brand logos, spelling, server search), or, drawn by a test,
     // read from its config directory.

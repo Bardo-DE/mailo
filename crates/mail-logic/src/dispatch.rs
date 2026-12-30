@@ -83,19 +83,19 @@ impl Unplaced {
     /// Why an operation on this message is given up, or `None` while it is still worth waiting.
     pub fn given_up(&self) -> Option<String> {
         let told = "The server moved this message without saying where it put it";
-        let undone = "so this change was not sent and has been undone here";
+        let undone = "so this change wasn’t sent and has been undone here";
         match &self.mailbox {
             Some(folder) if self.syncs >= SYNCS_TO_FIND => Some(format!(
-                "{told}, and {} syncs of {folder} since have not found it there, {undone}.",
+                "{told}, and {} syncs of {folder} since haven’t found it there, {undone}.",
                 self.syncs
             )),
             Some(folder) if self.passes >= PASSES_TO_FIND => Some(format!(
-                "{told}, into {folder}, and {folder} has not been synced in the {} passes \
+                "{told}, into {folder}, and {folder} hasn’t been synced in the {} passes \
                  since, {undone}.",
                 self.passes
             )),
             None if self.passes >= PASSES_TO_FIND => Some(format!(
-                "{told}, and {} passes since have not found it, {undone}.",
+                "{told}, and {} passes since haven’t found it, {undone}.",
                 self.passes
             )),
             _ => None,

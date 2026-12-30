@@ -532,7 +532,7 @@ mod sending {
                 &[],
             ),
             (
-                "cannot have Bcc",
+                "can’t have Bcc",
                 Some(Mode::Encrypt),
                 &[BEA],
                 &["hidden@example.test"],

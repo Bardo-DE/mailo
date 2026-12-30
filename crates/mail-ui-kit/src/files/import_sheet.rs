@@ -170,7 +170,7 @@ pub(super) fn ImportSheet(shell: Signal<Shell>) -> Element {
         Sheet {
             on_return,
             common: in_card(),
-            label: "Import mail".to_owned(),
+            label: "Import Mail".to_owned(),
             onclose: move |()| super::close(shell),
             div { class: css::sheet_form,
                 FieldGroup {

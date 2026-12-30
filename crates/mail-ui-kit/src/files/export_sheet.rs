@@ -136,7 +136,7 @@ pub(super) fn ExportSheet(shell: Signal<Shell>) -> Element {
         Sheet {
             on_return,
             common: in_card(),
-            label: "Export mail".to_owned(),
+            label: "Export Mail".to_owned(),
             onclose: move |()| super::close(shell),
             div { class: css::sheet_form,
                 FieldGroup {

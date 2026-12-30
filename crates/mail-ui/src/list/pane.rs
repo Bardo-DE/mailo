@@ -1018,7 +1018,14 @@ fn NotDone(shell: Signal<Shell>) -> Element {
     let ids: Vec<_> = kept.iter().take(said).map(|one| one.id).collect();
     rsx! {
         InlineBanner {
-            severity: Severity::Warn,
+            severity: match newest.kind {
+                // It was sent: only its copy is not where it was asked to be.
+                Missed::SentCopy => Severity::Warn,
+                Missed::Change
+                | Missed::Forward { .. }
+                | Missed::Reply { .. }
+                | Missed::Unreadable { .. } => Severity::Danger,
+            },
             text: copy::status::not_done(&newest.kind, said, newest.subject.as_deref()),
             detail: (!newest.why.is_empty()).then(|| TextLine::from(newest.why.clone())),
             common: classed(css::list_said),

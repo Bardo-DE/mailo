@@ -63,12 +63,12 @@ pub enum Refusal {
     Incomplete,
     #[error("the message is from none of the account's addresses")]
     NoIdentity,
-    #[error("replies are asked for at an address a draft cannot hold")]
+    #[error("replies are asked for at an address a draft can’t hold")]
     ReplyTo,
     #[error("a read receipt is asked for at another address")]
     ReceiptElsewhere,
     /// It answers a message that is not here, or names a thread and no message it answers.
-    #[error("the thread the message belongs to cannot be kept")]
+    #[error("the thread the message belongs to can’t be kept")]
     Thread,
     #[error(transparent)]
     Html(#[from] HtmlLoss),

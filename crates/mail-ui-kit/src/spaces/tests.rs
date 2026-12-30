@@ -67,7 +67,7 @@ fn the_menu_lists_the_rows_in_the_agreed_order_and_delete_only_beside_another_sp
             "Appearance",
             "Mine",
             "-",
-            "New Space",
+            "New Space…",
             "Delete Space\u{2026}"
         ]
     );
@@ -77,5 +77,5 @@ fn the_menu_lists_the_rows_in_the_agreed_order_and_delete_only_beside_another_sp
         "a pick of the window's own row keeps its value"
     );
     let one = titles(&rows(&look, 1, extra));
-    assert_eq!(one.last().map(String::as_str), Some("New Space"));
+    assert_eq!(one.last().map(String::as_str), Some("New Space…"));
 }

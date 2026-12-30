@@ -94,7 +94,7 @@ fn working(dom: &VirtualDom) -> bool {
     let mut buttons = markup
         .split('<')
         .filter_map(|rest| rest.split('>').next())
-        .filter(|tag| tag.contains("aria-label=\"Import from a file…\""))
+        .filter(|tag| tag.contains("aria-label=\"Import from a File…\""))
         .peekable();
     assert!(buttons.peek().is_some(), "a page's import button is drawn");
     buttons.any(|tag| tag.contains("aria-disabled=\"true\""))
@@ -390,7 +390,7 @@ async fn generate_verify_and_import_go_through_the_keyring_handed_in() {
     assert!(held(&secrets, &mine));
 
     // Someone else's key, from Other Keys' Import: the second page's.
-    let mut imported = click(&mut dom, seen.all("aria-label", "Import from a file…")[1]);
+    let mut imported = click(&mut dom, seen.all("aria-label", "Import from a File…")[1]);
     settle(&mut dom, &mut imported).await;
     let theirs = crate::ui::fixtures::client(&store)
         .stored()

@@ -93,7 +93,7 @@ impl Refusal {
             Refusal::TooSlow => "No preview: it took too long".to_owned(),
             Refusal::Locked => "Locked PDF, no preview".to_owned(),
             Refusal::Empty => "A PDF with no pages".to_owned(),
-            Refusal::Unreadable => "No preview: the file could not be read".to_owned(),
+            Refusal::Unreadable => "No preview: the file couldn’t be read".to_owned(),
         }
     }
 }

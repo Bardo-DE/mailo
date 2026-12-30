@@ -11,7 +11,7 @@ pub const NO_SENDER: &str = "(no sender)";
 /// A draft with nobody to go to yet, where its recipients would be.
 pub const NO_RECIPIENT: &str = "(no recipient)";
 /// Settings › Privacy › Trusted Senders, before anyone is called fine.
-pub const NO_SENDERS_FINE: &str = "You have not told mailo any sender is fine";
+pub const NO_SENDERS_FINE: &str = "You haven’t told mailo any sender is fine";
 
 /// Settings › Privacy › Trusted Senders, before anyone is trusted.
 pub const NO_TRUSTED_SENDERS: &str = "No trusted senders yet";

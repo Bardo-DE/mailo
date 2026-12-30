@@ -254,7 +254,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
         markup.contains("No S/MIME certificate for dana@example.test"),
         "{markup}"
     );
-    assert!(!markup.contains("Look up keys"), "{markup}");
+    assert!(!markup.contains("Look Up Keys"), "{markup}");
     let page = window.page();
     assert_eq!(
         window.dom.in_runtime(|| page.peek().seal_bar.clone()),
@@ -263,7 +263,7 @@ async fn what_smime_check_says_stands_in_the_way_is_said_in_the_bar() {
 
     click(
         &mut window.dom,
-        after.one("aria-label", "Send without encryption"),
+        after.one("aria-label", "Send Without Encryption"),
     );
     window.settled().await;
     // S/MIME Encrypt without encryption is nothing: the plain send is queued at once.

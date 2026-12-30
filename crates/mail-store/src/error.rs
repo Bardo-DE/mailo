@@ -14,35 +14,35 @@ pub enum StoreError {
     #[error("no such {what}")]
     NotFound { what: &'static str },
     /// The schema refused the write: a unique key taken, a check failed, a reference to no row.
-    #[error("the store refused the write: {why}")]
+    #[error("mailo couldn’t save that: {why}")]
     Conflict { why: String },
     /// The database stayed locked past the busy timeout.
-    #[error("the database is busy")]
+    #[error("mailo’s files are busy")]
     Busy,
     /// A row this build cannot read back.
-    #[error("cannot read a stored {what}: {why}")]
+    #[error("a stored {what} couldn’t be read: {why}")]
     Unreadable {
         what: &'static str,
         why: DecodeError,
     },
     /// The file could not be read or written.
-    #[error("the database file: {0}")]
+    #[error("mailo’s files couldn’t be used: {0}")]
     Io(Arc<std::io::Error>),
     /// The schema could not be brought to this build's version.
     #[error("migration {version}: {why}")]
     Migration { version: u32, why: String },
     /// The database was written by a newer build, whose schema this one does not know. It is
     /// left as it was.
-    #[error("the database is at version {found}, newer than this build's {latest}")]
+    #[error("a newer version of mailo saved this mail (version {found}; this one knows {latest})")]
     TooNew { found: u32, latest: u32 },
     /// There is no room left to write.
-    #[error("the database: the disk is full")]
+    #[error("the disk is full")]
     Full,
     /// The file is not a database, or what is in it is corrupt.
-    #[error("the database is damaged: {0}")]
+    #[error("mailo’s files are damaged: {0}")]
     Damaged(String),
     /// SQLite failed for another reason.
-    #[error("the database: {0}")]
+    #[error("mailo’s files couldn’t be used: {0}")]
     Database(String),
 }
 

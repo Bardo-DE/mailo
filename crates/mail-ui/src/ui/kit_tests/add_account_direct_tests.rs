@@ -226,8 +226,8 @@ fn the_toast_says_how_it_ended_in_plain_words() {
                 why: "Consent is required".to_owned(),
             }),
             Some((
-                "Signed in to you@example.test, but Microsoft refused mail access: Consent is \
-                 required",
+                "Signed in to you@example.test, but Microsoft refused mail access. Consent is \
+                 required.",
                 Some(Retry::Direct {
                     issuer: google.clone(),
                     mode: again.clone(),

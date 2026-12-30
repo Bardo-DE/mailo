@@ -99,7 +99,7 @@ async fn an_identity_files_password_is_asked_in_a_sheet_and_never_drawn() {
 
     let mut asked = click(
         &mut dom,
-        seen.all("aria-label", "Import a certificate or identity…")[0],
+        seen.all("aria-label", "Import a Certificate or Identity…")[0],
     );
     settle(&mut dom, &mut asked).await;
     let prompt = "me.p12 is an identity file. Type its password to import it.";

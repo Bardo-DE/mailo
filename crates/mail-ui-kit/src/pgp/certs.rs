@@ -185,7 +185,7 @@ pub(super) fn cert_items(
     busy: Busy,
 ) -> (Vec<ListItem<String>>, ListItem<String>) {
     let working = busy == Busy::Working;
-    let import_label = "Import a certificate or identity…";
+    let import_label = "Import a Certificate or Identity…";
     let items: Vec<ListItem<String>> = certs
         .into_iter()
         .map(|cert| {

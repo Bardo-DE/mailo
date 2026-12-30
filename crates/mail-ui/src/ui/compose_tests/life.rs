@@ -538,12 +538,12 @@ async fn a_draft_that_cannot_be_saved_says_so_and_keeps_its_words() {
     let said = |window: &Window| {
         let page = window.page();
         window.dom.in_runtime(|| match &page.peek().notice {
-            Some(Notice::Failed(why)) => why.contains("isn\u{2019}t saved"),
+            Some(Notice::Failed(why)) => why.contains("Couldn\u{2019}t save your draft"),
             Some(Notice::Told(_)) | None => false,
         })
     };
     run_until(&mut window, std::time::Duration::from_secs(5), |page| {
-        page.contains("isn\u{2019}t saved")
+        page.contains("Couldn\u{2019}t save your draft")
     })
     .await;
     assert!(said(&window), "the refused save was not said");

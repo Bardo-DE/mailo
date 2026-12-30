@@ -74,11 +74,11 @@ pub fn folder_has_children(name: &str) -> String {
 }
 
 pub fn bad_folder_name(name: &str, why: &str) -> String {
-    format!("“{name}” can’t be a folder name: {why}.")
+    super::because(&format!("“{name}” can’t be a folder name"), why)
 }
 
 pub fn nothing_changed(why: &str) -> String {
-    format!("Nothing changed: {why}")
+    super::because("Couldn’t change that", why)
 }
 
 // A new folder's name refused before the server is asked.
@@ -104,7 +104,7 @@ pub const NO_CONFIG_DIRECTORY: &str = "There’s nowhere to save this.";
 
 /// A rule or vacation reply kept here that its server did not take.
 pub fn not_on_server(why: &str) -> String {
-    format!("Kept on this computer, but the server refused it: {why}")
+    super::because("Kept on this computer, but the server refused it", why)
 }
 
 /// Rules and a reply a server took nothing of, running a script made elsewhere.
@@ -159,7 +159,7 @@ pub const NOT_READ_HERE: &str = "This couldn’t be read from this computer. Try
 pub const NOT_KEPT_CLOSING: &str = "The app was closing, so the change wasn\u{2019}t saved.";
 /// A folder opened from a window that has closed, which was not fetched.
 pub const WINDOW_CLOSED: &str = "The window closed before the folder was fetched.";
-pub const NOT_KEPT_HERE: &str = "The change couldn’t be saved on this computer. Try again.";
+pub const NOT_KEPT_HERE: &str = "mailo couldn’t write to this computer. Try again.";
 /// An attachment that could not be written to the downloads folder.
 pub const ATTACHMENT_NOT_SAVED: &str = "The attachment couldn’t be saved.";
 /// An attachment the system would not open.
@@ -195,31 +195,33 @@ pub const STILL_SENDING: &str =
     "A message is still being sent from this account. Remove it once that has finished.";
 pub fn nothing_removed(why: &str) -> String {
     format!(
-        "Nothing was removed: {why}. The saved sign-in is already forgotten, so it will ask you to sign in again."
+        "{} The saved sign-in is already forgotten, so it will ask you to sign in again.",
+        super::because("Nothing was removed", why)
     )
 }
 
 /// Why "Check for mail when quit" is off again: the system's reason, and what to do.
 pub fn login_item_not_registered(why: &str) -> String {
-    let why = why.trim_end_matches('.');
-    format!("Mail won’t be checked while mailo is quit: {why}. Try again later.")
+    format!(
+        "{} Try again later.",
+        super::because("Mail won’t be checked while mailo is quit", why)
+    )
 }
 
 /// Why "Check for mail when quit" may still start at login: the system's reason.
 pub fn login_item_not_removed(why: &str) -> String {
-    let why = why.trim_end_matches('.');
-    format!("mailo may still check for mail when you log in: {why}.")
+    super::because("mailo may still check for mail when you log in", why)
 }
 
 /// What macOS asks before a login item runs.
 pub const ALLOW_LOGIN_ITEM: &str = "To check for mail while mailo is quit, turn mailo on in System Settings › General › Login Items.";
 
 /// A banner's Archive for a conversation this mailbox no longer has.
-pub const NOT_ARCHIVED: &str = "That conversation could not be archived.";
+pub const NOT_ARCHIVED: &str = "Couldn’t archive that conversation.";
 
 /// A `mailto:` link whose message could not be made or opened.
 pub fn mailto_not_opened(why: &str) -> String {
-    format!("That link\u{2019}s message could not be opened: {why}")
+    super::because("Couldn’t open that link’s message", why)
 }
 
 /// `mailo open` with nothing after it.
@@ -230,7 +232,7 @@ pub const OPEN_TAKES_ONE_THREAD: &str = "open takes one thread id: mailo open <t
 
 /// `mailo open` with something after it that is not a thread id.
 pub fn not_a_thread_id(given: &str) -> String {
-    format!("{given:?} is not a thread id")
+    format!("{given:?} isn’t a thread id")
 }
 
 /// `mailo open --inbox` with no account after it.
@@ -239,7 +241,7 @@ pub const OPEN_INBOX_NEEDS_ACCOUNT: &str =
 
 /// `mailo open --inbox` with something after it that is not an account id.
 pub fn not_an_account_id(given: &str) -> String {
-    format!("{given:?} is not an account id")
+    format!("{given:?} isn’t an account id")
 }
 
 // Settings › Contacts.
@@ -272,21 +274,21 @@ pub const NO_SETTINGS_TO_CHANGE: &str = "The window has no settings to change.";
 pub const NO_CALENDAR_TO_ADD_TO: &str = "There is no calendar that takes events.";
 
 pub fn calendar_failed(why: &str) -> String {
-    format!("Couldn’t reach your calendar: {why}")
+    super::because("Couldn’t reach your calendar", why)
 }
 
 /// What handing an event to the calendar app could not do, said after [`calendar_failed`]'s
 /// colon: a lowercase fragment, no full stop.
-pub const EVENTS_FOLDER_NOT_MADE: &str = "make the events folder";
+pub const EVENTS_FOLDER_NOT_MADE: &str = "the events folder couldn’t be made";
 /// See [`EVENTS_FOLDER_NOT_MADE`].
-pub const EVENT_FILE_NOT_WRITTEN: &str = "write the event file";
+pub const EVENT_FILE_NOT_WRITTEN: &str = "the event file couldn’t be written";
 /// See [`EVENTS_FOLDER_NOT_MADE`]; `why` is the system's reason.
 pub fn event_file_not_opened(why: &str) -> String {
-    format!("open the event file: {why}")
+    format!("the event file couldn’t be opened: {why}")
 }
 
 pub fn calendar_not_updated(why: &str) -> String {
-    format!("Your calendar wasn’t updated: {why}")
+    super::because("Couldn’t update your calendar", why)
 }
 
 /// The sign-in question, asked again after a sign-in that has fetched nothing.
@@ -364,11 +366,11 @@ pub fn contacts_other_account(asked: &str, signed: &str) -> String {
 }
 
 pub fn contacts_not_turned_on(why: &str) -> String {
-    format!("Contact sync wasn’t turned on: {why}")
+    super::because("Couldn’t turn on contact sync", why)
 }
 
 pub fn book_not_added(why: &str) -> String {
-    format!("The address book wasn’t added: {why}")
+    super::because("Couldn’t add the address book", why)
 }
 
 /// Why a profile could not be named, made or removed, for a person in the window.

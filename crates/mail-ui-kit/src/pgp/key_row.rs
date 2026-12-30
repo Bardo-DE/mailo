@@ -226,7 +226,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             else {
                 return rsx! {};
             };
-            let title = format!("Export the secret key of {}?", who(&key));
+            let title = format!("Export the Secret Key of {}?", who(&key));
             rsx! {
                 Alert {
                     title,
@@ -293,7 +293,7 @@ pub fn Asking(confirm: Signal<Confirm>, run: Callback<Job>, busy: Busy) -> Eleme
             );
             rsx! {
                 Sheet {
-                    label: "Import an identity".to_owned(),
+                    label: "Import an Identity".to_owned(),
                     width: SheetWidth::Narrow,
                     common: in_card(),
                     onclose: move |()| confirm.set(Confirm::Nothing),

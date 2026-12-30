@@ -1280,7 +1280,7 @@ mod tests {
         let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
         rebuild_settled(&mut dom).await;
         assert!(
-            !dioxus_ssr::render(&dom).contains("No account to send from"),
+            !dioxus_ssr::render(&dom).contains("No Account to Send From"),
             "the alert is up before anything asked for a message"
         );
 
@@ -1290,7 +1290,7 @@ mod tests {
         settle_quiet(&mut dom).await;
 
         let page = dioxus_ssr::render(&dom);
-        assert!(page.contains("No account to send from"), "{page}");
+        assert!(page.contains("No Account to Send From"), "{page}");
         assert!(
             page.contains("Add an account to write a message."),
             "{page}"

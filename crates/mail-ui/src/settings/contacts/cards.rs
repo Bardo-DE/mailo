@@ -28,7 +28,10 @@ pub fn import_cards() {
                 });
             }
             if let Some(said) = said {
-                tell(said.unwrap_or_else(|why| why), Follow::Nothing);
+                match said {
+                    Ok(said) => tell(said, Follow::Nothing),
+                    Err(why) => crate::settings::refused::say(copy::titles::NOT_READ, why),
+                }
             }
         });
     });
@@ -44,7 +47,7 @@ pub fn export_cards() {
                 mail_ui_kit::downloads::Saving::quick().end(Some(&path), None);
                 tell(copy::toasts::saved_to(&path), Follow::Nothing);
             }
-            Err(why) => tell(why, Follow::Nothing),
+            Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
         }
     });
 }

@@ -5,7 +5,7 @@ crates/mail-ui/src/ui/command/items.rs 2
 crates/mail-ui/src/ui/command/spotlight.rs 1
 crates/mail-ui/src/ui/command/templates.rs 1
 crates/mail-ui/src/ui/window/note.rs 3
-crates/mail-ui-kit/src/bin.rs 11
+crates/mail-ui-kit/src/bin.rs 9
 crates/mail-ui-kit/src/data.rs 1
 crates/mail-ui-kit/src/destroy.rs 1
 crates/mail-ui-kit/src/keymap.rs 17

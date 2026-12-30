@@ -51,7 +51,7 @@ const INBOX: [(&str, &str); 3] = [
     ("alan@example.test", "Lunch on Thursday"),
 ];
 
-/// What "Open in new window" asked for, in order.
+/// What "Open in New Window" asked for, in order.
 #[derive(Default)]
 struct Recorder(Mutex<Vec<Ask>>);
 
@@ -145,7 +145,7 @@ fn window_contexts_printing(
     .with(printer)
 }
 
-/// The main window over `store`, first frame drawn, its "Open in new window" going to the
+/// The main window over `store`, first frame drawn, its "Open in New Window" going to the
 /// recorder it returns.
 fn main_window(store: &Arc<Store>) -> (Harness, Arc<Recorder>) {
     main_window_on(Clock::Virtual, store)
@@ -215,7 +215,7 @@ fn press_open_in_window(harness: &mut Harness) {
     let row = |h: &Harness| {
         (1..=h.count(".ds-menu-list > *")).find(|n| {
             h.text_of(&format!(".ds-menu-list > :nth-child({n}) .ds-menu-label"))
-                .is_some_and(|name| name.trim() == "Open in new window")
+                .is_some_and(|name| name.trim() == "Open in New Window")
         })
     };
     settle_until(harness, |h| {
@@ -306,7 +306,7 @@ fn the_window_s_root_draws_the_reader_for_its_conversation_and_nothing_else() {
             "the window drew a list"
         );
         assert_eq!(harness.count(".side"), 0, "the window drew the sidebar");
-        // The window is the page: no View, so no peek and no second "Open in new window".
+        // The window is the page: no View, so no peek and no second "Open in New Window".
         for tool in ["View", "Side peek", "Centre peek", "Full page"] {
             assert_eq!(
                 harness.count(&format!(".reader-head [aria-label=\"{tool}\"]")),

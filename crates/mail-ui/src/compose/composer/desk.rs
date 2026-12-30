@@ -606,7 +606,7 @@ pub async fn reopen(desk: Desk, shell: Signal<Shell>, draft: DraftId) {
             mail_ui_model::copy::empty::DRAFT_GONE.to_owned()
         }
         // It may still be there: it stays listed.
-        Err(why) => toasts::not_opened(&mail_ui_kit::remedy::told(why)),
+        Err(why) => toasts::draft_not_opened(&mail_ui_kit::remedy::told(why)),
     };
     tell(said, Follow::Nothing);
 }

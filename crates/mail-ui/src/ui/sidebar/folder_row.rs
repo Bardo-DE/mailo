@@ -219,7 +219,8 @@ pub(super) fn FolderRow(
             });
             rsx! {
                 Alert {
-                    title: copy::confirm::delete_folder(&name, &copy::status::messages(*messages)),
+                    title: copy::confirm::delete_folder(&name),
+                    message: Some(TextLine::from(copy::confirm::delete_folder_loses(&copy::status::messages(*messages)))),
                     style: AlertStyle::Critical,
                     buttons: vec![
                         AlertButton::new(

@@ -51,6 +51,21 @@ while read -r file allowed; do
     fail=1
   fi
 done <<<"$listed"
+# The words in copy/ keep one voice (copy/mod.rs): verbs are short, and a failure's reason is a
+# sentence of its own, which copy::because writes, not a tail after a colon.
+long='\b(could|would|did|does|do|is|are|was|were|has|have|will) not\b|\bcannot\b'
+voice=$(grep -nE "^[^/]*\"[^\"]*($long)" crates/mail-ui-model/src/copy/*.rs)
+tail=$(grep -nE '"[^"]*: \{why\}' crates/mail-ui-model/src/copy/toasts.rs)
+if [ -n "$voice" ]; then
+  echo "$voice"
+  echo "write the short form (couldn’t, isn’t, didn’t)"
+  fail=1
+fi
+if [ -n "$tail" ]; then
+  echo "$tail"
+  echo "say the reason with copy::because, as a sentence of its own"
+  fail=1
+fi
 total=$(awk '{ s += $2 } END { print s + 0 }' <<<"$now")
 if [ "$fail" -eq 0 ]; then
   echo "no new literal words outside crates/mail-ui-model/src/copy ($total left to move)"

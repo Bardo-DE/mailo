@@ -21,8 +21,8 @@ impl fmt::Display for OpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OutOfRange => write!(f, "position is outside the document"),
-            Self::NotText => write!(f, "that edit does not apply to an object"),
-            Self::CannotMerge => write!(f, "those two nodes do not join"),
+            Self::NotText => write!(f, "that edit doesn’t apply to an object"),
+            Self::CannotMerge => write!(f, "those two nodes don’t join"),
         }
     }
 }

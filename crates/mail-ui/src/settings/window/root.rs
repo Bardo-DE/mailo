@@ -40,6 +40,7 @@ pub fn settings_root_with(slots: Slots) -> Element {
 #[component]
 fn SettingsShell(slots: Slots) -> Element {
     use_context_provider(|| slots);
+    crate::settings::refused::use_refused();
     let guard = crate::settings::unsaved::Guard::use_new();
     use_context_provider(|| guard);
     let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, move |then| {
@@ -177,6 +178,7 @@ fn SettingsShell(slots: Slots) -> Element {
                 onkeydown: on_key,
                 SettingsView { shell }
                 crate::settings::unsaved::AskBeforeLeaving {}
+                crate::settings::refused::SayRefused {}
                 mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
                 mail_ui_kit::motion::Toast { shell }
             }

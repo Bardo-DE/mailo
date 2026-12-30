@@ -76,4 +76,4 @@ pub const CHOOSE_MAIL_FOLDER: &str =
     "Choose a Maildir, Apple Mail mailboxes or a Thunderbird profile";
 
 /// The pill over a link: a click copies the address.
-pub const COPY_LINK: &str = "Copy link";
+pub const COPY_LINK: &str = "Copy Link";

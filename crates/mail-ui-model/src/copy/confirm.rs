@@ -32,11 +32,24 @@ pub const REMOVE_FROM_SERVER_WHEN_DELETED: &str =
 /// The last line of an alert before something that has no way back.
 pub const CANT_BE_UNDONE: &str = "This can’t be undone.";
 /// Delete Forever on one message's own row.
-pub const DELETE_THIS_MESSAGE: &str = "Delete this message forever?";
+pub const DELETE_THIS_MESSAGE: &str = "Delete This Message Forever?";
+
+/// Asked of one conversation, or of several, before it is gone for good.
+pub fn delete_conversations(count: usize) -> String {
+    match count {
+        1 => "Delete This Conversation Forever?".to_owned(),
+        count => format!("Delete {count} Conversations Forever?"),
+    }
+}
 
 /// Asked in a folder's row before the folder goes with the mail in it.
-pub fn delete_folder(name: &str, messages: &str) -> String {
-    format!("Delete “{name}” and the {messages} in it?")
+pub fn delete_folder(name: &str) -> String {
+    format!("Delete “{name}”?")
+}
+
+/// Under [`delete_folder`]: the mail that goes with it.
+pub fn delete_folder_loses(messages: &str) -> String {
+    format!("The {messages} in it will be deleted too.")
 }
 
 /// Tidy Up with nothing to archive at the age chosen.
@@ -54,8 +67,8 @@ pub const SETTINGS_UNREADABLE_CHOICE: &str = "Use Defaults sets each file aside 
 /// Asked when mailo is quit while `count` messages have not left.
 pub fn still_waiting(count: usize) -> String {
     match count {
-        1 => "A message is still waiting to send".to_owned(),
-        count => format!("{count} messages are still waiting to send"),
+        1 => "A Message Is Still Waiting to Send".to_owned(),
+        count => format!("{count} Messages Are Still Waiting to Send"),
     }
 }
 

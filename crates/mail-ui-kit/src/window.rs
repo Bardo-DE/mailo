@@ -1,4 +1,4 @@
-//! A conversation in a window of its own, as the parts that ask for one see it: "Open in new window"
+//! A conversation in a window of its own, as the parts that ask for one see it: "Open in New Window"
 //! on a row's menu and in the reader's, and what answers is the program's ([`Windows`], a root
 //! context) and not theirs.
 
@@ -55,7 +55,7 @@ pub fn open_in_window(thread: ThreadId) {
 }
 
 /// What the menu row that opens a conversation in its own window is called.
-pub const OPEN_NAME: &str = "Open in new window";
+pub const OPEN_NAME: &str = "Open in New Window";
 
 /// The menu row that opens a conversation in its own window, with the key that does it as
 /// `keymap` has it (no key beside it when the keymap binds none).

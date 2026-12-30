@@ -200,7 +200,7 @@ fn every_smime_verdict_is_said_in_words_and_a_changed_or_forged_one_is_unmissabl
                 line(Tone::Plain, "Not encrypted"),
                 line(
                     Tone::Bad,
-                    "Bad S/MIME signature: does not match its certificate",
+                    "Bad S/MIME signature: doesn’t match its certificate",
                 ),
                 line(Tone::Detail, DETAIL),
             ],
@@ -497,7 +497,7 @@ async fn a_forged_smime_signature_is_said_on_the_danger_ground() {
         said[0],
         (
             "seal-line bad".to_owned(),
-            "Bad S/MIME signature: does not match its certificate".to_owned()
+            "Bad S/MIME signature: doesn’t match its certificate".to_owned()
         ),
         "{said:?}"
     );

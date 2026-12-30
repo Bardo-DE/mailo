@@ -137,7 +137,7 @@ pub enum RemoveError {
     Unknown,
     /// The mail kept on this computer and nowhere else. It holds imported mail, which removing
     /// it would delete for good.
-    #[error("the account that keeps mail on this computer cannot be removed")]
+    #[error("the account that keeps mail on this computer can’t be removed")]
     Local,
     /// The account's outbox was being sent from and did not finish in time: nothing was touched.
     #[error("a message is still being sent from this account. Remove it once that has finished")]
@@ -145,14 +145,14 @@ pub enum RemoveError {
     /// The keyring would not forget a sign-in: the account and its mail stay, and a sign-in
     /// forgotten before the refusal stays forgotten.
     #[error(
-        "the keyring would not forget a saved sign-in, so the account was not removed \
+        "the keyring wouldn’t forget a saved sign-in, so the account wasn’t removed \
          (it may ask to sign in again): {0}"
     )]
     Keyring(String),
     /// The database could not be read or written, after the sign-ins were forgotten: the account
     /// and its mail stay, and it asks to sign in again.
     #[error(
-        "the database refused, so the account was not removed (it will ask to sign in again): {0}"
+        "mailo’s files couldn’t be changed, so the account wasn’t removed (it will ask to sign in again): {0}"
     )]
     Store(String),
 }

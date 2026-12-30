@@ -213,7 +213,7 @@ impl Trouble {
             (None, Retry::NeedsGrant) => "The account needs you to sign in again".to_owned(),
             (None, Retry::After(_)) => "The server asked to wait".to_owned(),
             (None, Retry::Now) => "The connection dropped".to_owned(),
-            (None, Retry::Fatal | Retry::Unanswered) => "The server will not do this".to_owned(),
+            (None, Retry::Fatal | Retry::Unanswered) => "The server won’t do this".to_owned(),
         }
     }
 

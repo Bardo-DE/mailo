@@ -217,7 +217,7 @@ async fn a_mailto_link_with_no_account_offers_to_add_one() {
     let Some(link) = Mailto::parse("mailto:someone@example.org") else {
         panic!("not read as a mailto link");
     };
-    let alert = "No account to send from";
+    let alert = "No Account to Send From";
     let page = started_on(&store, Open::new(link, None), alert).await;
     assert!(page.contains(alert), "{page}");
 }

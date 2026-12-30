@@ -43,11 +43,11 @@ const LATER: &str = "Later";
 const MESSAGE: &str = "New mail stops arriving until you do.";
 
 /// The title when several accounts are asked about.
-const MANY: &str = "Some accounts need you to sign in again";
+const MANY: &str = "Some Accounts Need You to Sign In Again";
 
 /// The title when one account is.
 fn one(name: &str) -> String {
-    format!("Sign in to {name} again?")
+    format!("Sign In to {name} Again?")
 }
 
 /// The accounts to ask about: those that need the person and were not put off.

@@ -115,7 +115,7 @@ pub const REMOVE: &str = "Remove";
 /// An account's page in Settings: the row that opens a new alias's fields.
 pub const ADD_ALIAS: &str = "Add Alias\u{2026}";
 /// An alias's fields: the button that takes it off the account.
-pub const REMOVE_ALIAS: &str = "Remove Alias";
+pub const REMOVE_ALIAS: &str = "Remove Alias…";
 /// Settings › General › VIPs: make the address typed, or a suggestion, a VIP.
 pub const ADD: &str = "Add";
 /// The Rules page's row that makes a rule.
@@ -197,7 +197,7 @@ pub fn use_pictures(choice: &str) -> String {
     format!("Use {choice} Pictures")
 }
 /// The warning bar's way to add the file the message speaks of.
-pub const ATTACH_FILE: &str = "Attach a File";
+pub const ATTACH_FILE: &str = "Attach a File…";
 /// A warning under Send, once it was pressed: send it as it is.
 pub const SEND_ANYWAY: &str = "Send Anyway";
 /// The quick filter's toggles under the list's toolbar: what each keeps.

@@ -66,32 +66,32 @@ pub const NOT_VERIFIED: &str = "Not Verified";
 
 // A failure in Settings, as its dialog's title; the reason is the dialog's message.
 /// A setting, a sender or an account's switch that could not be written: nothing changed.
-pub const NOT_SAVED: &str = "The Change Wasn’t Saved";
+pub const NOT_SAVED: &str = "Couldn’t Save the Change";
 /// A setting that could not be read from the store, so its group is not drawn.
-pub const NOT_READ: &str = "This Couldn’t Be Read";
+pub const NOT_READ: &str = "Couldn’t Read This";
 /// A key the Keyboard page cannot take for an action.
-pub const KEY_NOT_USED: &str = "That Key Can’t Be Used";
+pub const KEY_NOT_USED: &str = "Couldn’t Use That Key";
 /// "Check for mail when quit" that the system would not start at login, or stop starting.
-pub const LOGIN_ITEM_NOT_CHANGED: &str = "Login Items Weren’t Changed";
+pub const LOGIN_ITEM_NOT_CHANGED: &str = "Couldn’t Change Login Items";
 /// "Check for mail when quit" that macOS keeps but waits for the person to allow.
 pub const ALLOW_LOGIN_ITEM: &str = "Allow mailo in Login Items";
 /// Remove Account that did not remove it.
-pub const NOT_REMOVED: &str = "The Account Wasn’t Removed";
+pub const NOT_REMOVED: &str = "Couldn’t Remove the Account";
 /// A rule or vacation reply kept here that its server did not take.
-pub const NOT_ON_SERVER: &str = "Not Saved on the Server";
+pub const NOT_ON_SERVER: &str = "Couldn’t Save to the Server";
 /// A rule run on existing mail that stopped.
 pub fn did_not_run(name: &str) -> String {
-    format!("“{name}” Didn’t Run")
+    format!("Couldn’t Run “{name}”")
 }
 /// A key or certificate job (import, save, delete, verify) that failed.
-pub const KEYS_FAILED: &str = "That Didn’t Work";
+pub const KEYS_FAILED: &str = "Couldn’t Do That";
 
 /// Over the reason mailo could not start.
-pub const CANNOT_OPEN: &str = "mailo Can’t Open";
+pub const CANNOT_OPEN: &str = "Couldn’t Open mailo";
 /// Asked before the window opens over settings files that are there and cannot be read.
-pub const SETTINGS_UNREADABLE: &str = "Some Settings Can’t Be Read";
+pub const SETTINGS_UNREADABLE: &str = "Couldn’t Read Some Settings";
 /// Use Defaults could not set a damaged settings file aside; the reason is the message.
-pub const NOT_SET_ASIDE: &str = "The Files Weren’t Set Aside";
+pub const NOT_SET_ASIDE: &str = "Couldn’t Set the Files Aside";
 /// The sheet that shows a message's header lines as they came.
 pub const ALL_HEADERS: &str = "All Headers";
 /// The sheet that shows the whole message as it came.
@@ -102,29 +102,29 @@ pub const CONTACTS: &str = "Contacts";
 
 // Add Account: a step's title.
 pub const ADD_ACCOUNT: &str = "Add Account";
-pub const CONTINUE_IN_BROWSER: &str = "Continue in your browser";
+pub const CONTINUE_IN_BROWSER: &str = "Continue in Your Browser";
 pub fn sign_in_to(provider: &str) -> String {
-    format!("Sign in to {provider}")
+    format!("Sign In to {provider}")
 }
 pub fn signing_in_to(provider: &str) -> String {
-    format!("Signing in to {provider}")
+    format!("Signing In to {provider}")
 }
 /// An account kept without its sign-in.
 pub fn not_finished(provider: &str) -> String {
-    format!("Couldn’t finish adding {provider}")
+    format!("Couldn’t Finish Adding {provider}")
 }
 /// A sign-in of an account already here that did not work.
-pub const NOT_SIGNED_IN: &str = "Couldn’t sign in";
+pub const NOT_SIGNED_IN: &str = "Couldn’t Sign In";
 /// Signed in, and then refused mail access.
 pub fn mail_refused(provider: &str) -> String {
-    format!("{provider} refused mail access")
+    format!("{provider} Refused Mail Access")
 }
 /// Added and receiving, and refused by the server for sending.
 pub fn sending_refused(provider: &str) -> String {
-    format!("{provider} refused sending")
+    format!("{provider} Refused Sending")
 }
 pub fn not_added(provider: &str) -> String {
-    format!("Couldn’t add {provider}")
+    format!("Couldn’t Add {provider}")
 }
 
 /// The page of Settings › Contacts that says which servers the book is kept in step with.
@@ -132,8 +132,8 @@ pub const ADDRESS_BOOKS: &str = "Address Books";
 
 pub const PROFILES: &str = "Profiles";
 pub const NEW_PROFILE: &str = "New Profile";
-pub const PROFILE_NOT_REMOVED: &str = "The Profile Wasn’t Removed";
-pub const PROFILE_NOT_OPENED: &str = "The Profile Wasn’t Opened";
+pub const PROFILE_NOT_REMOVED: &str = "Couldn’t Remove the Profile";
+pub const PROFILE_NOT_OPENED: &str = "Couldn’t Open the Profile";
 /// The sheet that lists the keyboard shortcuts.
 pub const KEYBOARD_SHORTCUTS: &str = "Keyboard Shortcuts";
 /// The sheet that shows what a problem report would share.

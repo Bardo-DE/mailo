@@ -9,13 +9,13 @@ use dioxus::prelude::*;
 use mail_ui_kit::view::Shell;
 use mail_ui_model::copy;
 
-/// "No account to send from", with Add Account… and Cancel.
+/// "No Account to Send From", with Add Account… and Cancel.
 #[component]
 pub(super) fn NoAccountAlert(shell: Signal<Shell>) -> Element {
     let mut shell = shell;
     rsx! {
         Alert {
-            title: "No account to send from".to_owned(),
+            title: "No Account to Send From".to_owned(),
             message: Some(TextLine::from("Add an account to write a message.")),
             style: AlertStyle::Warning,
             buttons: vec![

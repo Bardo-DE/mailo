@@ -64,7 +64,7 @@ pub(super) fn NotSentYet(shell: Signal<Shell>) -> Element {
     let ids: Vec<OutboxId> = shown.iter().map(|(id, ..)| *id).collect();
     rsx! {
         InlineBanner {
-            severity: Severity::Warn,
+            severity: Severity::Danger,
             text,
             detail: why.map(TextLine::from),
             common: classed(css::list_said),

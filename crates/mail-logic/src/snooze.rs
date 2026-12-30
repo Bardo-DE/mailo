@@ -209,23 +209,23 @@ pub(crate) fn example_day(today: Date) -> Date {
 /// A time that was typed and could not be read, or cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TimeError {
-    #[error("{hour}:00 is not a time")]
+    #[error("{hour}:00 isn’t a time")]
     NotAnHour { hour: u32 },
     #[error("no tomorrow")]
     NoTomorrow,
     /// A daylight-saving jump skipped it, or the zone has no such instant.
-    #[error("that local time does not exist")]
+    #[error("that local time doesn’t exist")]
     NoLocalTime,
     #[error(
-        "{phrase:?} is not a time I know. Try: later, tonight, tomorrow, tomorrow 9, weekend, \
+        "{phrase:?} isn’t a time I know. Try: later, tonight, tomorrow, tomorrow 9, weekend, \
          monday…sunday, fri 17:00, +2h, +3d, {example}, or \"{example} 14:30\""
     )]
     Unknown { phrase: String, example: Date },
-    #[error("{rest:?} is not a number of minutes, hours or days")]
+    #[error("{rest:?} isn’t a number of minutes, hours or days")]
     NotACount { rest: String },
-    #[error("That time is not later than now. Pick a later one.")]
+    #[error("That time isn’t later than now. Pick a later one.")]
     Backwards,
-    #[error("{unit:?} is not m, h or d")]
+    #[error("{unit:?} isn’t m, h or d")]
     BadUnit { unit: String },
     #[error("{rest:?} is longer than a mail client can wait")]
     TooLong { rest: String },
@@ -234,9 +234,9 @@ pub enum TimeError {
     Blank { example: Date },
     #[error("{stamp} has already passed. Pick a later time.")]
     Passed { stamp: String },
-    #[error("{text:?} is not a date: write year-month-day, with Thour:minute after it for a time")]
+    #[error("{text:?} isn’t a date: write year-month-day, with Thour:minute after it for a time")]
     NotADate { text: String },
-    #[error("{text} does not exist in this time zone")]
+    #[error("{text} doesn’t exist in this time zone")]
     NoSuchInstant { text: String },
 }
 
@@ -307,7 +307,7 @@ mod snoozing {
         );
         assert_eq!(
             until("+0h"),
-            "error: That time is not later than now. Pick a later one."
+            "error: That time isn’t later than now. Pick a later one."
         );
     }
 
