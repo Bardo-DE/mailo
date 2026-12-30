@@ -15,6 +15,7 @@ pub use css::{
 
 /// The UI kit's classes a rule here names.
 const _: &[&str] = &[
+    css::ds_button,
     css::ds_text_field,
     css::ds_row,
     css::ds_row_words,
