@@ -202,13 +202,11 @@ fn updated(
     let currents: Vec<(jiff::Timestamp, &[Trouble], Live)> = paced
         .iter()
         .filter_map(|(link, pace)| match link {
-            Link::Current { at, trouble, live } => {
-                Some((
-                    pace.finished(link).unwrap_or(*at),
-                    trouble.as_slice(),
-                    *live,
-                ))
-            }
+            Link::Current { at, trouble, live } => Some((
+                pace.finished(link).unwrap_or(*at),
+                trouble.as_slice(),
+                *live,
+            )),
             _ => None,
         })
         .collect();

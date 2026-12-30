@@ -36,8 +36,8 @@ pub mod mailing_list;
 pub mod media_type;
 pub mod message;
 pub mod message_id;
-pub mod missed;
 pub mod mime;
+pub mod missed;
 pub mod op;
 pub mod parts;
 pub mod pgp;
@@ -102,6 +102,7 @@ pub use keyword::{THUNDERBIRD_TAGS, keyword_label, label_keyword};
 pub use mailing_list::Via;
 pub use message::{Message, MessageKey, SortFacts, Thread, ThreadSummary};
 pub use message_id::RfcMessageId;
+pub use missed::Missed;
 pub use op::{
     Action, Applied, Change, On, Op, OpKind, OpPreview, Patch, RemoteIntent, Target,
     report_phishing,
@@ -131,5 +132,4 @@ pub use template::Template;
 pub use term::Term;
 pub use threading::{ThreadInput, sort_subject, thread, thread_with};
 pub use view::{Cursor, GroupKey, Page, PageReq, Property, Query, Sort, SortDir, View, ViewKind};
-pub use missed::Missed;
 pub use words::{NO_SUBJECT, human_size, subject_or_none};

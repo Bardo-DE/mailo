@@ -476,8 +476,7 @@ fn an_account_here_signs_in_again_at_its_own_servers() {
         login: Some("ada.login".to_owned()),
     };
     let here = presets::manual(at, &manual, jiff::Timestamp::now());
-    let mut flow =
-        Flow::new(Arc::default(), Some(at.to_owned())).signing_in_again(here.clone());
+    let mut flow = Flow::new(Arc::default(), Some(at.to_owned())).signing_in_again(here.clone());
     assert!(flow.signs_in_again(at));
     assert!(
         matches!(&flow.step, Step::SignIn { address, password: Some(_), .. } if address == at),
@@ -499,15 +498,13 @@ fn an_account_here_signs_in_again_at_its_own_servers() {
 #[test]
 fn a_refused_password_says_why_where_the_provider_is_known_for_it() {
     for (fault, warned) in [(Fault::Refused, true), (Fault::Unreachable, false)] {
-        let events = send("google", "ada@gmail.com", None)
-            .into_iter()
-            .chain([
-                Event::Failed(Fault::NoClient.into()),
-                Event::UseAppPassword,
-                password(SECRET),
-                Event::Submit,
-                Event::Failed(fault.into()),
-            ]);
+        let events = send("google", "ada@gmail.com", None).into_iter().chain([
+            Event::Failed(Fault::NoClient.into()),
+            Event::UseAppPassword,
+            password(SECRET),
+            Event::Submit,
+            Event::Failed(fault.into()),
+        ]);
         let (flow, _) = after(None, events);
         let Step::Failed { warning, .. } = flow.step else {
             panic!("{:?}", flow.step)

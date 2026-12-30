@@ -13,9 +13,9 @@
 use super::form::{Edit, ServerForm};
 use mail_core::client::Credential;
 use mail_core::client::discover::Standing;
-use mail_domain::{AuthPlan, OAuthIssuer};
 use mail_domain::presets::{self, Manual, PasswordWarning, Preset};
 use mail_domain::providers::{Passwords, Provider, ProviderId, Providers, SignIn as Signs};
+use mail_domain::{AuthPlan, OAuthIssuer};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
 use std::sync::Arc;

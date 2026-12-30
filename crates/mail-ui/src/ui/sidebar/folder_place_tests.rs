@@ -166,7 +166,10 @@ fn counting(answer: Result<(), &'static str>) -> (Fetcher, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = calls.clone();
     let fetcher = Fetcher(Arc::new(move |_store, account, path: String, _now| {
-        assert!([PROJECTS, RECEIPTS, OLD].contains(&path.as_str()), "{path}");
+        assert!(
+            [PROJECTS, RECEIPTS, OLD, "Projects"].contains(&path.as_str()),
+            "{path}"
+        );
         seen.fetch_add(1, Ordering::SeqCst);
         let end = answer
             .map(|()| {
@@ -476,5 +479,21 @@ async fn an_op_in_a_folder_place_keeps_the_row_while_its_mail_is_still_there() {
             jiff::Timestamp::now()
         )
         .await
+    );
+}
+
+#[tokio::test]
+async fn an_empty_folder_that_could_not_be_fetched_says_so_and_does_not_look_empty() {
+    let (store, _dir, _) = store().await;
+    let (fetcher, _) = counting(Err("the server has no such folder any more"));
+    let (mut dom, seen) = window(store, fetcher).await;
+    click(&mut dom, seen.folder("Projects"));
+    settle_quiet(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    let listed = list(&page);
+    assert!(
+        listed.contains("load this mailbox")
+            && listed.contains("the server has no such folder any more"),
+        "{listed}"
     );
 }

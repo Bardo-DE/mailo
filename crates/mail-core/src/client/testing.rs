@@ -29,6 +29,30 @@ pub mod core {
 /// A read or write transaction on a test's store, for the scene the core's operations above set.
 pub use mail_store::{in_read, in_write};
 
+/// What `account`'s server not taking its `copy` for `why` leaves kept, as a send that failed
+/// keeps it, not to be tried again by itself.
+///
+/// # Panics
+///
+/// When nothing of `copy` was ever changed here, or the store refuses the write.
+pub async fn server_refused(
+    store: &Store,
+    account: &mail_domain::AccountId,
+    copy: mail_logic::rules::server::ServerCopy,
+    why: mail_logic::rules::server::Refusal,
+) {
+    use mail_logic::rules::server::Again;
+    mail_store::in_write!(store, |write| {
+        let change = mail_store::owed::change(&mut write, account, copy)
+            .await
+            .expect("what is owed is read")
+            .expect("something was changed here");
+        mail_store::owed::refused(&mut write, account, copy, change, &why, Again::Never)
+            .await
+            .expect("the refusal is written");
+    });
+}
+
 /// What a fetch of the server's Drafts does with a draft changed on another device: `newer` is
 /// stored and takes the place of `old`, which goes.
 ///

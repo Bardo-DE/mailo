@@ -228,6 +228,10 @@
 .vacation-mark {
   display: flex;
 }
+/* The moon of a reply its server refused, in the warning's ink. */
+.vacation-mark.needs-you .ds-button {
+  color: var(--warn);
+}
 /* The composer's saved mark: one box whatever it says, so nothing beside it moves. */
 .kept-mark {
   display: inline-flex;

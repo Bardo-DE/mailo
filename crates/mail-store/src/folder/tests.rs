@@ -233,7 +233,9 @@ async fn a_picked_folder_that_is_gone_leaves_its_role_to_the_servers_until_it_is
         "the pick is kept"
     );
     assert_eq!(
-        picked_path(&mut read, &ada, MailboxRole::Sent).await.unwrap(),
+        picked_path(&mut read, &ada, MailboxRole::Sent)
+            .await
+            .unwrap(),
         None
     );
     drop(read);

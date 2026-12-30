@@ -265,9 +265,10 @@ impl Reauth {
                         Some(why) => {
                             let address = added.address;
                             let said = copy::toasts::mail_refused(&address, &why);
-                            follow = Follow::Do(Deed::new(copy::controls::TRY_AGAIN, move |_, _| {
-                                crate::ui::add_account::again(address.clone());
-                            }));
+                            follow =
+                                Follow::Do(Deed::new(copy::controls::TRY_AGAIN, move |_, _| {
+                                    crate::ui::add_account::again(address.clone());
+                                }));
                             said
                         }
                         None => copy::toasts::graph_signed_in(&name),

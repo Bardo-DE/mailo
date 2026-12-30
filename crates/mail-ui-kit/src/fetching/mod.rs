@@ -35,7 +35,7 @@ use ui_components::motion::detail::operation::Operation;
 
 use crate::need::{self, Need, needs_you};
 pub use delegate::Delegate;
-pub use face::{HasRows, ListFace, list_face};
+pub use face::{HasRows, ListFace, broken_why, list_face};
 pub use folder::opened;
 use mail_ui_model::fetching::status::{StatusLine, status_line};
 pub use marks::sync_availability;

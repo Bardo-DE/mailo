@@ -234,7 +234,12 @@ mod tests {
         ];
         for (line, tip, warned) in cases {
             assert_eq!(sync_tip(&line), tip, "{:?}", line.text);
-            assert_eq!(mark_tip(Some(&line), &Asks::Nothing), tip, "{:?}", line.text);
+            assert_eq!(
+                mark_tip(Some(&line), &Asks::Nothing),
+                tip,
+                "{:?}",
+                line.text
+            );
             assert_eq!(dot(&line), warned, "{:?}", line.text);
         }
     }

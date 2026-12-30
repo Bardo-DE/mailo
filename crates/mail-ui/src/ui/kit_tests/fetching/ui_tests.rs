@@ -267,7 +267,10 @@ async fn a_kept_sign_in_is_tried_and_a_second_refusal_says_it_did_not_help() {
     script.release.lock().unwrap().send(refused).unwrap();
     let seen = settle_quiet_seen(&mut dom).await;
     let page = dioxus_ssr::render(&dom);
-    assert!(!page.contains(DID_NOT_HELP), "said before a sign-in: {page}");
+    assert!(
+        !page.contains(DID_NOT_HELP),
+        "said before a sign-in: {page}"
+    );
 
     click(
         &mut dom,

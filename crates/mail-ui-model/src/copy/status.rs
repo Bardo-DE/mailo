@@ -333,6 +333,39 @@ pub mod replying {
     }
     /// Switched off here, and the server not yet told.
     pub const OFF_NOT_SENT: &str = "Off here, but the server may still be replying";
+    /// Kept here, and the server has refused it.
+    pub const ON_NOT_SENT: &str = "On here, but the server isn\u{2019}t replying yet";
+}
+
+/// Why a server does not hold what is kept here: a tip, or what follows a colon.
+pub fn server_refused(why: &mail_logic::rules::server::Refusal) -> String {
+    use mail_logic::rules::server::Refusal;
+    match why {
+        Refusal::Said(said) if said.is_empty() => "The server refused it".to_owned(),
+        Refusal::Said(said) => said.clone(),
+        Refusal::OtherScript(name) => {
+            format!("The server runs another script, \u{201c}{name}\u{201d}")
+        }
+        Refusal::NoVacation => "This server can\u{2019}t send vacation replies".to_owned(),
+        Refusal::ReplyNotBegun => {
+            "This server can\u{2019}t start a reply by date, so mailo sends it on \
+             the day if it\u{2019}s open"
+                .to_owned()
+        }
+        Refusal::NoService => {
+            "mailo has never reached a vacation reply service on this server".to_owned()
+        }
+    }
+}
+
+/// `line`, and why, where both are said at once.
+pub fn because(line: &str, why: &str) -> String {
+    format!("{line}: {why}")
+}
+
+/// Under an account's rules while its server has refused them.
+pub fn rules_not_on_server(why: &str) -> String {
+    format!("Kept here, but the server doesn\u{2019}t have these rules yet: {why}")
 }
 
 /// Under a rule's conditions: how many conversations here match them now.

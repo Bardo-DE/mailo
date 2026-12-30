@@ -118,7 +118,7 @@ pub const NO_SERVER_REPLY: &str =
 
 /// A vacation reply yet to begin, on a server that cannot start one by date.
 pub const REPLY_NOT_STARTED: &str = "Kept on this computer, but this server can’t start a reply \
-    by date. Keep it again on the day it starts.";
+    by date. mailo sends it on the day it starts, if it’s open then.";
 
 /// Under [`super::titles::use_graph`]: why it is asked.
 pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because it is \
@@ -293,7 +293,8 @@ pub fn calendar_not_updated(why: &str) -> String {
 pub const SIGN_IN_DID_NOT_HELP: &str = "Signing in didn’t help.";
 
 /// Add Account, for a sign-in that was made to an account then refused mail access.
-pub const MAIL_REFUSED: &str = "You’re signed in and the account is kept, but it can’t get mail yet.";
+pub const MAIL_REFUSED: &str =
+    "You’re signed in and the account is kept, but it can’t get mail yet.";
 
 // Add Account: why a server will probably not take a password, under its refusal.
 pub const GOOGLE_WANTS_APP_PASSWORD: &str =

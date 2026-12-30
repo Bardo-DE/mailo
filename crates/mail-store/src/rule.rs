@@ -1,12 +1,14 @@
 //! Rules and the vacation reply: the tables `rule`, `rule_replied`, `held_forward` and
 //! `vacation`. Local rows;
 //! a server's copy is a Sieve script built from them. A rule's filter and actions, and a
-//! vacation, are read back whole and evaluated in Rust.
+//! vacation, are read back whole and evaluated in Rust. Every change here owes the account's
+//! server it ([`crate::owed`]).
 
 use jiff::Timestamp;
 use mail_domain::{
     AccountId, AfterMatch, MessageId, Rule, RuleAction, RuleId, RuleState, Vacation,
 };
+use mail_logic::rules::server::ServerCopy;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
@@ -139,6 +141,7 @@ pub async fn put(write: &mut Write, rule: &Rule) -> Result<(), StoreError> {
         .bind(rule.reply_days)
         .execute(write.connection())
         .await?;
+    crate::owed::owe(write, &rule.account, ServerCopy::Rules).await?;
     write.touch(Areas::RULES);
     Ok(())
 }
@@ -160,6 +163,7 @@ pub async fn reorder(
             .await?;
         account::changed(done, "rule")?;
     }
+    crate::owed::owe(write, account, ServerCopy::Rules).await?;
     write.touch(Areas::RULES);
     Ok(())
 }
@@ -172,12 +176,15 @@ pub async fn set_state(write: &mut Write, id: RuleId, state: RuleState) -> Resul
         .execute(write.connection())
         .await?;
     account::changed(done, "rule")?;
+    crate::owed::owe_for_rule(write, codec::id_blob(id.as_uuid())).await?;
     write.touch(Areas::RULES);
     Ok(())
 }
 
 /// Removes a rule and who it answered. [`StoreError::NotFound`] when there is none.
 pub async fn remove(write: &mut Write, id: RuleId) -> Result<(), StoreError> {
+    // While the rule still says whose it is.
+    crate::owed::owe_for_rule(write, codec::id_blob(id.as_uuid())).await?;
     let done = sqlx::query(REMOVE)
         .bind(codec::id_blob(id.as_uuid()))
         .execute(write.connection())
@@ -237,7 +244,8 @@ pub async fn vacation(
         .transpose()
 }
 
-/// Sets the account's vacation reply at `now`, or clears it with `None`.
+/// Sets the account's vacation reply at `now`, or clears it with `None`. Its server is owed the
+/// change in the same transaction ([`crate::owed`]).
 pub async fn put_vacation(
     write: &mut Write,
     account: &AccountId,
@@ -251,7 +259,7 @@ pub async fn put_vacation(
                 .execute(write.connection())
                 .await?;
             if removed.rows_affected() > 0 {
-                crate::away::off_pending(write, account).await?;
+                crate::owed::owe(write, account, ServerCopy::Reply).await?;
             }
         }
         Some(vacation) => {
@@ -261,7 +269,7 @@ pub async fn put_vacation(
                 .bind(codec::millis(now))
                 .execute(write.connection())
                 .await?;
-            crate::away::off_sent(write, account).await?;
+            crate::owed::owe(write, account, ServerCopy::Reply).await?;
         }
     }
     write.touch(Areas::RULES);

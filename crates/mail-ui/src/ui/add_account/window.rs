@@ -234,23 +234,23 @@ fn AddAccountShell(
     use_future(move || {
         let providers = Arc::clone(&providers);
         async move {
-        let mut asked = super::asked_since();
-        while asked.changed().await.is_ok() {
-            let ask = asked.borrow_and_update().clone();
-            if flow.peek().is_free() {
-                joins.set(ask.join);
-                match ask.address {
-                    Some(address) => {
-                        flow.set(Flow::new(Arc::clone(&providers), Some(address.clone())));
-                        read_here.call(address);
-                    }
-                    None => {
-                        let now = std::mem::take(&mut *flow.write());
-                        flow.set(now.at(ask.provider.as_ref()));
+            let mut asked = super::asked_since();
+            while asked.changed().await.is_ok() {
+                let ask = asked.borrow_and_update().clone();
+                if flow.peek().is_free() {
+                    joins.set(ask.join);
+                    match ask.address {
+                        Some(address) => {
+                            flow.set(Flow::new(Arc::clone(&providers), Some(address.clone())));
+                            read_here.call(address);
+                        }
+                        None => {
+                            let now = std::mem::take(&mut *flow.write());
+                            flow.set(now.at(ask.provider.as_ref()));
+                        }
                     }
                 }
             }
-        }
         }
     });
 
@@ -290,7 +290,12 @@ fn AddAccountShell(
 
 /// The account at `address` joins the Space `join` names, and the first window is told its
 /// sign-in was kept.
-async fn took_in(spaces: &mut Signal<Spaces>, address: &str, join: Join, needing: Option<&Needing>) {
+async fn took_in(
+    spaces: &mut Signal<Spaces>,
+    address: &str,
+    join: Join,
+    needing: Option<&Needing>,
+) {
     let Some(account) = mail_ui_kit::add_account::account_at(address).await else {
         return;
     };

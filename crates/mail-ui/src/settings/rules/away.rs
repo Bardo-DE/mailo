@@ -13,6 +13,7 @@ use crate::settings::unsaved::{Edits, use_unsaved};
 use dioxus::prelude::*;
 use mail_core::client::Client;
 use mail_domain::{DateRange, Vacation};
+use mail_logic::rules::server::{Owed, ServerCopy};
 use mail_logic::when::HourCycle;
 use tokio::sync::oneshot;
 use ui_components::components::fields::field_row::FieldRow;
@@ -27,6 +28,7 @@ use mail_ui_kit::data::AccountRow;
 use mail_ui_kit::menus::when_words;
 use mail_ui_kit::press::{available, on_primary};
 use mail_ui_kit::remedy::plainly;
+use mail_ui_kit::vacation_mark::NotTakenMark;
 use mail_ui_kit::widgets::when_picker::{Picks, WhenButton};
 use mail_ui_model::copy;
 
@@ -89,14 +91,14 @@ pub async fn load(client: &Client, row: &AccountRow, now: jiff::Timestamp) -> Aw
     }
 }
 
-/// Whether `row`'s server may still be sending a reply that is off here.
-async fn off_unsent(client: &Client, row: &AccountRow) -> bool {
+/// What `row`'s server is owed of its reply: kept here, on or off, and not taken.
+async fn owed(client: &Client, row: &AccountRow) -> Option<Owed> {
     client
         .stored()
-        .vacation_off_unsent(row.id.clone())
+        .server_owed(row.id.clone(), ServerCopy::Reply)
         .await
         // One that cannot be read is not known to be owed to the server.
-        .unwrap_or(false)
+        .unwrap_or_default()
 }
 
 /// Keep what the form says on `row`, returning what the page says of it.
@@ -239,12 +241,7 @@ pub fn keep(keeping: Keeping, pushed: Callback<AccountRow>, mut said: Said) {
         let done = save(&client, &row, &form, now, &zone, hours).await;
         // Switching off says nothing to a server that was never told: a reply set elsewhere
         // stays, as `mailo vacation off` leaves it.
-        let tells = form.reply == Reply::On
-            || mail_core::client::rules::server::off_reaches_server(
-                off_unsent(&client, &row).await,
-                true,
-            );
-        if done.is_ok() && tells {
+        if done.is_ok() && owed(&client, &row).await.is_some() {
             pushed.call(row);
         }
         if let Err(Err(why)) = heard.send(done.map(|_| ())) {
@@ -295,7 +292,7 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
             let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::RULES);
             let row = row.clone();
             let client = mail_ui_kit::live::client();
-            async move { off_unsent(&client, &row).await }
+            async move { owed(&client, &row).await }
         }
     });
     // An account whose server takes no vacation reply has its switch, greyed: there is nothing
@@ -330,17 +327,28 @@ fn AwayForm(row: AccountRow, keep: Callback<Keeping>, first: Away) -> Element {
     let DateRange { from, to } = form.during.clone();
     let kept_row = row.clone();
     let off = row.clone();
+    // What the server is owed, and why it has not taken it once it has been asked.
+    let owing = unsent().flatten();
+    let not_taken = owing
+        .as_ref()
+        .and_then(|owed| owed.refused.as_ref())
+        .map(copy::status::server_refused);
+    let line = match kept().reply {
+        Reply::Off => owing
+            .is_some()
+            .then(|| copy::status::replying::OFF_NOT_SENT.to_owned()),
+        Reply::On if not_taken.is_some() => Some(copy::status::replying::ON_NOT_SENT.to_owned()),
+        Reply::On => stands(&kept(), now, said),
+    };
     rsx! {
         Form {
         FormSection {
             FieldRow {
                 label: copy::fields::VACATION_REPLY,
-                help: stands(&kept(), now, said)
-                    .or_else(|| {
-                        (kept().reply == Reply::Off && unsent() == Some(true))
-                            .then(|| copy::status::replying::OFF_NOT_SENT.to_owned())
-                    })
-                    .map(TextLine::from),
+                help: line.map(TextLine::from),
+                if let Some(why) = not_taken {
+                    NotTakenMark { why }
+                }
                 Toggle {
                     label: copy::fields::VACATION_REPLY.to_owned(),
                     value: if on { Check::On } else { Check::Off },

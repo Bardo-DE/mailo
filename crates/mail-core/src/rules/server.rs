@@ -11,12 +11,18 @@
 //! automatic replies. Gmail's is reached only through the Gmail API, which this client does not
 //! use, so a Gmail account has none. A vacation reply this client sent itself would stop
 //! whenever the laptop closed, so there is none of that either.
+//!
+//! A rule or reply changed here owes the server it (`mail_store::owed`), and every send here keeps
+//! what came of it, whoever asked for it: taken, or why not and when the next pass tries again
+//! ([`send_owed`]).
 
 use crate::account::AccountError;
 use crate::rules::RuleError;
 use crate::runtime::Logged;
+use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::rules::server::{
-    AwayServer, away_server, instant, off_reaches_server, vacation_for,
+    Again, AwayServer, History, Owed, Reach, Refusal, ServerCopy, again, away_server, failed,
+    instant, server_keeps, vacation_for,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -26,11 +32,12 @@ use crate::runtime::sieve::{Pushed, SieveAuth};
 use jiff::Timestamp;
 use mail_auth::ClientRegistry;
 use mail_auth::Credential;
-use mail_domain::{AccountPlan, DateRange, Incoming, Vacation};
+use mail_domain::{AccountId, AccountPlan, DateRange, Incoming, Retry, Retryable, Vacation};
 use mail_logic::accounts::Accounts;
 use mail_proto::sieve::{
-    Active, Places, SieveJob, SieveOutcome, Takeover, Unmappable, compile, endpoint,
+    Active, NotRunning, Places, SieveJob, SieveOutcome, Takeover, Unmappable, compile, endpoint,
 };
+use mail_store::owed::Change;
 use mail_store::{Reads, Store, StoreError};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -176,7 +183,14 @@ impl crate::mail::RuleOps<'_> {
         takeover: Takeover,
     ) -> Result<Pushed, CoreError> {
         let mail = self.0;
-        crate::sync::unpaused(&mail.roster().await?, &account.id)?;
+        if let Err(why) = crate::sync::unpaused(&mail.roster().await?, &account.id) {
+            let scripted = match away_server(&account.plan) {
+                Ok(AwayServer::Sieve) => &[ServerCopy::Rules, ServerCopy::Reply][..],
+                _ => &[ServerCopy::Rules],
+            };
+            held_back(mail.store(), account, scripted, &why, mail.now()).await;
+            return Err(why);
+        }
         pushed(
             mail.store(),
             &mail.vault(),
@@ -225,6 +239,14 @@ impl crate::mail::RuleOps<'_> {
             .await
             .and_then(|roster| crate::sync::unpaused(&roster, &account.id));
         if let Err(why) = free {
+            held_back(
+                mail.store(),
+                account,
+                &[ServerCopy::Reply],
+                &why,
+                mail.now(),
+            )
+            .await;
             return PushDone::NotPushed(why);
         }
         put_away(
@@ -272,14 +294,13 @@ pub async fn run_vacation(
     match command {
         VacationCmd::Show { account } => {
             let account = super::pick(accounts, account.as_deref())?;
-            let server = match off_owed(store, &account).await? {
-                true => ServerOff::NotYet,
-                false => ServerOff::Told,
+            let vacation = vacation_of(store, &account.id).await?;
+            let server = match (&vacation, owes(store, &account, ServerCopy::Reply).await?) {
+                (None, Some(_)) => ServerOff::NotYet,
+                _ => ServerOff::Told,
             };
             Ok(VacationDone::Show {
-                vacation: vacation_of(store, &account.id)
-                    .await?
-                    .map(|v| kept(&account.address, v, now)),
+                vacation: vacation.map(|v| kept(&account.address, v, now)),
                 address: account.address,
                 server,
             })
@@ -327,7 +348,7 @@ pub async fn run_vacation(
             let account = super::pick_reached(accounts, account.as_deref())?;
             keep_vacation(store, &account.id, None, now).await?;
             // Off says nothing to a server that was never told: a reply set elsewhere stays.
-            let pushed = if off_owed(store, &account).await? {
+            let pushed = if owes(store, &account, ServerCopy::Reply).await?.is_some() {
                 Some(put_away(store, secrets, &account, saved, now).await)
             } else {
                 None
@@ -340,54 +361,211 @@ pub async fn run_vacation(
     }
 }
 
-/// Whether the account's server keeps a reply and has not heard that the one kept here was
-/// switched off.
-async fn off_owed(
-    store: &Store,
-    account: &mail_logic::accounts::Configured,
-) -> Result<bool, StoreError> {
-    let mut read = store.read().await?;
-    let unsent = mail_store::away::off_unsent(&mut read, &account.id).await?;
-    Ok(off_reaches_server(
-        unsent,
-        away_server(&account.plan).is_ok(),
-    ))
+/// What the account's server is owed of `copy`; `None` when it holds what is kept here, or
+/// keeps none.
+pub(crate) async fn owed_to(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    plan: &AccountPlan,
+    copy: ServerCopy,
+) -> Result<Option<Owed>, StoreError> {
+    if !server_keeps(copy, plan) {
+        return Ok(None);
+    }
+    mail_store::owed::owed(reads, account, copy).await
 }
 
-/// Tell the account's server of a reply switched off here that it has not heard of. What a pass
-/// does, so a reply switched off offline does not go on being sent.
-pub(crate) async fn send_owed_off(
+/// [`owed_to`], in a snapshot of its own.
+async fn owes(
+    store: &Store,
+    account: &mail_logic::accounts::Configured,
+    copy: ServerCopy,
+) -> Result<Option<Owed>, StoreError> {
+    let mut read = store.read().await?;
+    owed_to(&mut read, &account.id, &account.plan, copy).await
+}
+
+async fn is_due(
+    store: &Store,
+    account: &mail_logic::accounts::Configured,
+    copy: ServerCopy,
+    now: Timestamp,
+) -> bool {
+    owes(store, account, copy)
+        .await
+        .or_log("what a server is owed could not be read")
+        .flatten()
+        .is_some_and(|owed| owed.due(now))
+}
+
+/// Send the account's server what it is owed and is due. What a pass does, so nothing changed
+/// while it could not be told stays only here. What comes of it is kept ([`settle`]).
+pub(crate) async fn send_owed(
     store: &Arc<Store>,
     secrets: mail_auth::Vault,
     account: &mail_logic::accounts::Configured,
     saved: &ClientRegistry,
     now: Timestamp,
 ) {
-    let owed = off_owed(store, account)
-        .await
-        .or_log("whether a reply switched off was sent could not be read");
-    if owed != Some(true) {
-        return;
-    }
-    if let PushDone::NotPushed(why) = put_away(store, secrets, account, saved, now).await {
+    let scripted = away_server(&account.plan) == Ok(AwayServer::Sieve);
+    let reply = is_due(store, account, ServerCopy::Reply, now).await;
+    if reply
+        && !scripted
+        && let PushDone::NotPushed(why) =
+            put_away(store, secrets.clone(), account, saved, now).await
+    {
         log::warn!(
-            "{}: the reply switched off here is still on the server: {why}",
+            "{}: the vacation reply kept here is still not on the server: {why}",
+            account.address
+        );
+    }
+    // Asked after the reply: setting a JMAP one writes the script again.
+    if (is_due(store, account, ServerCopy::Rules, now).await || (reply && scripted))
+        && let Err(why) = pushed(store, &secrets, account, Takeover::Refuse, saved, now).await
+    {
+        log::warn!(
+            "{}: the rules kept here are still not on the server: {why}",
             account.address
         );
     }
 }
 
-/// Note that the server now sends no reply of this client's. Failing to note it only has it told
-/// again.
-async fn off_heard(store: &Store, account: &mail_domain::AccountId) {
-    let heard = async {
+/// The change of `copy` about to be sent. Read before what it holds, so that one made meanwhile
+/// stays owed.
+async fn sending(store: &Store, account: &AccountId, copy: ServerCopy) -> Option<Change> {
+    let change = async {
+        let mut read = store.read().await?;
+        mail_store::owed::change(&mut read, account, copy).await
+    };
+    // One that cannot be read stays owed, and is sent again.
+    change
+        .await
+        .or_log("what a server is owed could not be read")
+        .flatten()
+}
+
+/// What came of sending a copy to its server.
+#[derive(Debug)]
+enum Came {
+    Taken,
+    /// The send failed, `said` being how.
+    Failed {
+        said: String,
+        retry: Retry,
+        reach: Reach,
+    },
+    /// The server answered that it will not run it.
+    Refused(Refusal, Retry),
+    /// Not taken, and tried again from this time.
+    Waits(Refusal, Timestamp),
+}
+
+/// A failure's words, as one line fit to show.
+fn words(of: &str) -> String {
+    // one that says nothing has nothing to show
+    said(of, REASON_AT_MOST).unwrap_or_default()
+}
+
+impl Came {
+    fn of(done: Result<(), &CoreError>) -> Came {
+        match done {
+            Ok(()) => Came::Taken,
+            Err(why) => Came::Failed {
+                said: words(&why.to_string()),
+                retry: why.retry(),
+                reach: Reach::Answered,
+            },
+        }
+    }
+}
+
+/// Whether the account's server has ever taken anything from this client where `copy` goes:
+/// one Sieve script carries the rules and the reply both.
+async fn history(
+    reads: &mut impl Reads,
+    account: &mail_logic::accounts::Configured,
+    copy: ServerCopy,
+) -> Result<History, StoreError> {
+    let copies = match away_server(&account.plan) {
+        Ok(AwayServer::Sieve) => &[ServerCopy::Rules, ServerCopy::Reply][..],
+        _ => std::slice::from_ref(&copy),
+    };
+    for &copy in copies {
+        if mail_store::owed::ever_taken(reads, &account.id, copy).await? {
+            return Ok(History::Taken);
+        }
+    }
+    Ok(History::NeverTaken)
+}
+
+/// Keep what came of sending `change` of `copy`.
+async fn settle(
+    store: &Store,
+    account: &mail_logic::accounts::Configured,
+    copy: ServerCopy,
+    change: Option<Change>,
+    came: Came,
+    now: Timestamp,
+) {
+    let id = &account.id;
+    let kept = async {
         let mut write = store.write().await?;
-        mail_store::away::off_sent(&mut write, account).await?;
+        match (change, came) {
+            (Some(change), Came::Taken) => {
+                mail_store::owed::taken(&mut write, id, copy, change).await?;
+            }
+            (None, Came::Taken) => mail_store::owed::reached(&mut write, id, copy).await?,
+            // Nothing was ever changed here, so nothing is owed.
+            (None, Came::Failed { .. } | Came::Refused(..) | Came::Waits(..)) => {}
+            (Some(change), Came::Failed { said, retry, reach }) => {
+                let failures = mail_store::owed::owed(&mut write, id, copy)
+                    .await?
+                    .map_or(0, |owed| owed.failures);
+                let history = history(&mut write, account, copy).await?;
+                let (why, next) = failed(
+                    reach,
+                    history,
+                    said,
+                    &retry,
+                    failures.saturating_add(1),
+                    now,
+                );
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+            }
+            (Some(change), Came::Refused(why, retry)) => {
+                let failures = mail_store::owed::owed(&mut write, id, copy)
+                    .await?
+                    .map_or(0, |owed| owed.failures);
+                let next = again(&retry, failures.saturating_add(1), now);
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+            }
+            (Some(change), Came::Waits(why, at)) => {
+                let next = Again::At(at);
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+            }
+        }
         write.commit().await
     };
-    heard
-        .await
-        .or_log("that the server heard the reply is off could not be kept");
+    kept.await
+        .or_log("what came of sending to the server could not be kept");
+}
+
+/// Keep that nothing was sent, `why` being ours and not the server's: tried at the next pass
+/// that runs.
+async fn held_back(
+    store: &Store,
+    account: &mail_logic::accounts::Configured,
+    copies: &[ServerCopy],
+    why: &CoreError,
+    now: Timestamp,
+) {
+    for &copy in copies {
+        if server_keeps(copy, &account.plan) {
+            let change = sending(store, &account.id, copy).await;
+            let came = Came::Waits(Refusal::Said(words(&why.to_string())), now);
+            settle(store, account, copy, change, came, now).await;
+        }
+    }
 }
 
 /// Put the account's kept reply where its server keeps one, saying so either way: in its Sieve
@@ -408,7 +586,10 @@ pub async fn put_away(
     };
     match away_server(&account.plan) {
         Ok(AwayServer::Jmap) => {
+            let change = sending(store, &account.id, ServerCopy::Reply).await;
             let done = set_jmap(store, &secrets, account, saved, now).await;
+            let came = Came::of(done.as_ref().copied());
+            settle(store, account, ServerCopy::Reply, change, came, now).await;
             if done.is_ok() && script_may_answer(&account.plan) {
                 // A reply this account kept in its Sieve script before the server kept it
                 // itself would go on answering beside the new one, and a reply switched off here
@@ -426,10 +607,13 @@ pub async fn put_away(
             }
             set(AwayServer::Jmap, done)
         }
-        Ok(AwayServer::Graph) => set(
-            AwayServer::Graph,
-            set_graph(store, &secrets, account, saved, now).await,
-        ),
+        Ok(AwayServer::Graph) => {
+            let change = sending(store, &account.id, ServerCopy::Reply).await;
+            let done = set_graph(store, &secrets, account, saved, now).await;
+            let came = Came::of(done.as_ref().copied());
+            settle(store, account, ServerCopy::Reply, change, came, now).await;
+            set(AwayServer::Graph, done)
+        }
         // An account with no server to keep one has nothing to push to, and the push says why.
         Ok(AwayServer::Sieve) | Err(_) => {
             push_now(store, &secrets, account, Takeover::Refuse, saved, now).await
@@ -467,11 +651,7 @@ async fn set_jmap(
     engine
         .set_vacation(vacation.as_ref())
         .await
-        .map_err(not_set)?;
-    if vacation.is_none() {
-        off_heard(store, &account.id).await;
-    }
-    Ok(())
+        .map_err(not_set)
 }
 
 /// Make the mailbox's automatic replies the reply kept here, or switch them off when none is.
@@ -493,11 +673,7 @@ async fn set_graph(
         now,
     )
     .await
-    .map_err(not_set)?;
-    if vacation.is_none() {
-        off_heard(store, &account.id).await;
-    }
-    Ok(())
+    .map_err(not_set)
 }
 
 /// Push after a change, saying so either way: kept here is not the same as running there.
@@ -599,7 +775,8 @@ async fn signed_in(
 
 /// Compile the account's rules and vacation reply and install them, with the account's own
 /// sign-in, returning what the server did rather than words about it: the window says it its
-/// own way. What a sieve push runs, over the secret store it is given.
+/// own way. What a sieve push runs, over the secret store it is given. What came of it is kept
+/// for the rules, and for the reply where the script carries it.
 pub async fn pushed(
     store: &Store,
     secrets: &mail_auth::Vault,
@@ -614,6 +791,46 @@ pub async fn pushed(
             why,
         })
     })?;
+    let rules_change = sending(store, &account.id, ServerCopy::Rules).await;
+    let reply_change = match away_server(&account.plan) {
+        Ok(AwayServer::Sieve) => sending(store, &account.id, ServerCopy::Reply).await,
+        _ => None,
+    };
+    let done = install(store, secrets, account, &at, takeover, saved, now).await;
+    let ((rules, reply), done) = match done {
+        Ok((Ok(pushed), vacation)) => (came_of(&pushed, vacation.as_ref(), now), Ok(pushed)),
+        Ok((Err(why), _)) => {
+            let reach = match &why {
+                RuntimeError::Net(net) if net.is_unreachable() => Reach::NotReached,
+                _ => Reach::Answered,
+            };
+            let why = CoreError::from(why);
+            let came = || Came::Failed {
+                said: words(&why.to_string()),
+                retry: why.retry(),
+                reach,
+            };
+            ((came(), came()), Err(why))
+        }
+        Err(why) => ((Came::of(Err(&why)), Came::of(Err(&why))), Err(why)),
+    };
+    settle(store, account, ServerCopy::Rules, rules_change, rules, now).await;
+    if away_server(&account.plan) == Ok(AwayServer::Sieve) {
+        settle(store, account, ServerCopy::Reply, reply_change, reply, now).await;
+    }
+    done
+}
+
+/// [`pushed`]'s send: what was installed, and the reply the script was written with.
+async fn install(
+    store: &Store,
+    secrets: &mail_auth::Vault,
+    account: &mail_logic::accounts::Configured,
+    at: &mail_domain::Endpoint,
+    takeover: Takeover,
+    saved: &ClientRegistry,
+    now: Timestamp,
+) -> Result<(Result<Pushed, RuntimeError>, Option<Vacation>), CoreError> {
     let (rules, vacation) = {
         let mut read = store.read().await?;
         (
@@ -624,11 +841,8 @@ pub async fn pushed(
     let places = Places::from_caps(&account.caps);
     let auth = auth(account, secrets, saved, now).await?;
     let cancel = CancellationToken::new();
-    // A script without the reply, or one not active beside another, leaves none of this client's
-    // being sent. A JMAP or Graph account's reply is not in its script, so says nothing.
-    let takes_off = away_server(&account.plan) == Ok(AwayServer::Sieve) && vacation.is_none();
     let pushed = crate::runtime::sieve::push(
-        &at,
+        at,
         &auth,
         crate::runtime::sieve::Wanted {
             rules: &rules,
@@ -639,12 +853,41 @@ pub async fn pushed(
         now,
         &cancel,
     )
-    .await
-    .map_err(CoreError::from)?;
-    if takes_off {
-        off_heard(store, &account.id).await;
+    .await;
+    Ok((pushed, vacation))
+}
+
+/// What a push that reached the server came to, for the rules and for the reply in its script.
+fn came_of(pushed: &Pushed, vacation: Option<&Vacation>, now: Timestamp) -> (Came, Came) {
+    match pushed.not_running() {
+        None => (Came::Taken, Came::Taken),
+        Some(NotRunning::OtherScript { active }) => {
+            let other = || Came::Refused(Refusal::OtherScript(words(&active)), Retry::Fatal);
+            // With nothing of ours to run, another script keeps nothing from running; and a
+            // reply switched off is not being sent by a script that is not the active one.
+            let rules = match pushed.compiled.mapped.is_empty() {
+                true => Came::Taken,
+                false => other(),
+            };
+            let reply = match vacation {
+                None => Came::Taken,
+                Some(_) => other(),
+            };
+            (rules, reply)
+        }
+        Some(NotRunning::NoVacation) => (
+            Came::Taken,
+            Came::Refused(Refusal::NoVacation, Retry::Fatal),
+        ),
+        // Sent again on the day it starts, which is when such a server can be given it.
+        Some(NotRunning::ReplyNotBegun) => (
+            Came::Taken,
+            Came::Waits(
+                Refusal::ReplyNotBegun,
+                vacation.and_then(|v| v.during.from).unwrap_or(now),
+            ),
+        ),
     }
-    Ok(pushed)
 }
 
 /// The reply the account's Sieve script carries: the kept one, unless the server keeps the reply
@@ -723,11 +966,12 @@ async fn status(
 }
 
 #[cfg(test)]
-mod off_tests {
-    use super::{off_reaches_server, script_may_answer};
+mod script_tests {
+    use super::{Came, Pushed, Refusal, SieveOutcome, came_of, script_may_answer};
     use mail_domain::{
         AccountPlan, AuthPlan, Endpoint, HttpAuth, Incoming, Outgoing, SaslMech, Tls, Username,
     };
+    use mail_proto::sieve::{Compiled, SieveCaps, VacationPlaced};
 
     fn plan(incoming: Incoming) -> AccountPlan {
         AccountPlan {
@@ -765,13 +1009,49 @@ mod off_tests {
         );
     }
 
+    /// Another script left active keeps rules from running and is said of them; with none of
+    /// ours to run, nothing is missing. A server that sends no reply takes the rules all the same.
     #[test]
-    fn off_is_said_to_the_server_only_while_it_is_owed() {
-        assert!(off_reaches_server(true, true));
-        assert!(
-            !off_reaches_server(false, true),
-            "a reply set elsewhere stays, and one already heard of is not said again"
+    fn what_a_server_would_not_run_is_kept_of_what_it_concerns() {
+        let pushed = |mapped: &[&str], vacation, outcome| Pushed {
+            compiled: Compiled {
+                script: String::new(),
+                mapped: mapped.iter().map(|&name| name.to_owned()).collect(),
+                local_only: Vec::new(),
+                vacation,
+            },
+            outcome,
+        };
+        let other = || SieveOutcome::Refused {
+            caps: SieveCaps::default(),
+            active: "theirs".to_owned(),
+        };
+        let installed = || SieveOutcome::Installed {
+            caps: SieveCaps::default(),
+            displaced: None,
+        };
+        let now = jiff::Timestamp::UNIX_EPOCH;
+        let (rules, reply) = came_of(
+            &pushed(&["Bills"], VacationPlaced::Absent, other()),
+            None,
+            now,
         );
-        assert!(!off_reaches_server(true, false));
+        assert!(
+            matches!(&rules, Came::Refused(Refusal::OtherScript(name), _) if name == "theirs"),
+            "{rules:?}"
+        );
+        assert!(matches!(reply, Came::Taken), "{reply:?}");
+        let (rules, _) = came_of(&pushed(&[], VacationPlaced::Absent, other()), None, now);
+        assert!(matches!(rules, Came::Taken), "{rules:?}");
+        let (rules, reply) = came_of(
+            &pushed(&["Bills"], VacationPlaced::Unsupported, installed()),
+            None,
+            now,
+        );
+        assert!(matches!(rules, Came::Taken), "{rules:?}");
+        assert!(
+            matches!(reply, Came::Refused(Refusal::NoVacation, _)),
+            "{reply:?}"
+        );
     }
 }

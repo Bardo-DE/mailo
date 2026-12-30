@@ -17,7 +17,7 @@ use mail_domain::*;
 use mail_logic::history::Opened;
 use mail_ui_kit::common::classed;
 use mail_ui_kit::data::{AccountRow, PAGE, syncs_nothing};
-use mail_ui_kit::fetching::{Fetching, HasRows, ListFace, list_face};
+use mail_ui_kit::fetching::{Fetching, HasRows, ListFace, broken_why, list_face};
 use mail_ui_kit::list_search::{Marking, RowHit, Scope, attached_hit, row_hit};
 use mail_ui_kit::motion::{Ghost, Toast};
 use mail_ui_kit::need::Need;
@@ -698,7 +698,16 @@ pub fn ThreadList(
     } else {
         HasRows::Yes
     };
-    let face = list_face(has_rows, &link_refs, &nothing());
+    // A server folder shown, and how fetching it on opening went.
+    let folder = match &place_id {
+        PlaceId::Folder(mailbox) => Some(mailbox.clone()),
+        _ => None,
+    };
+    let folder_fetch = folder
+        .as_ref()
+        .zip(fetching)
+        .map(|(mailbox, fetching)| fetching.folder(mailbox.account.clone(), &mailbox.path));
+    let face = list_face(has_rows, &link_refs, &nothing(), folder_fetch.as_ref());
     // When no account can be loaded because one must sign in, the pane names that account and
     // offers the sign-in itself.
     let sign_in: Option<(String, Need)> = match &face {
@@ -719,7 +728,12 @@ pub fn ThreadList(
     let unread = nothing_here
         && (failed() || matches!(*every.read(), mail_core::client::Snapshot::Failed { .. }));
     let phase = match &face {
-        ListFace::Empty | ListFace::NoAccount | ListFace::NoMatch(_) | ListFace::Filtered
+        ListFace::Empty
+        | ListFace::NoAccount
+        | ListFace::NoMatch(_)
+        | ListFace::Filtered
+        | ListFace::FolderLoading
+        | ListFace::FolderRefused(_)
             if unread =>
         {
             Phase::Failed {
@@ -740,9 +754,16 @@ pub fn ThreadList(
                         sign_in
                             .as_ref()
                             .map_or(copy::errors::THIS_ACCOUNT, |(name, _)| name),
+                        broken_why(&link_refs).as_deref(),
                     )
                     .into(),
             ),
+        },
+        // No pass of the account's is running for this: the folder is fetched on its own.
+        ListFace::FolderLoading => Phase::Loading(Operation::Idle),
+        ListFace::FolderRefused(why) => Phase::Failed {
+            title: copy::status::CANNOT_LOAD.to_owned(),
+            description: Some(why.clone().into()),
         },
         ListFace::Rows
         | ListFace::Empty
@@ -783,7 +804,17 @@ pub fn ThreadList(
         }),
         Nothing::NoMatch(_) | Nothing::EmptyFolder => None,
     };
-    let retry = EventHandler::new(move |()| mail_ui_kit::fetching::sync_now(&shell.read()));
+    // A pass would not fetch a folder nothing follows: its own fetch is asked again.
+    let refused_folder = matches!(face, ListFace::FolderRefused(_))
+        .then_some(folder)
+        .flatten();
+    let retry = EventHandler::new(move |()| match (&refused_folder, fetching) {
+        (Some(mailbox), Some(fetching)) => fetching.open_folder(mailbox.clone()),
+        _ => mail_ui_kit::fetching::sync_now(&shell.read()),
+    });
+    // Over the empty list only while the list is what is drawn: a placeholder or a failure has
+    // its own words and buttons.
+    let listing = matches!(phase, Phase::Ready);
     rsx! {
         div { class: css::list_col,
             // The list's header is the UI kit's 52 px `Toolbar`: the place's title, New Message, the
@@ -869,7 +900,7 @@ pub fn ThreadList(
                     // pane says (and Clear Filter, Add Account) would be drawn past its end.
                     // Not while the rows drawn are the last question's: an empty one of those
                     // says nothing of the place just chosen.
-                    if nothing_here && !unread && current() {
+                    if nothing_here && !unread && listing && current() {
                         div { class: css::list_empty,
                             EmptyState {
                                 form: empty_form,

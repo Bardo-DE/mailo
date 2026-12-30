@@ -91,7 +91,15 @@ pub async fn carry_out(
             let kept = async {
                 let mut write = store.write().await?;
                 let named = (Some(message.id), message.subject.as_str());
-                keep(&mut write, &message.account, what, named, &why.to_string(), now).await?;
+                keep(
+                    &mut write,
+                    &message.account,
+                    what,
+                    named,
+                    &why.to_string(),
+                    now,
+                )
+                .await?;
                 write.commit().await?;
                 Ok::<_, StoreError>(())
             }
@@ -319,7 +327,9 @@ async fn pass_on(
     .await?;
     let sizes: Vec<u64> = attached(message).map(|a| a.size).collect();
     if draft.attachments.len() < sizes.len() {
-        let total = sizes.iter().fold(0u64, |sum, size| sum.saturating_add(*size));
+        let total = sizes
+            .iter()
+            .fold(0u64, |sum, size| sum.saturating_add(*size));
         return Err(match total > ATTACHMENT_BUDGET {
             true => too_large(),
             false => CoreError::from(RuleError::ForwardAttachment),
@@ -654,7 +664,9 @@ mod tests {
         assert_eq!(missing.len(), 1);
 
         let mut write = store.write().await.unwrap();
-        let blob = mail_store::blob::put(&mut write, b"%PDF-1.4").await.unwrap();
+        let blob = mail_store::blob::put(&mut write, b"%PDF-1.4")
+            .await
+            .unwrap();
         mail_store::message::hold_part(&mut write, message.id, &missing[0], blob, 8)
             .await
             .unwrap();

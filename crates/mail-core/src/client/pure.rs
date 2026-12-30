@@ -428,9 +428,7 @@ pub mod rules {
     }
     pub mod server {
         pub use crate::client::saved::PushDone;
-        pub use mail_logic::rules::server::{
-            AwayServer, away_server, instant, off_reaches_server, vacation_for,
-        };
+        pub use mail_logic::rules::server::{AwayServer, away_server, instant, vacation_for};
     }
 
     pub mod block {

@@ -1,5 +1,6 @@
 //! A folder fetched because someone opened it. Keyed by (account, mailbox) by the caller.
 
+use super::First;
 use jiff::{SignedDuration, Timestamp};
 
 /// How long an opened folder is left alone before opening it fetches again.
@@ -14,8 +15,9 @@ pub enum FolderFetch {
     /// Not fetched since the window opened.
     #[default]
     Unfetched,
-    /// A fetch is running.
-    Fetching,
+    /// A fetch is running. [`First::Yes`] while none has finished since the window opened or
+    /// Sync was pressed, so nothing listed means "not yet" rather than "empty".
+    Fetching(First),
     /// Fetched at this time.
     Fetched { at: Timestamp },
     /// The server said no, and what it said.
@@ -50,10 +52,19 @@ impl FolderFetch {
             {
                 (self.clone(), None)
             }
-            (FolderFetch::Fetching, FolderEvent::Open) => (FolderFetch::Fetching, None),
-            (_, FolderEvent::Open) => (FolderFetch::Fetching, Some(FolderEffect::Fetch)),
-            (FolderFetch::Fetching, FolderEvent::Done) => (FolderFetch::Fetched { at: now }, None),
-            (FolderFetch::Fetching, FolderEvent::Refused(why)) => (FolderFetch::Refused(why), None),
+            (FolderFetch::Fetching(_), FolderEvent::Open) => (self.clone(), None),
+            (FolderFetch::Fetched { .. }, FolderEvent::Open) => {
+                (FolderFetch::Fetching(First::No), Some(FolderEffect::Fetch))
+            }
+            (_, FolderEvent::Open) => {
+                (FolderFetch::Fetching(First::Yes), Some(FolderEffect::Fetch))
+            }
+            (FolderFetch::Fetching(_), FolderEvent::Done) => {
+                (FolderFetch::Fetched { at: now }, None)
+            }
+            (FolderFetch::Fetching(_), FolderEvent::Refused(why)) => {
+                (FolderFetch::Refused(why), None)
+            }
             (FolderFetch::Fetched { .. }, FolderEvent::Forget) => (FolderFetch::Unfetched, None),
             _ => (self.clone(), None),
         }
@@ -84,13 +95,17 @@ mod tests {
             // A clock that went backwards fetches rather than trusting the future.
             (FolderFetch::Fetched { at: t(100) }, 0, true),
             (FolderFetch::Refused("no".into()), 0, true),
-            (FolderFetch::Fetching, 0, false),
+            (FolderFetch::Fetching(First::Yes), 0, false),
         ];
         for (from, at, fetch) in cases {
             let (to, effect) = from.step(FolderEvent::Open, t(at));
             assert_eq!(effect.is_some(), fetch, "{from:?} at {at}");
+            let first = match from {
+                FolderFetch::Fetched { .. } => First::No,
+                _ => First::Yes,
+            };
             let want = if fetch {
-                FolderFetch::Fetching
+                FolderFetch::Fetching(first)
             } else {
                 from.clone()
             };
@@ -101,13 +116,14 @@ mod tests {
     #[test]
     fn every_other_event_moves_the_folder_as_the_table_says() {
         use FolderEvent::{Done, Forget, Refused};
-        use FolderFetch::{Fetched, Fetching, Unfetched};
+        use FolderFetch::{Fetched, Unfetched};
+        const FETCHING: FolderFetch = FolderFetch::Fetching(First::Yes);
         let no = || Refused("no".into());
         let cases = [
-            ("a fetch finishes", Fetching, Done, Fetched { at: t(7) }),
+            ("a fetch finishes", FETCHING, Done, Fetched { at: t(7) }),
             (
                 "a fetch is refused",
-                Fetching,
+                FETCHING,
                 no(),
                 FolderFetch::Refused("no".into()),
             ),

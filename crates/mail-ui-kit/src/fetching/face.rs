@@ -1,11 +1,13 @@
 //! What the message list says when it has nothing to list.
 //!
-//! A function of the links, not stored state: "still fetching" and "cannot connect" are both an
-//! empty list, and which one it is decides whether the person waits or acts.
+//! A function of the links, and of the open folder's own fetch, not stored state: "still
+//! fetching" and "cannot connect" are both an empty list, and which one it is decides whether the
+//! person waits or acts.
 
 use super::need::Need;
 use crate::view::Nothing;
-use mail_core::client::fetch::{First, Link, Pause};
+use mail_core::client::fetch::{First, FolderFetch, Link, Pause};
+use mail_logic::fetch::{REASON_AT_MOST, said};
 
 /// Whether the list has any rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +33,10 @@ pub enum ListFace {
     NoAccount,
     /// Nothing, and the reason is that no account can be reached.
     CannotLoad(Problem),
+    /// Nothing yet, because the folder shown is being fetched for the first time.
+    FolderLoading,
+    /// Nothing, because the folder shown could not be fetched, and why.
+    FolderRefused(String),
 }
 
 /// Why accounts cannot be reached, worst first when ordered.
@@ -44,12 +50,14 @@ pub enum Problem {
 
 impl Problem {
     /// What the pane says under the title when nothing can be loaded: what is wrong and what,
-    /// if anything, to do about it. `account` is the one a sign-in is asked for.
-    pub fn description(self, account: &str) -> String {
+    /// if anything, to do about it. `account` is the one a sign-in is asked for, and `why` is
+    /// what a stopped account was told ([`broken_why`]).
+    pub fn description(self, account: &str, why: Option<&str>) -> String {
         match self {
             Problem::Unreachable => "Can\u{2019}t reach the server. Retrying.".to_owned(),
             Problem::Broken => {
-                "Something is wrong with this account. Check its settings.".to_owned()
+                let said = "Something is wrong with this account. Check its settings.";
+                why.map_or_else(|| said.to_owned(), |why| format!("{said} {why}."))
             }
             Problem::SignIn | Problem::Allow => {
                 format!("Sign in to {account} again to load mail.")
@@ -67,9 +75,14 @@ impl Problem {
     }
 }
 
-/// What the list pane shows, given its rows, the links of the accounts in scope and why it is
-/// empty if it is.
-pub fn list_face(has_rows: HasRows, links: &[&Link], nothing: &Nothing) -> ListFace {
+/// What the list pane shows, given its rows, the links of the accounts in scope, why it is
+/// empty if it is, and where the fetch of the folder shown stands, when a folder is shown.
+pub fn list_face(
+    has_rows: HasRows,
+    links: &[&Link],
+    nothing: &Nothing,
+    folder: Option<&FolderFetch>,
+) -> ListFace {
     match (has_rows, nothing) {
         (HasRows::Yes, _) => ListFace::Rows,
         (HasRows::No, Nothing::NoAccount) => ListFace::NoAccount,
@@ -87,10 +100,30 @@ pub fn list_face(has_rows: HasRows, links: &[&Link], nothing: &Nothing) -> ListF
             if links.iter().any(|link| still_filling(link)) {
                 ListFace::FirstSync
             } else {
-                cannot_load(links).map_or(ListFace::Empty, ListFace::CannotLoad)
+                cannot_load(links).map_or_else(|| folder_face(folder), ListFace::CannotLoad)
             }
         }
     }
+}
+
+/// What a folder with nothing listed says of its own fetch. One refused with nothing said was
+/// cancelled, and is fetched at its next opening.
+fn folder_face(folder: Option<&FolderFetch>) -> ListFace {
+    match folder {
+        Some(FolderFetch::Fetching(First::Yes)) => ListFace::FolderLoading,
+        Some(FolderFetch::Refused(why)) => {
+            said(why, REASON_AT_MOST).map_or(ListFace::Empty, ListFace::FolderRefused)
+        }
+        _ => ListFace::Empty,
+    }
+}
+
+/// What the first stopped account among `links` was told, fit to show.
+pub fn broken_why(links: &[&Link]) -> Option<String> {
+    links
+        .iter()
+        .filter(|link| problem(link) == Some(Problem::Broken))
+        .find_map(|link| link.reason())
 }
 
 fn still_filling(link: &Link) -> bool {
@@ -182,7 +215,7 @@ mod tests {
 
     fn face(links: &[Link]) -> ListFace {
         let refs: Vec<&Link> = links.iter().collect();
-        list_face(HasRows::No, &refs, &Nothing::EmptyFolder)
+        list_face(HasRows::No, &refs, &Nothing::EmptyFolder, None)
     }
 
     #[test]
@@ -193,7 +226,10 @@ mod tests {
                 Nothing::NoMatch("a".into()),
                 Nothing::EmptyFolder,
             ] {
-                assert_eq!(list_face(HasRows::Yes, &[&link], &nothing), ListFace::Rows);
+                assert_eq!(
+                    list_face(HasRows::Yes, &[&link], &nothing, None),
+                    ListFace::Rows
+                );
             }
         }
     }
@@ -202,11 +238,16 @@ mod tests {
     fn search_and_setup_come_before_fetching() {
         let fresh = Link::Fresh;
         assert_eq!(
-            list_face(HasRows::No, &[&fresh], &Nothing::NoAccount),
+            list_face(HasRows::No, &[&fresh], &Nothing::NoAccount, None),
             ListFace::NoAccount
         );
         assert_eq!(
-            list_face(HasRows::No, &[&fresh], &Nothing::NoMatch("tax".into())),
+            list_face(
+                HasRows::No,
+                &[&fresh],
+                &Nothing::NoMatch("tax".into()),
+                None
+            ),
             ListFace::NoMatch("tax".into())
         );
     }
@@ -215,12 +256,12 @@ mod tests {
     fn a_filter_does_not_hide_the_first_sync_it_cannot_judge_yet() {
         let filling = Link::Fresh;
         assert_eq!(
-            list_face(HasRows::No, &[&filling], &Nothing::Filtered),
+            list_face(HasRows::No, &[&filling], &Nothing::Filtered, None),
             ListFace::FirstSync
         );
         let settled = current();
         assert_eq!(
-            list_face(HasRows::No, &[&settled], &Nothing::Filtered),
+            list_face(HasRows::No, &[&settled], &Nothing::Filtered, None),
             ListFace::Filtered
         );
     }
@@ -251,7 +292,7 @@ mod tests {
         ];
         for (problem, need, said) in cases {
             assert_eq!(problem.need(), need, "{problem:?}");
-            assert_eq!(problem.description("me@x.test"), said, "{problem:?}");
+            assert_eq!(problem.description("me@x.test", None), said, "{problem:?}");
         }
     }
 
@@ -288,6 +329,46 @@ mod tests {
         ];
         for (links, want) in cases {
             assert_eq!(face(&links), want, "{links:?}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_account_says_what_it_was_told() {
+        let told = Link::Broken {
+            why: "IMAP is switched off".into(),
+            first: First::No,
+        };
+        let why = broken_why(&[&current(), &told]);
+        assert_eq!(why.as_deref(), Some("IMAP is switched off"));
+        assert_eq!(
+            Problem::Broken.description("me@x.test", why.as_deref()),
+            "Something is wrong with this account. Check its settings. IMAP is switched off."
+        );
+    }
+
+    /// A folder being fetched for the first time is not an empty one, one refused says why, and
+    /// one fetched, or cancelled with nothing said, is empty.
+    #[test]
+    fn a_folder_with_nothing_listed_says_how_its_fetch_stands() {
+        let cases = [
+            (FolderFetch::Fetching(First::Yes), ListFace::FolderLoading),
+            (FolderFetch::Fetching(First::No), ListFace::Empty),
+            (
+                FolderFetch::Refused("no such mailbox".into()),
+                ListFace::FolderRefused("no such mailbox".into()),
+            ),
+            (FolderFetch::Refused(String::new()), ListFace::Empty),
+            (FolderFetch::Fetched { at: t() }, ListFace::Empty),
+            (FolderFetch::Unfetched, ListFace::Empty),
+        ];
+        for (folder, want) in cases {
+            let face = list_face(
+                HasRows::No,
+                &[&current()],
+                &Nothing::EmptyFolder,
+                Some(&folder),
+            );
+            assert_eq!(face, want, "{folder:?}");
         }
     }
 }

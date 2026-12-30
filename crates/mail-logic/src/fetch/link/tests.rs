@@ -376,10 +376,20 @@ fn signing_in_tries_an_account_given_up_on() {
 fn a_sign_in_is_proven_by_a_pass_that_finishes_after_it() {
     let then = current(t(0, 0), Live::Polling);
     let cases = [
-        ("the pass it had already", current(t(0, 0), Live::Polling), &then, false),
+        (
+            "the pass it had already",
+            current(t(0, 0), Live::Polling),
+            &then,
+            false,
+        ),
         ("a later one", current(t(1, 0), Live::Polling), &then, true),
         ("refused again", signin(), &signin(), false),
-        ("being tried", syncing(First::No, signin()), &signin(), false),
+        (
+            "being tried",
+            syncing(First::No, signin()),
+            &signin(),
+            false,
+        ),
         ("finished", current(t(1, 0), Live::Polling), &signin(), true),
     ];
     for (case, link, then, want) in cases {

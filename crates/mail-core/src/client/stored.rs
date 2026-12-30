@@ -14,6 +14,7 @@ use mail_domain::{
     Draft, DraftId, Filter, Folder, Hue, Label, LabelId, Message, MessageId, Page, PgpKey, Placed,
     Query, Rule, SmimeCert, Thread, ThreadId, ThreadSummary, Vacation,
 };
+use mail_logic::rules::server::{Owed, ServerCopy};
 use mail_store::account::{StoredAccount, Syncing};
 use mail_store::contact::{Card, CardId, Contact, Group, GroupId, Origin};
 use mail_store::message::{Offline, Sender};
@@ -461,12 +462,20 @@ impl Stored<'_> {
             .await
     }
 
-    /// Whether the account's server may still be sending a reply that is off here.
-    pub async fn vacation_off_unsent(&self, account: AccountId) -> Result<bool, CallError> {
+    /// What the account's server is owed of `copy`, and why it has not taken it; `None` when it
+    /// holds what is kept here, or keeps none.
+    pub async fn server_owed(
+        &self,
+        account: AccountId,
+        copy: ServerCopy,
+    ) -> Result<Option<Owed>, CallError> {
         self.0
             .on_runtime(async move |client| {
                 let mut read = client.store().read().await?;
-                Ok(mail_store::away::off_unsent(&mut read, &account).await?)
+                let Some(stored) = mail_store::account::get(&mut read, &account).await? else {
+                    return Ok(None);
+                };
+                Ok(crate::rules::server::owed_to(&mut read, &account, &stored.plan, copy).await?)
             })
             .await
     }

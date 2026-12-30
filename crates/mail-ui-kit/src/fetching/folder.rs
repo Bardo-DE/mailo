@@ -17,8 +17,8 @@ impl Fetching {
         self.client.peek().forget_folders();
     }
 
-    /// Where a folder's on-demand fetch stands. A folder never opened is `Unfetched`.
-    #[cfg(any(test, feature = "testing"))]
+    /// Where a folder's on-demand fetch stands. A folder never opened is `Unfetched`. Read in a
+    /// component, it redraws when the folder's fetch moves.
     pub fn folder(
         &self,
         account: mail_domain::AccountId,

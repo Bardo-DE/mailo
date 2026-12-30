@@ -1,13 +1,15 @@
-//! Where an account's away reply is kept, and the values that go with it: a typed date as an
-//! instant, the reply as the account would send it and whether switching it off is said to the
-//! server. Talking to the server is `mail_core::rules::server`.
+//! Where an account's rules and away reply are kept on its server, and the values that go with
+//! them: a typed date as an instant, the reply as the account would send it, and what a server is
+//! still owed and when it is next tried. Talking to the server is `mail_core::rules::server`.
 
 use crate::accounts::Configured;
 use crate::snooze::TimeError;
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime, Time};
-use mail_domain::{AccountPlan, DateRange, Incoming, IsDefault, Vacation};
+use mail_domain::retry::backoff;
+use mail_domain::{AccountPlan, DateRange, Incoming, IsDefault, Retry, Vacation};
 use mail_proto::sieve::{NoSieve, endpoint};
+use std::time::Duration;
 
 /// A date or a date and time, in `zone`, as an instant.
 pub fn instant(text: &str, zone: &jiff::tz::TimeZone) -> Result<Timestamp, TimeError> {
@@ -76,9 +78,209 @@ pub fn away_server(plan: &AccountPlan) -> Result<AwayServer, NoSieve> {
     }
 }
 
-/// Whether switching the reply off is said to the server: only when a reply kept here was
-/// switched off and the server has not yet heard it, and the server keeps one. One rule for the
-/// command and for the page.
-pub fn off_reaches_server(unsent: bool, server_keeps_one: bool) -> bool {
-    unsent && server_keeps_one
+/// What a server keeps a copy of that this client changes: the two things it can be owed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerCopy {
+    /// The rules, in this client's Sieve script.
+    Rules,
+    /// The vacation reply, on or off ([`AwayServer`]).
+    Reply,
+}
+
+/// Whether `plan`'s server keeps a `copy` at all. One that keeps none is owed nothing.
+pub fn server_keeps(copy: ServerCopy, plan: &AccountPlan) -> bool {
+    match copy {
+        ServerCopy::Rules => endpoint(plan).is_ok(),
+        ServerCopy::Reply => away_server(plan).is_ok(),
+    }
+}
+
+/// Why a server does not hold what is kept here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// It was not taken: what was said of it, as one line fit to show.
+    Said(String),
+    /// Another script, by this name, is the active one.
+    OtherScript(String),
+    /// The server's Sieve sends no vacation reply.
+    NoVacation,
+    /// The reply has yet to begin and the server cannot start one by date.
+    ReplyNotBegun,
+    /// Nothing answered where a Sieve service would be, and nothing ever has. Where to look is
+    /// only a guess ([`endpoint`]), so there is likely no such service.
+    NoService,
+}
+
+impl Refusal {
+    /// Whether the person is told that the server does not hold `copy`. Rules run here whatever
+    /// the server does, so having nowhere to put them is no fault. A reply nobody sends is one.
+    pub fn is_fault(&self, copy: ServerCopy) -> bool {
+        match (self, copy) {
+            (Refusal::NoService, ServerCopy::Rules) => false,
+            (_, ServerCopy::Rules | ServerCopy::Reply) => true,
+        }
+    }
+}
+
+/// Whether a send that failed got as far as the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    Answered,
+    /// No connection, or none that could be secured, or no answer on it.
+    NotReached,
+}
+
+/// Whether the server has ever taken anything from this client there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum History {
+    Taken,
+    NeverTaken,
+}
+
+/// How long between tries at a service that has never been there.
+const NO_SERVICE_WAIT: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+
+/// What is kept of a send that failed, `said` being its words: the refusal, and when it is next
+/// tried ([`again`], or seldom where there has never been a service to reach).
+pub fn failed(
+    reach: Reach,
+    history: History,
+    said: String,
+    retry: &Retry,
+    failures: u32,
+    now: Timestamp,
+) -> (Refusal, Again) {
+    match (reach, history) {
+        (Reach::NotReached, History::NeverTaken) => {
+            // a wait past the end of time is one that never comes
+            let next = match now.checked_add(NO_SERVICE_WAIT) {
+                Ok(at) => Again::At(at),
+                Err(_) => Again::Never,
+            };
+            (Refusal::NoService, next)
+        }
+        (Reach::NotReached, History::Taken) | (Reach::Answered, _) => {
+            (Refusal::Said(said), again(retry, failures, now))
+        }
+    }
+}
+
+/// When what a server did not take is next sent without anybody asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Again {
+    /// At the next pass.
+    Now,
+    /// At the first pass from this time.
+    At(Timestamp),
+    /// Not until it changes here or the account signs in again.
+    Never,
+}
+
+/// What a server is owed: a copy that is not the one kept here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owed {
+    /// How often in a row sending it has failed.
+    pub failures: u32,
+    pub again: Again,
+    /// Why the server does not hold it, once it has been tried. `None` while it has not.
+    pub refused: Option<Refusal>,
+}
+
+impl Owed {
+    /// Whether a pass at `now` sends it.
+    pub fn due(&self, now: Timestamp) -> bool {
+        match self.again {
+            Again::Now => true,
+            Again::At(at) => at <= now,
+            Again::Never => false,
+        }
+    }
+}
+
+/// The first wait after a server did not take something, and the longest.
+const FIRST_WAIT: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// When to send again what failed for the `failures`th time in a row and asks for `retry`. A
+/// server that refused for good is not asked again by itself. A refused sign-in is waited out
+/// rather than given up, since signing in again is what mends it.
+pub fn again(retry: &Retry, failures: u32, now: Timestamp) -> Again {
+    let asked = match retry {
+        Retry::Fatal => return Again::Never,
+        Retry::After(wait) => *wait,
+        _ => Duration::ZERO,
+    };
+    let wait = backoff(failures, FIRST_WAIT, LONGEST_WAIT).max(asked);
+    let at = jiff::SignedDuration::try_from(wait).and_then(|wait| now.checked_add(wait));
+    match at {
+        Ok(at) => Again::At(at),
+        // a wait past the end of time is one that never comes
+        Err(_) => Again::Never,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_waited_out_longer_each_time_and_one_for_good_is_not_retried() {
+        let now = Timestamp::UNIX_EPOCH;
+        let after = |secs| Again::At(now + jiff::SignedDuration::from_secs(secs));
+        assert_eq!(again(&Retry::Now, 1, now), after(60));
+        assert_eq!(again(&Retry::NeedsReauth, 3, now), after(240));
+        assert_eq!(again(&Retry::Now, 40, now), after(6 * 60 * 60));
+        let day = Duration::from_secs(24 * 60 * 60);
+        assert_eq!(again(&Retry::After(day), 1, now), after(24 * 60 * 60));
+        assert_eq!(again(&Retry::Fatal, 1, now), Again::Never);
+    }
+
+    #[test]
+    fn what_is_owed_is_due_as_its_wait_says() {
+        let now = Timestamp::UNIX_EPOCH;
+        let later = now + jiff::SignedDuration::from_secs(1);
+        let owed = |again| Owed {
+            failures: 1,
+            again,
+            refused: None,
+        };
+        assert!(owed(Again::Now).due(now));
+        assert!(!owed(Again::At(later)).due(now));
+        assert!(owed(Again::At(later)).due(later));
+        assert!(!owed(Again::Never).due(later));
+    }
+
+    #[test]
+    fn rules_with_no_service_to_go_to_are_no_fault_and_are_seldom_offered_again() {
+        let now = Timestamp::UNIX_EPOCH;
+        let day = Again::At(now + jiff::SignedDuration::from_hours(24));
+        let failed = |reach, history| failed(reach, history, "no".to_owned(), &Retry::Now, 1, now);
+        let (why, next) = failed(Reach::NotReached, History::NeverTaken);
+        assert_eq!((&why, next), (&Refusal::NoService, day));
+        assert!(!why.is_fault(ServerCopy::Rules));
+        // One that took them before, or that answered, is a fault and tried as usual.
+        for (reach, history) in [
+            (Reach::NotReached, History::Taken),
+            (Reach::Answered, History::NeverTaken),
+        ] {
+            let (why, next) = failed(reach, history);
+            assert!(why.is_fault(ServerCopy::Rules), "{why:?}");
+            assert_eq!(next, again(&Retry::Now, 1, now));
+        }
+    }
+
+    #[test]
+    fn a_reply_with_no_service_to_go_to_is_still_a_fault_and_is_seldom_offered_again() {
+        let now = Timestamp::UNIX_EPOCH;
+        let (why, next) = failed(
+            Reach::NotReached,
+            History::NeverTaken,
+            "no".to_owned(),
+            &Retry::Now,
+            1,
+            now,
+        );
+        assert!(why.is_fault(ServerCopy::Reply));
+        assert_eq!(next, Again::At(now + jiff::SignedDuration::from_hours(24)));
+    }
 }
