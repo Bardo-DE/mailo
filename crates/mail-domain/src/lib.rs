@@ -65,8 +65,9 @@ pub mod words;
 
 pub use account::{
     AccountCaps, AccountPlan, ArchiveMeans, AuthPlan, Condstore, ConnectionBudget, Endpoint,
-    ExpungeMeans, FolderRoles, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt, OAuthIssuer,
-    Outgoing, SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username, WatchMode,
+    ExpungeMeans, FolderRoles, GraphReach, HttpAuth, Identity, Incoming, LeaveOnServer, MoveExt,
+    OAuthIssuer, Outgoing, SaslMech, ServerLabels, ServerThreads, Supported, Tls, Username,
+    WatchMode,
 };
 pub use address::{Address, EmailAddress};
 pub use autocrypt::{AutocryptPeer, Sighting};

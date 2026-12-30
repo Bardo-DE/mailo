@@ -501,6 +501,7 @@ impl Net<'_> {
                 let mail = client.shared_mail();
                 let (saved, secrets) = (mail.oauth_clients().saved(), mail.vault());
                 let adding = async {
+                    let before = mail.accounts().before(&address).await?;
                     let added = crate::account::add_with_password(
                         client.store(),
                         &address,
@@ -511,7 +512,7 @@ impl Net<'_> {
                         proof.of(&saved, &secrets, mail.environment()),
                     )
                     .await?;
-                    mail.accounts().tried(added, now).await
+                    mail.accounts().tried(added, before, now).await
                 };
                 adding.await.map_err(CallError::from)
             })

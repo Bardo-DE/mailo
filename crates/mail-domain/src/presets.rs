@@ -351,16 +351,34 @@ pub fn microsoft_for(address: &str, now: Timestamp) -> Preset {
 pub fn send_through_graph(mut preset: Preset) -> Preset {
     preset.plan.outgoing = Outgoing::Graph;
     if let AuthPlan::OAuth { scopes, .. } = &mut preset.plan.auth {
-        let graph = providers::graph();
-        let smtp = providers::microsoft().smtp_scope.as_deref();
-        scopes.retain(|s| Some(s.as_str()) != smtp);
-        for scope in [&graph.send_scope, &graph.write_scope] {
-            if !scopes.contains(scope) {
-                scopes.push(scope.clone());
-            }
-        }
+        send_scopes_through_graph(scopes);
     }
     preset
+}
+
+/// Graph's permissions to send, in `scopes`, in place of `SMTP.Send`.
+fn send_scopes_through_graph(scopes: &mut Vec<String>) {
+    let graph = providers::graph();
+    let smtp = providers::microsoft().smtp_scope.as_deref();
+    scopes.retain(|s| Some(s.as_str()) != smtp);
+    for scope in [&graph.send_scope, &graph.write_scope] {
+        if !scopes.contains(scope) {
+            scopes.push(scope.clone());
+        }
+    }
+}
+
+/// What an account that reads over `incoming` and sends over `outgoing` signs in with at
+/// `provider`, as its row has it now.
+pub fn scopes_for(provider: &Provider, incoming: &Incoming, outgoing: &Outgoing) -> Vec<String> {
+    if *incoming == Incoming::Graph {
+        return providers::graph().scopes.clone();
+    }
+    let mut scopes = provider.scopes.clone();
+    if *outgoing == Outgoing::Graph {
+        send_scopes_through_graph(&mut scopes);
+    }
+    scopes
 }
 
 /// How often an account that reads through Graph looks for new mail, at most.
@@ -586,6 +604,28 @@ mod tests {
             graph,
             "applying it twice changes nothing"
         );
+    }
+
+    /// What an account of each shape asks for comes from the provider's row, so signing in again
+    /// is how a permission added to it is granted.
+    #[test]
+    fn the_scopes_of_each_shape_are_the_ones_its_preset_asks_for() {
+        let imap = microsoft_preset("me@contoso.example", at());
+        for preset in [
+            imap.clone(),
+            send_through_graph(imap.clone()),
+            receive_through_graph(imap),
+        ] {
+            let AuthPlan::OAuth { scopes, .. } = &preset.plan.auth else {
+                panic!("{:?}", preset.plan.auth)
+            };
+            let asked = scopes_for(
+                providers::microsoft(),
+                &preset.plan.incoming,
+                &preset.plan.outgoing,
+            );
+            assert_eq!(&asked, scopes, "{:?}", preset.plan.outgoing);
+        }
     }
 
     /// Reading through Graph asks for Graph's permissions only, so the sign-in's own token is a

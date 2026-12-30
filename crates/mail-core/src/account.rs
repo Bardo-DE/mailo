@@ -11,10 +11,11 @@ use crate::error::{CoreError, Logged};
 use mail_auth::Credential;
 use mail_auth::OAuthClient;
 use mail_auth::SecretText;
-use mail_auth::{ClientRegistry, SecretTrouble, clients, tokens};
+use mail_auth::{ClientRegistry, CredentialError, ExchangeFault, SecretTrouble, clients, tokens};
 use mail_domain::AccountId;
 use mail_domain::OAuthIssuer;
 use mail_domain::id::new_account_id;
+use mail_domain::providers::Provider;
 use mail_domain::*;
 use mail_store::account::NewAccount;
 use mail_store::{Reads, Store};
@@ -98,6 +99,7 @@ impl crate::mail::AccountOps<'_> {
         on_url: &(dyn Fn(&str) + Sync),
     ) -> Result<Added, CoreError> {
         let mail = self.0;
+        let before = self.before(account.address).await?;
         let added = add(
             mail.store(),
             account,
@@ -108,17 +110,40 @@ impl crate::mail::AccountOps<'_> {
             mail.now(),
         )
         .await?;
-        self.tried(added, mail.now()).await
+        self.tried(added, before, mail.now()).await
+    }
+
+    /// What is kept of the account at `address`, if it is here, before it is added again.
+    pub(crate) async fn before(&self, address: &str) -> Result<Before, CoreError> {
+        let mail = self.0;
+        let stored = {
+            let mut read = mail.store().read().await?;
+            mail_store::account::by_address(&mut read, &address.to_lowercase()).await?
+        };
+        let Some(stored) = stored else {
+            return Ok(Before(None));
+        };
+        let secrets = mail.vault();
+        Ok(Before(Some(Box::new(Held {
+            incoming: secret(&secrets, &stored.id, mail_auth::Slot::IncomingPassword).await?,
+            outgoing: secret(&secrets, &stored.id, mail_auth::Slot::OutgoingPassword).await?,
+            id: stored.id,
+            plan: stored.plan,
+            caps: stored.caps,
+        }))))
     }
 
     /// `added` once its server has taken the password or token it was given, tried now, while the
     /// person is still there to correct it: an add only files it.
     ///
     /// An account that is new and cannot sign in is not kept, so nobody is left with one that says
-    /// "sign in again" and can only be removed. One that was already here stays, with its mail.
+    /// "sign in again" and can only be removed. One that was already here stays as it was
+    /// `before`: its servers, user name and password. One whose password is taken sends what
+    /// waited for it.
     pub(crate) async fn tried(
         &self,
         added: Added,
+        before: Before,
         now: jiff::Timestamp,
     ) -> Result<Added, CoreError> {
         if !matches!(added.outcome, Outcome::PasswordStored { .. }) {
@@ -129,14 +154,52 @@ impl crate::mail::AccountOps<'_> {
         let tried =
             crate::sync::check_sign_in(mail.store(), &accounts, &added.address, mail.vault(), now);
         if let Err(refused) = tried.await {
-            if !added.updated {
-                self.remove(added.account)
+            match before.0 {
+                Some(held) => self
+                    .put_back(*held, now)
                     .await
-                    .or_log("the account that could not sign in is still here");
-            }
+                    .or_log("the account that could not sign in could not be put back"),
+                None => self
+                    .remove(added.account)
+                    .await
+                    .map(|_| ())
+                    .or_log("the account that could not sign in is still here"),
+            };
             return Err(refused);
         }
+        if added.updated {
+            send_what_waited(mail.store(), &added.account, now).await?;
+        }
         Ok(added)
+    }
+
+    /// The account as `held` has it.
+    async fn put_back(&self, held: Held, now: jiff::Timestamp) -> Result<(), CoreError> {
+        let mail = self.0;
+        let mut write = mail.store().write().await?;
+        mail_store::account::put(
+            &mut write,
+            &NewAccount {
+                id: &held.id,
+                plan: &held.plan,
+                caps: held.caps.as_ref(),
+                at: now,
+            },
+        )
+        .await?;
+        write.commit().await?;
+        let secrets = mail.vault();
+        for (slot, kept) in [
+            (mail_auth::Slot::IncomingPassword, held.incoming),
+            (mail_auth::Slot::OutgoingPassword, held.outgoing),
+        ] {
+            let entry = mail_auth::Entry::new(&held.id, slot);
+            match kept {
+                Some(credential) => secrets.set(&entry, &credential).await?,
+                None => secrets.delete(&entry).await?,
+            }
+        }
+        Ok(())
     }
 
     /// Every account, with what each one still needs. See [`list`].
@@ -162,6 +225,82 @@ impl crate::mail::AccountOps<'_> {
     pub async fn local(&self) -> Result<AccountId, CoreError> {
         local(self.0.store(), self.0.now()).await
     }
+}
+
+/// An account as it was before it was added again; `None` for one that was not here.
+pub(crate) struct Before(Option<Box<Held>>);
+
+/// What an add can change of an account that is here.
+struct Held {
+    id: AccountId,
+    plan: AccountPlan,
+    caps: Option<AccountCaps>,
+    incoming: Option<Credential>,
+    outgoing: Option<Credential>,
+}
+
+/// What is kept in `slot` of `account`, `None` when nothing that can be read is. A keyring that
+/// does not answer is the error: what it holds could not be put back.
+async fn secret(
+    secrets: &mail_auth::Vault,
+    account: &AccountId,
+    slot: mail_auth::Slot,
+) -> Result<Option<Credential>, CoreError> {
+    match secrets.get(&mail_auth::Entry::new(account, slot)).await {
+        Ok(credential) => Ok(Some(credential)),
+        Err(error) => match SecretTrouble::of_vault(&error) {
+            SecretTrouble::Absent => Ok(None),
+            SecretTrouble::Unreachable(_) => Err(error.into()),
+        },
+    }
+}
+
+/// File the credential a finished browser sign-in made for `account`, whoever asked for the
+/// sign-in: the one thing each way of signing in ends in.
+pub(crate) async fn file_sign_in(
+    store: &Store,
+    secrets: &mail_auth::Vault,
+    account: &AccountId,
+    plan: &AccountPlan,
+    credential: &Credential,
+    now: jiff::Timestamp,
+) -> Result<(), CoreError> {
+    {
+        // A renewal under way finishes first, so it cannot write over this.
+        let _turn = secrets.lock_account(account).await;
+        // Incoming and outgoing share this one OAuth credential: the scopes cover IMAP and SMTP
+        // together, and storing it twice would mean refreshing it twice.
+        secrets
+            .set(
+                &mail_auth::Entry::new(account, mail_auth::Slot::IncomingPassword),
+                credential,
+            )
+            .await?;
+        // A Graph token kept from an earlier sign-in is let go of: it is renewed by itself, with
+        // a refresh token this client may not be the one to spend, and would be refused however
+        // often the person signed in.
+        if plan.outgoing == Outgoing::Graph {
+            secrets
+                .delete(&mail_auth::Entry::new(
+                    account,
+                    mail_auth::Slot::OutgoingPassword,
+                ))
+                .await?;
+        }
+    }
+    send_what_waited(store, account, now).await
+}
+
+/// Make what was parked for `account`'s sign-in due at `now`.
+async fn send_what_waited(
+    store: &Store,
+    account: &AccountId,
+    now: jiff::Timestamp,
+) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::outbox::unpark(&mut write, account, now).await?;
+    write.commit().await?;
+    Ok(())
 }
 
 /// Which account to add, as the command line or the window named it: the address, and the answers
@@ -506,39 +645,12 @@ pub async fn add_receiving(
         AuthPlan::OAuth { issuer, scopes } => {
             match client_for(issuer, environment, saved).zip(signed) {
                 Some(((client, typed), credential)) => {
-                    // Incoming and outgoing share this one OAuth credential: the scopes cover IMAP and
-                    // SMTP together, and storing it twice would mean refreshing it twice.
-                    secrets
-                        .set(
-                            &mail_auth::Entry::new(&account, mail_auth::Slot::IncomingPassword),
-                            &credential,
-                        )
-                        .await?;
-                    // A Graph token kept from an earlier sign-in is let go of: it is renewed by itself,
-                    // with a refresh token this client may not be the one to spend, and would be
-                    // refused however often the person signed in.
-                    if plan.outgoing == Outgoing::Graph {
-                        secrets
-                            .delete(&mail_auth::Entry::new(
-                                &account,
-                                mail_auth::Slot::OutgoingPassword,
-                            ))
-                            .await?;
-                    }
+                    file_sign_in(store, secrets, &account, &plan, &credential, now).await?;
                     // Minted now rather than at the first send, so a permission the tenant withheld
                     // is reported while the user is still at the setup command — not hours later as
                     // a draft that will not leave.
                     let graph = if plan.outgoing == Outgoing::Graph {
-                        let reach = tokens::GraphReach::of(&plan);
-                        Some(
-                            match graph_token(account.clone(), &client, reach, secrets, now).await {
-                                Ok(()) if reach == tokens::GraphReach::ReadAndSend => {
-                                    GraphSetup::ReadAndSend
-                                }
-                                Ok(()) => GraphSetup::SendOnly,
-                                Err(why) => GraphSetup::Refused(why.to_string()),
-                            },
-                        )
+                        Some(graph_setup(account.clone(), &client, &plan, secrets, now).await)
                     } else {
                         None
                     };
@@ -688,11 +800,21 @@ fn kept_on_imap(
         )
         .expected_caps;
         return mail_domain::presets::Preset {
-            plan: stored,
+            plan: with_current_scopes(stored, mail_domain::providers::microsoft()),
             expected_caps,
         };
     }
     found
+}
+
+/// `plan`, asking for what `provider`'s row says an account of its shape signs in with now, not
+/// what it said when the account was added: a permission added since is granted by signing in
+/// again, and one taken out is no longer asked for.
+pub(crate) fn with_current_scopes(mut plan: AccountPlan, provider: &Provider) -> AccountPlan {
+    if let AuthPlan::OAuth { scopes, .. } = &mut plan.auth {
+        *scopes = mail_domain::presets::scopes_for(provider, &plan.incoming, &plan.outgoing);
+    }
+    plan
 }
 
 /// A preset's capabilities as an account is stored with them: an expectation, never an
@@ -745,18 +867,42 @@ pub fn oauth_client(
     client_for(issuer, env, saved).map(|(client, _)| client)
 }
 
-/// Exchange the sign-in's refresh token for a Graph token and keep it as the outgoing credential.
-async fn graph_token(
+/// Mint `plan`'s Graph token and say what came of it. Only Microsoft's own no is a refusal: one
+/// that could not be asked is minted by the next pass, which says what stops it.
+async fn graph_setup(
     account: AccountId,
     client: &OAuthClient,
-    reach: tokens::GraphReach,
+    plan: &AccountPlan,
     secrets: &mail_auth::Vault,
     now: jiff::Timestamp,
-) -> Result<(), CoreError> {
-    tokens::graph_token(account, client, reach, secrets, now)
-        .await
-        .map(|_| ())
-        .map_err(CoreError::from)
+) -> GraphSetup {
+    let reach = GraphReach::of(plan);
+    let made = match reach {
+        GraphReach::ReadAndSend => GraphSetup::ReadAndSend,
+        GraphReach::Send => GraphSetup::SendOnly,
+    };
+    match tokens::graph_token(account, client, reach, secrets, now).await {
+        Ok(_) => made,
+        // A token endpoint that says why, other than to wait, has said no.
+        Err(
+            why @ (CredentialError::Exchange {
+                fault: ExchangeFault::Refused,
+                ..
+            }
+            | CredentialError::Exchange {
+                fault: ExchangeFault::Unreadable,
+                said: Some(_),
+                ..
+            }),
+        ) => GraphSetup::Refused {
+            reach,
+            why: why.to_string(),
+        },
+        Err(why) => {
+            log::warn!("the Graph token could not be minted yet: {why}");
+            made
+        }
+    }
 }
 
 /// Record a client typed in the environment in mailo's `oauth.json` ([`mail_auth::clients`]),

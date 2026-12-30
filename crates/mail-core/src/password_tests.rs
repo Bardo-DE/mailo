@@ -359,3 +359,79 @@ async fn token_endpoint(
     };
     (mail_auth::clients::registry_of(vec![client]), spent)
 }
+
+/// Microsoft's no to the Graph token of an account that reads through Graph is told as what it
+/// is: reading and sending are both refused, not sending alone.
+#[tokio::test]
+async fn a_refused_graph_token_says_what_it_refused() {
+    let (_dir, store) = mail_store::testing::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let (saved, _) = token_endpoint("another").await;
+    let signed = Credential::OAuth {
+        access: SecretText::new("access".to_owned()),
+        refresh: SecretText::new("refresh".to_owned()),
+        expires_at: now() + jiff::SignedDuration::from_hours(1),
+        granted: None,
+    };
+    let added = crate::account::add_receiving(
+        &store,
+        crate::account::Requested {
+            address: "me@firm.example",
+            manual: None,
+            microsoft: true,
+            graph: false,
+            receive: crate::account::Receive::Graph,
+        },
+        now(),
+        Credentials {
+            password: None,
+            saved: &saved,
+            secrets: &secrets,
+            environment: &Environment::default(),
+            on_url: &|url| panic!("asked for a browser: {url}"),
+            signed: Some(&signed),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            &added.outcome,
+            Outcome::SignedIn {
+                graph: Some(mail_logic::account::GraphSetup::Refused {
+                    reach: mail_domain::GraphReach::ReadAndSend,
+                    ..
+                }),
+                ..
+            }
+        ),
+        "{added:?}"
+    );
+    assert!(added.outcome.graph_refused().is_some(), "{added:?}");
+}
+
+/// Whichever way a browser sign-in was made, filing it keeps it and lets go of the Graph token
+/// an earlier one minted.
+#[tokio::test]
+async fn filing_a_sign_in_lets_go_of_the_graph_token_before_it() {
+    let (_dir, store) = mail_store::testing::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let account = mail_domain::id::account_id_from_uuid(uuid::Uuid::from_u128(7));
+    let mail_logic::account::Setup::Pop3(manual) = pop3(None) else {
+        panic!("a POP3 setup")
+    };
+    let mut plan = mail_domain::presets::manual_pop3("ada@example.test", &manual).plan;
+    plan.outgoing = mail_domain::Outgoing::Graph;
+    let graph = mail_auth::Entry::new(&account, mail_auth::Slot::OutgoingPassword);
+    let old = Credential::Password(SecretText::new("old".to_owned()));
+    secrets.set(&graph, &old).await.unwrap();
+    let signed = Credential::Password(SecretText::new("new".to_owned()));
+
+    crate::account::file_sign_in(&store, &secrets, &account, &plan, &signed, now())
+        .await
+        .unwrap();
+
+    assert!(secrets.get(&graph).await.is_err());
+    let incoming = mail_auth::Entry::new(&account, mail_auth::Slot::IncomingPassword);
+    assert_eq!(secrets.get(&incoming).await.unwrap(), signed);
+}

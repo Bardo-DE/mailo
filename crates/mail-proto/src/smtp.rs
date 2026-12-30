@@ -246,10 +246,19 @@ pub struct Open {
     pub mechanism: SaslMech,
 }
 
+/// What a session does once it has signed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Submit,
+    /// `QUIT`, with no envelope opened.
+    SignIn,
+}
+
 /// A submission client. It speaks one message, then `QUIT`, or leaves the connection open for
-/// the next ([`SmtpSession::open`]).
+/// the next ([`SmtpSession::open`]), or only signs in ([`SmtpSession::sign_in_only`]).
 pub struct SmtpSession {
     submission: Submission,
+    purpose: Purpose,
     phase: Phase,
     buf: Vec<u8>,
     extensions: EhloExtensions,
@@ -284,6 +293,7 @@ impl SmtpSession {
     pub fn new(submission: Submission) -> Self {
         Self {
             submission,
+            purpose: Purpose::Submit,
             phase: Phase::Greeting,
             buf: Vec::new(),
             extensions: EhloExtensions::default(),
@@ -292,6 +302,15 @@ impl SmtpSession {
             handed_over: false,
             envelope: None,
         }
+    }
+
+    /// A session that signs in and says `QUIT`, to find out whether the server takes the
+    /// sign-in. Nothing is sent: `submission`'s envelope is checked as [`SmtpSession::new`]'s is
+    /// and never given to the server, and what finishes it is the answer to the sign-in.
+    pub fn sign_in_only(submission: Submission) -> Self {
+        let mut session = Self::new(submission);
+        session.purpose = Purpose::SignIn;
+        session
     }
 
     /// A session that leaves the connection open once the server accepts the message, so that
@@ -376,6 +395,19 @@ impl SmtpSession {
             Ok(outcome) => outcome,
             Err(err) => return self.fail(err),
         };
+        // Signed in, and that was all that was asked.
+        if self.purpose == Purpose::SignIn
+            && matches!(
+                outcome,
+                Outcome::Continue {
+                    next: Phase::MailFrom,
+                    ..
+                }
+            )
+        {
+            self.phase = Phase::Quit(reply_text(&reply));
+            return Progress::Need(vec![IoNeed::Write(cmd("QUIT")), IoNeed::Read]);
+        }
         self.apply(outcome)
     }
 
@@ -1712,6 +1744,46 @@ mod tests {
     use super::*;
 
     const PASSWORD: &str = "s3cr3t-password";
+
+    /// The check of a sign-in ends at the sign-in: no `MAIL FROM`, and a refusal is one.
+    #[test]
+    fn a_sign_in_only_session_sends_no_envelope() {
+        for (answer, taken) in [("235 ok\r\n", true), ("535 no\r\n", false)] {
+            let mut session = SmtpSession::sign_in_only(submission(""));
+            let mut written = Vec::new();
+            let mut progress = session.start();
+            let mut replies = [
+                "220 hi\r\n",
+                "250-smtp.example\r\n250 AUTH PLAIN\r\n",
+                answer,
+                "221 bye\r\n",
+            ]
+            .into_iter();
+            let done = loop {
+                match progress {
+                    Progress::Need(needs) => {
+                        for need in needs {
+                            if let IoNeed::Write(bytes) = need {
+                                written.push(String::from_utf8(bytes).unwrap());
+                            }
+                        }
+                        let reply = replies.next().unwrap();
+                        progress = session.feed(IoReady::Bytes(reply.into()));
+                    }
+                    Progress::Done(_) => break true,
+                    Progress::Failed(why) => {
+                        assert!(matches!(why, ProtoError::AuthRejected(_)), "{why:?}");
+                        break false;
+                    }
+                }
+            };
+            assert_eq!(done, taken);
+            assert!(
+                written.iter().all(|line| !line.starts_with("MAIL")),
+                "{written:?}"
+            );
+        }
+    }
 
     fn submission(message: &str) -> Submission {
         Submission {

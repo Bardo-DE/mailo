@@ -129,6 +129,9 @@ pub enum Pause {
     Unreachable,
     /// The server asked to be left alone, and named how long.
     Throttled,
+    /// The keyring this computer keeps the sign-in in is locked or does not answer. No server
+    /// was asked.
+    Keyring,
     /// The server answered that it could not serve us now.
     ServerBusy {
         /// The server's own words for it, when it gave any, fit to show ([`Pause::busy`]).
@@ -438,7 +441,7 @@ fn failed(
     // lengthens the lockout.
     let ceiling = match pause {
         Pause::Throttled => Duration::MAX,
-        Pause::Unreachable | Pause::ServerBusy { .. } => BACKOFF_CEILING,
+        Pause::Unreachable | Pause::Keyring | Pause::ServerBusy { .. } => BACKOFF_CEILING,
     };
     let wait = |wait: Duration| {
         let until = later(now, wait);

@@ -28,7 +28,7 @@ use crate::runtime::error::Logged;
 use crate::runtime::{IDLE_REARM, RuntimeError, Woke};
 use jiff::Timestamp;
 use mail_auth::OAuthClient;
-use mail_auth::tokens::{self, GraphReach};
+use mail_auth::tokens;
 use mail_auth::{Credential, SecretText};
 use mail_backends::graph::GraphError;
 use mail_backends::graph::relay::{
@@ -37,6 +37,7 @@ use mail_backends::graph::relay::{
 };
 use mail_domain::AccountId;
 use mail_domain::AccountPlan;
+use mail_domain::GraphReach;
 use mail_net::time::Clock;
 use mail_store::account::{GraphPush, Registered, Subscribed};
 use mail_store::{Store, StoreError};

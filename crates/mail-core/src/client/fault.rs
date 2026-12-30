@@ -27,7 +27,7 @@ pub enum Fault {
     InlineImagesTooBig,
     /// The draft is on its way out; what goes out was frozen when it was sent.
     DraftOnItsWay,
-    /// The incoming server was reached and would not take the sign-in.
+    /// A server, incoming or for sending, was reached and would not take the sign-in.
     SignInRefused,
     /// The incoming server could not be reached to try the sign-in.
     ServerUnreachable,
@@ -121,7 +121,9 @@ impl From<CoreError> for CallError {
             CoreError::Draft(DraftError::NotAnInlineImage { .. }) => Fault::NotAnInlineImage,
             CoreError::Draft(DraftError::InlineImagesTooBig { .. }) => Fault::InlineImagesTooBig,
             CoreError::Draft(DraftError::OnItsWay) => Fault::DraftOnItsWay,
-            CoreError::Sync(SyncError::SignInRefused { .. }) => Fault::SignInRefused,
+            CoreError::Sync(SyncError::SignInRefused { .. } | SyncError::SendingRefused { .. }) => {
+                Fault::SignInRefused
+            }
             CoreError::Sync(SyncError::ServerUnreachable { .. }) => Fault::ServerUnreachable,
             CoreError::Vault(why)
                 if matches!(

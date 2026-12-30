@@ -21,6 +21,6 @@ mod vault;
 pub use clients::{ClientRegistry, OAuthClient};
 pub use credential::{Credential, NotASignIn, SecretText};
 pub use error::{CredentialError, ExchangeFault, KeyKind, SecretTrouble, UnusableCredential};
-pub use loopback::LoopbackError;
+pub use loopback::{Declined, LoopbackError};
 pub use tokens::{AfterRefusal, Held, OAuthTokens, Token, TokenSource};
 pub use vault::{Entry, Error as VaultError, SERVICE, Slot, Vault, off_runtime};

@@ -14,6 +14,26 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use url::Url;
 
+/// What an account uses Microsoft Graph for, which decides what its Graph token has to be good
+/// for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphReach {
+    /// Sending only: an account that reads over IMAP.
+    Send,
+    /// Reading and sending: an account whose plan says [`Incoming::Graph`].
+    ReadAndSend,
+}
+
+impl GraphReach {
+    /// What `plan` uses Graph for.
+    pub fn of(plan: &AccountPlan) -> Self {
+        match plan.incoming {
+            Incoming::Graph => GraphReach::ReadAndSend,
+            _ => GraphReach::Send,
+        }
+    }
+}
+
 /// Everything the user configured about an account. Persisted as JSON in `accounts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountPlan {

@@ -16,11 +16,13 @@
 //! The blobs nothing names any more are swept after the store's grace period. Nothing on the
 //! server is touched, and keys and certificates stay: they are the user's, not the account's.
 
+use crate::contacts::sources::secret_key;
 use crate::runtime::turn::turn;
 use mail_logic::account::RemoveError;
 
 use mail_domain::AccountId;
 use mail_store::Store;
+use mail_store::contact::SourceKind;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -67,6 +69,25 @@ async fn remove_within(
         .await
         .map_err(|_| RemoveError::Sending)?
         .map_err(|e| RemoveError::Store(e.to_string()))?;
+    // The passwords of the address books added under it are kept under their own ids, which
+    // nothing names once their rows go with the account's.
+    let sources = {
+        let mut read = store.read().await.map_err(failed)?;
+        mail_store::contact::sources(&mut read)
+            .await
+            .map_err(failed)?
+    };
+    for source in sources {
+        if !matches!(&source.kind, SourceKind::Server { account: Some(owner), .. } if *owner == account)
+        {
+            continue;
+        }
+        let key = secret_key(&source.id).map_err(|e| RemoveError::Store(e.to_string()))?;
+        match secrets.delete(&key).await {
+            Ok(()) | Err(mail_auth::VaultError::NotFound) => {}
+            Err(e) => return Err(RemoveError::Keyring(e.to_string())),
+        }
+    }
     secrets
         .delete_account(&account)
         .await

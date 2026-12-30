@@ -238,6 +238,13 @@ fn each_failure_says_what_kind_of_wait_it_asks_for() {
             Pause::Throttled,
         ),
         (
+            "a locked keyring, which is no server's doing",
+            RuntimeError::Credential(mail_auth::CredentialError::Vault(
+                mail_auth::VaultError::Locked,
+            )),
+            Pause::Keyring,
+        ),
+        (
             "greylisting",
             proto(ProtoError::Refused {
                 kind: Refusal::Transient,

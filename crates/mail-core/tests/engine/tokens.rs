@@ -969,3 +969,44 @@ async fn a_token_due_for_two_at_once_is_renewed_once() {
         other => panic!("{other:?}"),
     }
 }
+
+/// The source `mailo watch` holds lives for days, and others are built beside it over the same
+/// vault: what one renews, or a sign-in made meanwhile files, is taken from the vault. The
+/// refresh token it was built with is not spent again, and nothing newer is written over.
+#[tokio::test]
+async fn a_source_takes_what_was_kept_since_before_spending_its_own() {
+    let (registration, asked) = token_endpoint(vec![issued("second", Some("r2"))]).await;
+    let old = token("first", "r1", t0() - minutes(1));
+    let secrets = secrets(&old);
+    let source = |held: &Held| {
+        OAuthTokens::new(
+            acct_account(),
+            &plan(1),
+            registration.clone(),
+            secrets.clone(),
+            held.clone(),
+        )
+        .with_clock(Clock::at(t0()).now())
+    };
+    let (mine, theirs) = (Held::new(old.clone()), Held::new(old.clone()));
+    let (one, two) = (source(&mine), source(&theirs));
+
+    let (first, second) = tokio::join!(one.ahead(Token::Incoming), two.ahead(Token::Incoming));
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(asked.lock().unwrap().len(), 1, "one spend between them");
+    assert_eq!(mine.current(), theirs.current());
+
+    let signed = token("signed-in", "r3", t0() + minutes(60));
+    let entry = key(mail_auth::Slot::IncomingPassword);
+    secrets.set(&entry, &signed).await.unwrap();
+    let after = one.after_refusal(Token::Incoming).await.unwrap();
+
+    assert!(
+        matches!(after, mail_auth::AfterRefusal::TryAgain),
+        "{after:?}"
+    );
+    assert_eq!(mine.current(), signed);
+    assert_eq!(secrets.get(&entry).await.unwrap(), signed);
+    assert_eq!(asked.lock().unwrap().len(), 1, "nothing was spent");
+}

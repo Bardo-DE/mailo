@@ -10,13 +10,13 @@ use crate::runtime::sending::Login;
 use crate::runtime::wanted::Wanted;
 use crate::runtime::{Logged, RuntimeError, Searched, SyncReport};
 use jiff::{SignedDuration, Timestamp};
-use mail_auth::tokens::{GraphReach, graph_token};
+use mail_auth::tokens::graph_token;
 use mail_auth::{ClientRegistry, Held, TokenSource, UnusableCredential, Vault};
 use mail_backends::AutoReply;
 use mail_backends::graph::Graph;
 use mail_domain::{
-    AccountCaps, AccountId, AccountPlan, AuthPlan, Filter, MailboxRef, MessageId, RemoteRef,
-    Vacation, WatchMode, presets::graph_poll_every,
+    AccountCaps, AccountId, AccountPlan, AuthPlan, Filter, GraphReach, MailboxRef, MessageId,
+    RemoteRef, Vacation, WatchMode, presets::graph_poll_every,
 };
 use mail_store::{Store, StoreError, folder};
 use std::sync::Arc;

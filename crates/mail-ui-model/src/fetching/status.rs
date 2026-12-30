@@ -147,7 +147,7 @@ fn trouble_rank(link: &Link) -> Option<u8> {
             ..
         } => Some(3),
         Link::Waiting {
-            why: Pause::ServerBusy { .. },
+            why: Pause::Keyring | Pause::ServerBusy { .. },
             ..
         } => Some(2),
         Link::Waiting {
@@ -175,6 +175,7 @@ fn trouble(link: &Link, zone: &jiff::tz::TimeZone, clock: HourCycle) -> StatusLi
             let what = match why {
                 Pause::Unreachable => "Offline".to_owned(),
                 Pause::Throttled => "Slowing down".to_owned(),
+                Pause::Keyring => copy::status::KEYRING_LOCKED.to_owned(),
                 Pause::ServerBusy { said: None } => "Server busy".to_owned(),
                 Pause::ServerBusy { said: Some(said) } => copy::status::server_said(said),
             };

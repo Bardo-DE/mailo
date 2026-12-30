@@ -486,6 +486,35 @@ async fn a_failure_the_person_must_answer_parks_the_entry_for_a_day_without_a_ne
     );
 }
 
+/// Signing in is what a parked entry waited for. One backed off before it was parked is parked
+/// all the same; one never tried keeps its time, as a message to be sent later does.
+#[tokio::test]
+async fn signing_in_makes_what_was_parked_due_and_nothing_else() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let (_, messages) = thread_of(&store, &ada, 1, 2).await;
+    let parked = queue_read(&store, &ada, &messages[..1], Vec::new(), None, 1_000).await;
+    let later = queue_read(&store, &ada, &messages[1..], Vec::new(), None, 9_000_000).await;
+    let failed = |retry| Settle::Failed {
+        reason: "token revoked".to_owned(),
+        retry,
+    };
+    settle_as(&store, parked, failed(Retry::Now), 2_000).await;
+    settle_as(&store, parked, failed(Retry::NeedsReauth), 10_000).await;
+
+    committed!(store, w => unpark(&mut w, &ada, at(20_000)).await.unwrap());
+
+    let mut read = store.read().await.unwrap();
+    let due: Vec<_> = due(&mut read, &ada, at(20_000))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect();
+    assert_eq!(due, vec![parked]);
+    let waits = get(&mut read, later).await.unwrap().unwrap();
+    assert_eq!(waits.next_attempt, at(9_000_000));
+}
+
 #[tokio::test]
 async fn a_refusal_for_good_puts_back_the_undo_and_drops_the_entry() {
     let (_dir, store, ada, _identity) = setup().await;

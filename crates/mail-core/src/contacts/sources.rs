@@ -163,13 +163,7 @@ impl ContactOps<'_> {
         let owner = owner_of(&accounts, account)?;
         crate::sync::unpaused(&roster, &owner.id)?;
         let start = parse_url(url)?;
-        let found = find(mail, Some(owner), &owner.id, user, &start).await?;
         let listed = contact::sources(&mut mail.store().read().await?).await?;
-        let kind = SourceKind::Server {
-            url: start.to_string(),
-            account: Some(owner.id.clone()),
-            login: user.map(str::to_owned),
-        };
         // The same address again, or one of its books: the source that keeps it already.
         let mut id = None;
         for source in &listed {
@@ -179,6 +173,22 @@ impl ContactOps<'_> {
                 id = Some(source.id.clone());
             }
         }
+        if id.is_none() {
+            id = contact::book(&mut mail.store().read().await?, start.as_str())
+                .await?
+                .and_then(|held| held.source);
+        }
+        // A server not kept yet has no password here: another's is never tried on it.
+        let kept = match &id {
+            Some(id) => server_keys(id, Some(&owner.id))?,
+            None => Vec::new(),
+        };
+        let found = find(mail, Some(owner), &kept, user, &start).await?;
+        let kind = SourceKind::Server {
+            url: start.to_string(),
+            account: Some(owner.id.clone()),
+            login: user.map(str::to_owned),
+        };
         for (book, _) in &found {
             if id.is_none() {
                 id = contact::book(&mut mail.store().read().await?, book)
@@ -187,6 +197,14 @@ impl ContactOps<'_> {
             }
         }
         let source = new_source(id.unwrap_or_else(new_id), kind);
+        // Kept once the server has taken it.
+        if user.is_some()
+            && let Some(password) = typed_password(mail)
+        {
+            mail.vault()
+                .set(&secret_key(&source.id)?, &password)
+                .await?;
+        }
         let mut write = mail.store().write().await?;
         contact::put_source(&mut write, &source).await?;
         for (url, name) in found {
@@ -218,7 +236,8 @@ impl ContactOps<'_> {
     }
 
     /// Add the CardDAV server at `url` on its own, signed in to as `user`. Nothing is kept
-    /// unless an address book is found there with that password.
+    /// unless an address book is found there with that password. A server kept already at that
+    /// address under that login is given the password instead.
     pub async fn add_server(
         &self,
         url: &str,
@@ -233,14 +252,27 @@ impl ContactOps<'_> {
         if found.is_empty() {
             return Err(ContactError::NoBook.into());
         }
-        let source = new_source(
-            new_id(),
-            SourceKind::Server {
-                url: start.to_string(),
-                account: None,
-                login: Some(user.to_owned()),
+        let there = contact::sources(&mut mail.store().read().await?)
+            .await?
+            .into_iter()
+            .find(|source| {
+                matches!(&source.kind, SourceKind::Server { url, login, .. }
+                    if *url == start.to_string() && login.as_deref() == Some(user))
+            });
+        let source = match there {
+            Some(held) => Source {
+                enabled: true,
+                ..held
             },
-        );
+            None => new_source(
+                new_id(),
+                SourceKind::Server {
+                    url: start.to_string(),
+                    account: None,
+                    login: Some(user.to_owned()),
+                },
+            ),
+        };
         let key = secret_key(&source.id)?;
         mail.vault()
             .set(&key, &Credential::Password(password))
@@ -298,17 +330,23 @@ pub async fn remove(
             ..
         } = &source.kind
     {
-        // Books added under one account share its contacts password.
-        let shared = account.is_some() && listed.iter().any(|other| {
-            other.id != *id
-                && matches!(&other.kind, SourceKind::Server { account: theirs, login: Some(_), .. }
-                        if theirs == account)
-        });
-        if !shared {
-            let key = match account {
-                Some(account) => mail_auth::Entry::new(account, mail_auth::Slot::ContactsPassword),
-                None => secret_key(id)?,
-            };
+        let mut keys = vec![secret_key(id)?];
+        // A password may be kept under the account, for every source added under it that has
+        // none of its own: it goes with the last of them.
+        if let Some(account) = account {
+            let shared = listed.iter().any(|other| {
+                other.id != *id
+                    && matches!(&other.kind, SourceKind::Server { account: Some(theirs), login: Some(_), .. }
+                            if theirs == account)
+            });
+            if !shared {
+                keys.push(mail_auth::Entry::new(
+                    account,
+                    mail_auth::Slot::ContactsPassword,
+                ));
+            }
+        }
+        for key in keys {
             match secrets.delete(&key).await {
                 Ok(()) | Err(mail_auth::VaultError::NotFound) => {}
                 Err(error) => return Err(error.into()),
@@ -431,8 +469,18 @@ pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-/// Where the password of a source with no account is kept: under its own id.
-fn secret_key(id: &str) -> Result<mail_auth::Entry, CoreError> {
+/// Where a server source's password is looked for: under its own id, and then, for one added
+/// under `account`, under the account, where earlier versions of mailo kept it.
+fn server_keys(id: &str, account: Option<&AccountId>) -> Result<Vec<mail_auth::Entry>, CoreError> {
+    let mut keys = vec![secret_key(id)?];
+    keys.extend(
+        account.map(|account| mail_auth::Entry::new(account, mail_auth::Slot::ContactsPassword)),
+    );
+    Ok(keys)
+}
+
+/// Where a server source's password is kept: under its own id.
+pub(crate) fn secret_key(id: &str) -> Result<mail_auth::Entry, CoreError> {
     let key = uuid::Uuid::parse_str(id).map_err(|_| CoreError::from(ContactError::NoSource))?;
     Ok(mail_auth::Entry::new(
         &mail_domain::id::account_id_from_uuid(key),
@@ -514,13 +562,11 @@ fn presenting(credential: Credential, username: String) -> Login {
 async fn find(
     mail: &Mail,
     owner: Option<&Configured>,
-    key: &AccountId,
+    kept: &[mail_auth::Entry],
     user: Option<&str>,
     start: &url::Url,
 ) -> Result<Vec<(String, Option<String>)>, CoreError> {
-    // `MAILO_PASSWORD` is the command line's way to give a password, kept from then on.
-    let typed = mail.environment().password.as_deref();
-    let login = login_for(mail, owner, key, user, typed).await?;
+    let login = login_for(mail, owner, kept, user, typed_password(mail)).await?;
     let found = dav(start, login)?
         .find(start.as_str())
         .await
@@ -529,6 +575,15 @@ async fn find(
         .into_iter()
         .map(|book| (book.url, book.name))
         .collect())
+}
+
+/// `MAILO_PASSWORD`, the command line's way to give a password, when it is set to one.
+fn typed_password(mail: &Mail) -> Option<Credential> {
+    mail.environment()
+        .password
+        .as_deref()
+        .filter(|password| !password.is_empty())
+        .map(|password| Credential::Password(SecretText::new(password.to_owned())))
 }
 
 /// The account a source is under, as configured now.
@@ -560,12 +615,9 @@ async fn sync_source(mail: &Mail, source: &Source) -> Result<Vec<BookSync>, Core
                 Some(account) => Some(configured(mail, account).await?),
                 None => None,
             };
-            let key = match account {
-                Some(account) => account.clone(),
-                None => secret_key(&source.id)?.account().clone(),
-            };
+            let kept = server_keys(&source.id, account.as_ref())?;
             let start = parse_url(url)?;
-            let signed = login_for(mail, owner.as_ref(), &key, login.as_deref(), None).await?;
+            let signed = login_for(mail, owner.as_ref(), &kept, login.as_deref(), None).await?;
             let server = dav(&start, signed)?;
             let books = match held.is_empty() {
                 false => held,
@@ -773,14 +825,14 @@ pub(crate) async fn account_credential(
 
 /// How to sign in to a CardDAV server.
 ///
-/// With a login of its own, a password kept under `key`: `typed` when one is given, which is then
-/// kept, else the one kept before. Without a login, `owner`'s own credential.
+/// With a login of its own, a password: `typed` when one is given, else the first one kept in
+/// `kept`. Nothing is stored here. Without a login, `owner`'s own credential.
 async fn login_for(
     mail: &Mail,
     owner: Option<&Configured>,
-    key: &AccountId,
+    kept: &[mail_auth::Entry],
     login: Option<&str>,
-    typed: Option<&str>,
+    typed: Option<Credential>,
 ) -> Result<Login, CoreError> {
     let Some(login) = login else {
         let owner = owner.ok_or(CoreError::from(AccountError::Gone))?;
@@ -792,33 +844,32 @@ async fn login_for(
             credential => Ok(presenting(credential, owner.plan.username())),
         };
     };
-    let secrets = mail.vault();
-    let entry = mail_auth::Entry::new(key, mail_auth::Slot::ContactsPassword);
-    if let Some(password) = typed.filter(|password| !password.is_empty()) {
-        let credential = Credential::Password(SecretText::new(password.to_owned()));
-        secrets.set(&entry, &credential).await?;
+    if let Some(credential) = typed {
         return Ok(presenting(credential, login.to_owned()));
     }
-    let none = || {
-        CoreError::from(AccountError::NoServicePassword {
-            login: login.to_owned(),
-        })
-    };
-    match secrets.get(&entry).await {
-        Ok(credential @ Credential::Password(_)) => Ok(presenting(credential, login.to_owned())),
-        Ok(_) => Err(none()),
-        // A keyring that did not answer may hold the password: it is waited for, not asked for
-        // again.
-        Err(error) => Err(match mail_auth::SecretTrouble::of_vault(&error) {
-            mail_auth::SecretTrouble::Unreachable(why) => {
-                CoreError::from(AccountError::KeyringUnreachable {
-                    address: login.to_owned(),
-                    why,
-                })
+    let secrets = mail.vault();
+    for entry in kept {
+        match secrets.get(entry).await {
+            Ok(credential @ Credential::Password(_)) => {
+                return Ok(presenting(credential, login.to_owned()));
             }
-            mail_auth::SecretTrouble::Absent => none(),
-        }),
+            Ok(_) => break,
+            // A keyring that did not answer may hold the password: it is waited for, not asked
+            // for again.
+            Err(error) => match mail_auth::SecretTrouble::of_vault(&error) {
+                mail_auth::SecretTrouble::Unreachable(why) => {
+                    return Err(CoreError::from(AccountError::KeyringUnreachable {
+                        address: login.to_owned(),
+                        why,
+                    }));
+                }
+                mail_auth::SecretTrouble::Absent => {}
+            },
+        }
     }
+    Err(CoreError::from(AccountError::NoServicePassword {
+        login: login.to_owned(),
+    }))
 }
 
 #[cfg(test)]
@@ -876,6 +927,53 @@ mod tests {
         ));
         let mut read = store.read().await.unwrap();
         assert!(contact::sources(&mut read).await.unwrap().is_empty());
+    }
+
+    /// Two servers under one account keep a password each, and the one an earlier version kept
+    /// under the account is read after a source's own, and goes with the last of them.
+    #[tokio::test]
+    async fn each_server_under_an_account_has_a_password_of_its_own() {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(), "ada@example.test").await;
+        let secrets = mail_auth::Vault::in_memory();
+        let password = Credential::Password(SecretText::new("secret".to_owned()));
+        let shared = mail_auth::Entry::new(&account(), mail_auth::Slot::ContactsPassword);
+        secrets.set(&shared, &password).await.unwrap();
+        let sources = ["https://one.example.test/", "https://two.example.test/"].map(|url| {
+            new_source(
+                new_id(),
+                SourceKind::Server {
+                    url: url.to_owned(),
+                    account: Some(account()),
+                    login: Some("ada".to_owned()),
+                },
+            )
+        });
+        for source in &sources {
+            let keys = server_keys(&source.id, Some(&account())).unwrap();
+            assert_eq!(keys, vec![secret_key(&source.id).unwrap(), shared.clone()]);
+            secrets.set(&keys[0], &password).await.unwrap();
+            let mut write = store.write().await.unwrap();
+            contact::put_source(&mut write, source).await.unwrap();
+            write.commit().await.unwrap();
+        }
+        let [one, two] = sources;
+        let has = async |key: mail_auth::Entry| secrets.get(&key).await.is_ok();
+
+        let target = Target::Source(one.id.clone());
+        remove(&store, &secrets, &target, OnRemove::Keep)
+            .await
+            .unwrap();
+        assert!(!has(secret_key(&one.id).unwrap()).await);
+        assert!(has(secret_key(&two.id).unwrap()).await);
+        assert!(has(shared.clone()).await);
+
+        let target = Target::Source(two.id.clone());
+        remove(&store, &secrets, &target, OnRemove::Keep)
+            .await
+            .unwrap();
+        assert!(!has(secret_key(&two.id).unwrap()).await);
+        assert!(!has(shared.clone()).await);
     }
 
     fn account() -> AccountId {
