@@ -109,14 +109,18 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
     let ada = testing::id("ada");
     let store = Store::open(&path).await.unwrap();
     testing::add(&store, &ada, "ada@example.test").await;
+    let kept = testing::id("grace");
+    testing::add(&store, &kept, "grace@example.test").await;
     // Put back to how the version before `server_owed` left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP TABLE server_owed; \
          CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
          INSERT INTO vacation_off (account) VALUES ('{}'); \
+         INSERT INTO vacation (account, vacation, updated_at) VALUES ('{}', '{{}}', 0); \
          PRAGMA user_version = {}",
         ada.as_str(),
+        kept.as_str(),
         migrate::LATEST - 1
     )))
     .execute(write.connection())
@@ -131,6 +135,18 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
         .await
         .unwrap();
     assert!(owed.is_some_and(|owed| owed.refused.is_none()));
+    assert_eq!(
+        crate::owed::owed(&mut read, &kept, ServerCopy::Reply)
+            .await
+            .unwrap(),
+        None,
+        "one that is on is not said to be owed"
+    );
+    // The server may be running either, so neither is let go of as one it never had.
+    for account in [&ada, &kept] {
+        let taken = crate::owed::ever_taken(&mut read, account, ServerCopy::Reply);
+        assert!(taken.await.unwrap(), "{account}");
+    }
     assert_eq!(
         crate::owed::owed(&mut read, &ada, ServerCopy::Rules)
             .await

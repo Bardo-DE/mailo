@@ -110,11 +110,11 @@ pub struct Queued<'a> {
 
 /// Queues an entry, due at once, with the messages it acts on and the changes it makes pending on
 /// them. A new upload of a draft takes the place of those of it still queued, and inherits their
-/// backoff, so a server that refuses uploads is not asked again at every autosave. Its sending
+/// backoff and their wait for the person, so a server that refuses uploads is not asked again at every autosave. Its sending
 /// takes their place too: what is sent is no draft.
 /// [`StoreError::Conflict`] when a draft, message, blob or account it names is not stored.
 pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, StoreError> {
-    let (mut attempts, mut next_attempt) = (0_u32, new.now);
+    let (mut attempts, mut next_attempt, mut parked) = (0_u32, new.now, 0_i64);
     let sent = match new.intent {
         RemoteIntent::Send { draft, .. } => Some(*draft),
         _ => None,
@@ -132,6 +132,7 @@ pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, St
                     codec::instant_from(row.try_get("next_attempt")?)
                         .map_err(unreadable("outbox next attempt"))?,
                 );
+                parked = parked.max(row.try_get("parked")?);
             }
             sqlx::query(SUPERSEDE)
                 .bind(row.try_get::<i64, _>("id")?)
@@ -153,6 +154,7 @@ pub async fn enqueue(write: &mut Write, new: &Queued<'_>) -> Result<OutboxId, St
         .bind(new.forward.map(|id| codec::id_blob(id.as_uuid())))
         .bind(i64::from(attempts))
         .bind(codec::millis(next_attempt))
+        .bind(parked)
         .bind(codec::millis(new.now))
         .bind(to_json("outbox undo", new.undo)?)
         .execute(write.connection())

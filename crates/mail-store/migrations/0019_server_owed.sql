@@ -14,7 +14,11 @@ CREATE TABLE server_owed (
   PRIMARY KEY (account, what)
 ) STRICT;
 
--- A reply switched off here and not yet heard of is still owed. A reply kept by an older build
--- that its server never took left no record, so none is made up for it.
-INSERT INTO server_owed (account, what, change) SELECT account, 'reply', 1 FROM vacation_off;
+-- Whether the server took a reply kept or switched off before this table is not known. It may have
+-- it, so it counts as one that took one: a reply that may be running there is never let go of. One
+-- that is kept is not said to be owed; one switched off and not yet heard of is.
+INSERT INTO server_owed (account, what, change, taken) SELECT account, 'reply', 1, 1 FROM vacation;
+INSERT INTO server_owed (account, what, change, taken)
+SELECT account, 'reply', 2, 1 FROM vacation_off WHERE true
+ON CONFLICT (account, what) DO UPDATE SET change = 2;
 DROP TABLE vacation_off;

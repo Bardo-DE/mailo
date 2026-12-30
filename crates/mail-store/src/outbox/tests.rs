@@ -817,6 +817,28 @@ async fn an_undo_that_cannot_be_read_is_an_error_the_caller_sees_and_changes_not
     );
 }
 
+/// The draft edited again while its upload waits for a sign-in waits for the same sign-in.
+#[tokio::test]
+async fn a_new_upload_in_the_place_of_a_parked_one_is_due_once_signed_in() {
+    let (_dir, store, ada, identity) = setup().await;
+    let draft = fixture::draft(&ada, identity, "d", 1);
+    committed!(store, w => draft::put(&mut w, &draft).await.unwrap());
+    let old = enqueue_keep(&store, &ada, draft.id, 5_000).await;
+    let failed = |retry| Settle::Failed {
+        reason: "refused".to_owned(),
+        retry,
+    };
+    settle_as(&store, old, failed(Retry::Now), 5_000).await;
+    settle_as(&store, old, failed(Retry::NeedsReauth), 6_000).await;
+    let new = enqueue_keep(&store, &ada, draft.id, 7_000).await;
+
+    committed!(store, w => unpark(&mut w, &ada, at(8_000)).await.unwrap());
+
+    let mut read = store.read().await.unwrap();
+    let entry = get(&mut read, new).await.unwrap().unwrap();
+    assert_eq!(entry.next_attempt, at(8_000));
+}
+
 #[tokio::test]
 async fn a_new_upload_of_a_draft_takes_the_place_of_the_one_before_and_its_backoff() {
     let (_dir, store, ada, identity) = setup().await;

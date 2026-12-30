@@ -523,10 +523,10 @@ async fn a_password_only_the_sending_server_refuses_leaves_an_account_that_recei
     );
 }
 
-/// A server that could not be asked has refused nothing: the new password stays on an account
-/// that was here, and a new account is not kept.
+/// A sign-in that could not be tried changes nothing: an account that was here keeps the servers
+/// and the password it works with, and a new account is not kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_server_that_cannot_be_asked_leaves_the_new_password_in_place() {
+async fn a_server_that_cannot_be_asked_leaves_the_account_as_it_was() {
     let port = serve().await;
     // Bind and drop, so the port is one nobody answers on.
     let nobody = {
@@ -554,6 +554,10 @@ async fn a_server_that_cannot_be_asked_leaves_the_new_password_in_place() {
         .expect_err("nothing answers");
     assert_eq!(
         kept_password(&store, &secrets).await,
-        Credential::Password(SecretText::new("newer".to_owned()))
+        Credential::Password(SecretText::new("right".to_owned()))
     );
+    let accounts = crate::support::accounts(&store).await;
+    let kept = accounts.by_address("ada@example.test").unwrap();
+    let served = kept.plan.incoming.server().unwrap();
+    assert_eq!(served.port, port, "the server it works with");
 }

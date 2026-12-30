@@ -139,9 +139,8 @@ impl crate::mail::AccountOps<'_> {
     ///
     /// An account that is new and cannot be tried is not kept, so nobody is left with one that
     /// says "sign in again" and can only be removed. One that was already here stays as it was
-    /// `before`, its servers, user name and password, where the incoming server refused what it
-    /// was given; where the server could not be asked, the new ones stay, as they may well be
-    /// right. One whose password the incoming server takes is kept, whatever the server for
+    /// `before`, its servers, user name and password: a sign-in that failed, or could not be
+    /// tried, changes nothing. One whose password the incoming server takes is kept, whatever the server for
     /// sending says ([`Outcome::SendingRefused`]), and sends what waited for it.
     pub(crate) async fn tried(
         &self,
@@ -165,14 +164,12 @@ impl crate::mail::AccountOps<'_> {
                 added.outcome = Outcome::SendingRefused { host, why };
             }
             Err(failed) => {
-                let refused = matches!(failed, CoreError::Sync(SyncError::SignInRefused { .. }));
                 match before.0 {
-                    Some(held) if refused => {
+                    Some(held) => {
                         self.put_back(*held, now)
                             .await
                             .or_log("the account that could not sign in could not be put back");
                     }
-                    Some(_) => {}
                     None => {
                         self.remove(added.account)
                             .await
@@ -906,12 +903,18 @@ async fn graph_refused(
 ) -> Option<String> {
     match tokens::graph_token(account, client, reach, secrets, now).await {
         Ok(_) => None,
-        // Which answers are a no is the exchange's to tell (`mail_auth::oauth`).
+        // An answer that says why, in a code nobody listed, is a no too: one that asks to wait is
+        // `Unreachable`.
         Err(
-            why @ CredentialError::Exchange {
+            why @ (CredentialError::Exchange {
                 fault: ExchangeFault::Refused,
                 ..
-            },
+            }
+            | CredentialError::Exchange {
+                fault: ExchangeFault::Unreadable,
+                said: Some(_),
+                ..
+            }),
         ) => {
             let words = why.to_string();
             // An error always has words; were they all unprintable, they are still a refusal.
