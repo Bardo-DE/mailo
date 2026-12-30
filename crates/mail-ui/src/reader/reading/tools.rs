@@ -393,16 +393,13 @@ fn block_sender(
 }
 
 /// Open the composer on `what` for `thread`, from the ⋯ or ⌘K; a refusal (no list address, no
-/// body yet) is said in a toast.
+/// body yet) is the composer's to say.
 pub fn compose_on(shell: Signal<Shell>, thread: ThreadId, what: Composes) {
     let client = mail_ui_kit::live::client();
     // The peek ends before the composer opens: it writes the shell.
     let writes = Writes::On(shell.peek().shown_of(thread), what);
     spawn(async move {
-        match open_composer(&client, shell, writes).await {
-            Ok(()) => {}
-            Err(why) => tell(copy::toasts::not_opened(&why), Follow::Nothing),
-        }
+        open_composer(&client, shell, writes).await;
     });
 }
 

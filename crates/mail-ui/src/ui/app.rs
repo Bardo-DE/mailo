@@ -934,11 +934,7 @@ fn Opened(boot: Booted) -> Element {
                 // rather than at runtime.
                 let client = client.clone();
                 spawn(async move {
-                    #[expect(
-                        clippy::let_underscore_must_use,
-                        reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                    )]
-                    let _ = open_composer(&client, shell, Writes::New).await;
+                    open_composer(&client, shell, Writes::New).await;
                 });
             }
             Shortcut::Help => super::help::open_shortcuts(shell),
@@ -1239,6 +1235,7 @@ mod tests {
     use dioxus::core::VirtualDom;
     use dioxus::prelude::Modifiers;
     use mail_core::client::Client;
+    use mail_core::client::testing::seed;
 
     #[tokio::test]
     async fn the_first_run_offers_a_way_to_add_an_account() {
@@ -1401,6 +1398,42 @@ mod tests {
             async |_| holds().await,
         )
         .await;
+    }
+
+    /// A reply that cannot start says why, wherever it was asked for: the key goes through the
+    /// one door every button and menu does (`open_composer`).
+    #[tokio::test]
+    async fn a_reply_that_cannot_start_says_so() {
+        dispatching();
+        // An account with mail and no identity to answer it as.
+        let (store, _dir) = empty().await;
+        let account = seed::id("a");
+        seed::add_planned(
+            &store,
+            &account,
+            &seed::plan("me@example.test"),
+            Some(&seed::caps()),
+        )
+        .await;
+        let thread = seed::bare_thread(&store, &account).await;
+        seed::put(&store, &[seed::record(&account, thread, 1)]).await;
+        let mut dom = VirtualDom::new(App).with_root_context(crate::ui::fixtures::client(&store));
+        rebuild_settled(&mut dom).await;
+        press(&mut dom, "j", INSIDE_THE_SHELL);
+        settle_quiet(&mut dom).await;
+        press(&mut dom, "r", INSIDE_THE_SHELL);
+        let mut page = String::new();
+        for _ in 0..8 {
+            settle_quiet(&mut dom).await;
+            page = dioxus_ssr::render(&dom);
+            if page.contains("Couldn\u{2019}t start that message") {
+                break;
+            }
+        }
+        assert!(
+            page.contains("Couldn\u{2019}t start that message"),
+            "`r` did nothing and said nothing:\n{page}"
+        );
     }
 
     #[tokio::test]

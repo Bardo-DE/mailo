@@ -16,10 +16,9 @@ use keymap::StandardAction;
 use mail_domain::ThreadId;
 use mail_logic::mailbox_filter::for_role;
 use mail_ui_kit::bin::Bin;
-use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::view::{Bar, BarListing, Shell, Source};
-use mail_ui_model::copy::{menus, toasts};
+use mail_ui_model::copy::menus;
 use ui_components::prelude::Icon;
 
 /// What a command acts on: the window's shell, the list's pages and whether the sidebar is
@@ -224,11 +223,7 @@ impl Command for Compose {
         let shell = acts.shell;
         spawn(async move {
             let client = mail_ui_kit::live::client();
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a refusal is the composer's to say (`open_composer` logs it)"
-            )]
-            let _ = open_composer(&client, shell, Writes::New).await;
+            open_composer(&client, shell, Writes::New).await;
         });
         close(acts.shell);
     }
@@ -325,9 +320,7 @@ impl Command for ForwardAttached {
         let writes = Writes::On(shell.peek().shown_of(open), Composes::ForwardAttached);
         spawn(async move {
             let client = mail_ui_kit::live::client();
-            if let Err(why) = open_composer(&client, shell, writes).await {
-                tell(toasts::not_forwarded_as_attachment(&why), Follow::Nothing);
-            }
+            open_composer(&client, shell, writes).await;
         });
     }
 }

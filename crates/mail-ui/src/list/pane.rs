@@ -616,11 +616,7 @@ pub fn ThreadList(
         if let Some(draft) = found {
             spawn(async move {
                 let client = mail_ui_kit::live::client();
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                )]
-                let _ = open_composer(&client, shell, Writes::Draft(draft)).await;
+                open_composer(&client, shell, Writes::Draft(draft)).await;
             });
         }
     };
@@ -1094,12 +1090,7 @@ fn PlaceTools(
                 onclick: on_primary(move || {
                     spawn(async move {
                         let client = mail_ui_kit::live::client();
-                        // A refusal is the composer's to say (`open_composer` logs it).
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                        )]
-                        let _ = open_composer(&client, shell, Writes::New).await;
+                        open_composer(&client, shell, Writes::New).await;
                     });
                 }),
             }

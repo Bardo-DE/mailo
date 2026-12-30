@@ -125,11 +125,7 @@ pub fn on_thread(client: &Client, shell: Signal<Shell>, on: On, action: Shortcut
     };
     let writes = Writes::On(on, what);
     spawn(async move {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a refusal is the composer's to say (`open_composer` logs it)"
-        )]
-        let _ = open_composer(&client, shell, writes).await;
+        open_composer(&client, shell, writes).await;
     });
 }
 

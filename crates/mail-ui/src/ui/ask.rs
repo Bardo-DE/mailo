@@ -93,11 +93,7 @@ async fn reply(thread: ThreadId, window: Window) {
         mail_domain::On::Conversation(thread),
         mail_ui_kit::ops::Composes::Reply(mail_domain::ReplyScope::Sender),
     );
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "`open_composer` says why not, in the log, itself"
-    )]
-    let _ = mail_ui_kit::ops::open_composer(&client, window.shell, writes).await;
+    mail_ui_kit::ops::open_composer(&client, window.shell, writes).await;
 }
 
 /// As the window's own Archive does ([`mail_ui_kit::motion::act_kind`]): the row leaves, a toast

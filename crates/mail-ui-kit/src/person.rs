@@ -147,11 +147,7 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
                 // A refusal is the composer's to say (`write_to` logs it).
                 if let Some(recipient) = person.recipient() {
                     spawn(async move {
-                        #[expect(
-                            clippy::let_underscore_must_use,
-                            reason = "a refusal is the composer's to say (`write_to` logs it)"
-                        )]
-                        let _ = crate::ops::write_to(&client, shell, &[recipient]).await;
+                        crate::ops::write_to(&client, shell, &[recipient]).await;
                     });
                 }
             }

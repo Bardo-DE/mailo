@@ -97,11 +97,7 @@ fn press_on(client: &Client, mut shell: Signal<Shell>, on: On, pressed: Pressed,
     match composes(kind) {
         Some(what) => {
             spawn(async move {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "a refusal is the composer's to say (`open_composer` logs it)"
-                )]
-                let _ = open_composer(&client, shell, Writes::On(on, what)).await;
+                open_composer(&client, shell, Writes::On(on, what)).await;
             });
         }
         // A press on a picked row acts on everything picked, as one gesture. An op that needs

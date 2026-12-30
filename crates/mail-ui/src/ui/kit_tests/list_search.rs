@@ -9,6 +9,7 @@ use crate::ui::app::App;
 use crate::ui::fixtures::{Work, dispatching, rebuild_settled, type_into, work};
 use dioxus::core::{ElementId, NoOpMutations, VirtualDom};
 use mail_core::client::search::list_highlight;
+use mail_core::client::testing::{Store, seed};
 use mail_domain::*;
 use mail_ui_kit::debounce::QUIET;
 use mail_ui_kit::list_search::row_hit;
@@ -17,6 +18,7 @@ use mail_ui_kit::list_search::row_hit;
 struct Window {
     dom: VirtualDom,
     search: ElementId,
+    store: std::sync::Arc<Store>,
     _built: (tempfile::TempDir, ThreadId),
 }
 
@@ -51,6 +53,7 @@ async fn window() -> Window {
     Window {
         dom,
         search,
+        store,
         _built: (root, dana),
     }
 }
@@ -172,40 +175,52 @@ async fn half_a_word_once_the_box_is_still_puts_its_thread_first_marked() {
     assert!(!page.contains(TOP_RESULTS), "a strip of the one row");
 }
 
-/// The top results lead under their heading, and the matches follow newest first with no heading
-/// of their own: the order says it.
+/// Two matches are both in sight, so they are listed once, newest first, with no heading.
 #[tokio::test]
-async fn a_word_lists_newest_first_under_its_top_results() {
+async fn a_word_with_few_matches_lists_each_once_newest_first() {
     let mut window = window().await;
     let page = window
-        .typed("cursors", |page| page.contains(TOP_RESULTS))
+        .typed("cursors", |page| subjects(page).len() == 2)
         .await;
-    // The heading the matches once had, gone with its constant: the order says it.
-    assert!(!page.contains("Newest first"), "the list is headed");
-    let (_, rows) = page
+    assert!(!page.contains(TOP_RESULTS), "a strip over two rows");
+    assert_eq!(
+        subjects(&page),
+        [
+            "Notes from the sync review",
+            r#"Re: Re: Keyset <mark class="ds-mark">cursors</mark>, not offsets"#,
+        ]
+    );
+}
+
+/// Over more matches than are in sight the top results lead under their heading, and the matches
+/// follow newest first with no heading of their own: the order says it.
+#[tokio::test]
+async fn a_word_with_many_matches_leads_with_its_top_results() {
+    let mut window = window().await;
+    let account = seed::account_ids(&window.store).await.remove(0);
+    let mut mail = Vec::new();
+    for n in 0..12 {
+        let thread = seed::bare_thread(&window.store, &account).await;
+        let mut one = seed::record(&account, thread, 100 + n);
+        // The oldest is the best match, so the strip is not the first rows again.
+        one.subject = match n {
+            0 => "Quokka".to_owned(),
+            n => format!("Notes of day {n}, in which nobody at all saw the quokka"),
+        };
+        mail.push(one);
+    }
+    seed::put(&window.store, &mail).await;
+    let page = window
+        .typed("quokka", |page| page.contains(TOP_RESULTS))
+        .await;
+    let (over, rows) = page
         .split_once(TOP_RESULTS)
         .expect("the strip has its heading");
-    let plain = |rows: Vec<String>| -> Vec<String> {
-        rows.into_iter()
-            .map(|row| {
-                row.replace(r#"<mark class="ds-mark">"#, "")
-                    .replace("</mark>", "")
-            })
-            .collect()
-    };
-    let all = subjects(rows);
+    assert!(subjects(over).is_empty(), "a row over the strip's heading");
+    let rows = subjects(rows);
     assert!(
-        plain(all.clone()).ends_with(&[
-            "Notes from the sync review".to_owned(),
-            "Re: Re: Keyset cursors, not offsets".to_owned(),
-        ]),
-        "the matches, newest first, after the strip: {all:?}"
-    );
-    let strip = all;
-    assert_eq!(
-        strip.first().map(String::as_str),
-        Some(r#"Re: Re: Keyset <mark class="ds-mark">cursors</mark>, not offsets"#),
-        "the subject hit leads the strip, marked: {strip:?}"
+        rows.len() > mail_logic::search::TOP_LIMIT,
+        "the matches follow the strip: {rows:?}"
     );
 }
 

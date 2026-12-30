@@ -18,6 +18,9 @@ use super::source::Source;
 /// Top results the list and `mailo search` show above the date-ordered rows.
 pub const TOP_LIMIT: usize = 5;
 
+/// Matches a list shows at a glance: no more than this many need no strip to lift one out.
+pub const IN_SIGHT: usize = 2 * TOP_LIMIT;
+
 /// Mail ⌘K asks for: the top hit, and six rows under it.
 pub const QUICK_LIMIT: usize = 7;
 
@@ -148,10 +151,11 @@ pub struct Searched {
 impl Searched {
     /// The top results worth a strip of their own.
     ///
-    /// None when nothing free was typed (operators only), and none when the strip would repeat
+    /// None when nothing free was typed (operators only), none when every match is in sight
+    /// anyway, where the strip would only list the same mail twice, and none when it would repeat
     /// the first rows of the list in the same order: then it tells the reader nothing.
     pub fn top_results(&self) -> Vec<ThreadSummary> {
-        if !self.prepared.has_text() || self.top.is_empty() {
+        if !self.prepared.has_text() || self.top.is_empty() || self.rows.len() <= IN_SIGHT {
             return Vec::new();
         }
         let repeats = self.top.len() <= self.rows.len()

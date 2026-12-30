@@ -36,7 +36,9 @@ pub use group::{ActionHit, Command, MailHit, PersonHit, Results, Top};
 pub use highlight::{Hit, hit, marks, snippet};
 pub use index::message_index;
 pub use parsing::{Parsed, parse};
-pub use pipeline::{NEWEST_POOL, Prepared, QUICK_LIMIT, Searched, TOP_LIMIT, prepare, search_list};
+pub use pipeline::{
+    IN_SIGHT, NEWEST_POOL, Prepared, QUICK_LIMIT, Searched, TOP_LIMIT, prepare, search_list,
+};
 pub use ranking::{Affinity, MAX_BONUS, SenderStats, WEIGHTS, rank};
 pub use regex::{Extracted, compile, extract, hits as regex_hits};
 pub use source::{Source, first};

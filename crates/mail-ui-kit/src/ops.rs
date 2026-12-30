@@ -1,3 +1,4 @@
+use crate::motion::{Follow, tell};
 use crate::view::Shell;
 use dioxus::prelude::{ReadableExt, Signal, WritableExt};
 use mail_core::client::Client;
@@ -5,6 +6,7 @@ use mail_core::client::compose::{Answer, Quote};
 use mail_core::client::conversation::{mute_op, op_for, reply_target};
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_ui_model::copy::toasts;
 
 /// What opening a composer on this action means.
 ///
@@ -106,14 +108,10 @@ pub enum Writes {
     Draft(DraftId),
 }
 
-/// Open the composer on `what`. With no account to send from, a new message says so and offers
-/// Add Account (`no_account`); anything else that stops it goes to the log. The refusal comes
-/// back for a caller that says it somewhere of its own; `Ok` when the composer opened.
-pub async fn open_composer(
-    client: &Client,
-    mut shell: Signal<Shell>,
-    what: Writes,
-) -> Result<(), String> {
+/// Open the composer on `what`, or say why not: with no account to send from, a new message offers
+/// Add Account (`no_account`), and anything else that stops it is a toast. Said here, so no press
+/// that opens a composer can end in nothing at all.
+pub async fn open_composer(client: &Client, mut shell: Signal<Shell>, what: Writes) {
     let opened = match what {
         Writes::New => return write_to(client, shell, &[]).await,
         Writes::On(on, composes) => {
@@ -134,41 +132,32 @@ pub async fn open_composer(
         }
         Writes::Draft(id) => Shell::compose_id(shell, client, id).await,
     };
-    if let Err(why) = &opened {
+    if let Err(why) = opened {
         log::warn!("compose: {why}");
+        let said = match what {
+            Writes::On(_, Composes::ForwardAttached) => toasts::not_forwarded_as_attachment(&why),
+            Writes::New | Writes::On(..) | Writes::Draft(_) => toasts::not_opened(&why),
+        };
+        tell(said, Follow::Nothing);
     }
-    opened
 }
 
 /// Open the composer on a new message to `to`: a person's New Message, or none for the pencil.
-/// With no account to send from it says so and offers Add Account (`no_account`), as
-/// [`open_composer`] does.
-pub async fn write_to(
-    client: &Client,
-    mut shell: Signal<Shell>,
-    to: &[Address],
-) -> Result<(), String> {
+/// Said when it cannot, as [`open_composer`] does.
+pub async fn write_to(client: &Client, mut shell: Signal<Shell>, to: &[Address]) {
     let from = writes_from(client, shell).await;
     let unknown = from.is_none();
-    let started = start_new(client, from, to).await;
-    if let Err(why) = &started
-        && unknown
-        && client.compose().sending_accounts().await.is_empty()
-    {
-        shell.write().no_account = true;
-        return Err(why.clone());
-    }
-    let opened = match started {
-        Ok(draft) => {
-            shell.write().compose(draft.id);
-            Ok(())
+    match start_new(client, from, to).await {
+        Ok(draft) => shell.write().compose(draft.id),
+        Err(why) => {
+            log::warn!("compose: {why}");
+            if unknown && client.compose().sending_accounts().await.is_empty() {
+                shell.write().no_account = true;
+            } else {
+                tell(toasts::not_opened(&why), Follow::Nothing);
+            }
         }
-        Err(why) => Err(why),
-    };
-    if let Err(why) = &opened {
-        log::warn!("compose: {why}");
     }
-    opened
 }
 
 /// Create the draft `what` opens on `thread`. `selected` is the text selected in one of its

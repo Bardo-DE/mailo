@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use mail_domain::{Filter, PageReq, ReadState, Star, ThreadId, ThreadSummary};
 
 use mail_domain::Term;
-use mail_logic::search::{Affinity, Searched, Source, TOP_LIMIT, first, search_list};
+use mail_logic::search::{Affinity, IN_SIGHT, Searched, Source, TOP_LIMIT, first, search_list};
 
 use super::StoreSource;
 use crate::support_tests::{at, sqlite_with, summary};
@@ -30,19 +30,18 @@ fn subjects(rows: &[ThreadSummary]) -> Vec<&str> {
 
 #[tokio::test]
 async fn the_list_is_newest_first_and_the_strip_is_best_first() {
-    let (_dir, store) = sqlite_with(&[
+    let mut mail = vec![
         ("Invoice for March", "the invoice is attached", 100),
-        ("Lunch", "and the invoice, again", 200),
         ("Weekly notes", "nothing about money", 300),
-        ("Parking", "an invoice was mentioned once", 400),
-    ])
-    .await;
-    let found = searched("invoice", &store).await;
-    assert_eq!(
-        subjects(&found.rows),
-        vec!["Parking", "Lunch", "Invoice for March"],
-        "the matches, newest first"
+    ];
+    mail.extend(
+        (0..IN_SIGHT as i64).map(|n| ("Parking", "an invoice was mentioned once", 400 + n)),
     );
+    let (_dir, store) = sqlite_with(&mail).await;
+    let found = searched("invoice", &store).await;
+    let mut listed = vec!["Parking"; IN_SIGHT];
+    listed.push("Invoice for March");
+    assert_eq!(subjects(&found.rows), listed, "the matches, newest first");
     let strip = found.top_results();
     assert_eq!(
         strip.first().map(|row| row.subject.as_str()),
@@ -51,6 +50,24 @@ async fn the_list_is_newest_first_and_the_strip_is_best_first() {
         subjects(&strip)
     );
     assert!(strip.len() <= TOP_LIMIT, "{:?}", subjects(&strip));
+}
+
+/// Matches that are all in sight are listed once, whatever order the best of them come in.
+#[tokio::test]
+async fn a_few_matches_are_not_listed_twice() {
+    let (_dir, store) = sqlite_with(&[
+        ("Invoice for March", "the invoice is attached", 100),
+        ("Lunch", "and the invoice, again", 200),
+        ("Parking", "an invoice was mentioned once", 400),
+    ])
+    .await;
+    let found = searched("invoice", &store).await;
+    assert_ne!(
+        found.top.first().map(|(row, _)| row.id),
+        found.rows.first().map(|row| row.id),
+        "the best match is not the newest"
+    );
+    assert!(found.top_results().is_empty(), "the same mail twice");
 }
 
 #[tokio::test]
