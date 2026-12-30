@@ -59,6 +59,8 @@ pub struct State {
     pub vacation: Option<Value>,
     /// Take a `VacationResponse/set` and never answer it.
     pub silent_on_vacation: bool,
+    /// Answer a `VacationResponse/set` with a refusal.
+    pub refuse_vacation: bool,
     /// The `type` and `description` of the refusal `EmailSubmission/set` answers with, in place
     /// of accepting the submission; `None` accepts it.
     pub refuse_submission: Option<(String, String)>,
@@ -697,6 +699,7 @@ fn method(
         "Quota/get" => one(json!({
             "accountId": ACCOUNT_ID, "state": "q1", "list": state.quotas, "notFound": []
         })),
+        "VacationResponse/set" if state.refuse_vacation => error("forbidden"),
         "VacationResponse/set" => {
             let Some(patch) = args["update"].get("singleton") else {
                 return one(json!({ "accountId": ACCOUNT_ID, "updated": {} }));

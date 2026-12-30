@@ -23,6 +23,7 @@ use mail_core::fixtures::{in_write, seed};
 use mail_core::rules::server::{PushDone, VacationCmd, VacationDone, run_vacation};
 use mail_core::sync::report::{Hooks, PassEnd};
 use mail_domain::*;
+use mail_logic::rules::server::{Owed, Refusal, ServerCopy};
 use mail_store::account::{self, NewAccount};
 use std::sync::Arc;
 use std::time::Duration;
@@ -296,9 +297,8 @@ async fn a_rules_reply_is_sent_by_a_jmap_account_in_the_pass_that_brought_the_ma
     assert_eq!(submitted[0].rcpt_to, vec!["ada@example.test".to_owned()]);
 }
 
-/// A reply kept here and then switched off, the server not yet told of either.
-async fn switched_off(s: &Setup) {
-    let reply = Vacation {
+fn reply() -> Vacation {
+    Vacation {
         account: account(),
         subject: "Away".to_owned(),
         body: "Back on Monday.".to_owned(),
@@ -306,7 +306,61 @@ async fn switched_off(s: &Setup) {
         addresses: vec![USER.to_owned()],
         from: None,
         during: DateRange::default(),
-    };
+    }
+}
+
+/// What the server is still owed of the reply.
+async fn owed(s: &Setup) -> Option<Owed> {
+    let mut read = s.store.read().await.unwrap();
+    mail_store::owed::owed(&mut read, &account(), ServerCopy::Reply)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_reply_the_server_refused_stays_owed_with_why_until_a_sign_in_or_a_change() {
+    let s = setup().await;
+    let reply = reply();
+    in_write!(s.store, |write| mail_store::rule::put_vacation(
+        &mut write,
+        &account(),
+        Some(&reply),
+        now()
+    )
+    .await
+    .unwrap());
+    s.fake.state.lock().unwrap().refuse_vacation = true;
+    s.pass().await;
+    let refused = owed(&s).await.expect("a refused reply was forgotten");
+    assert_eq!(refused.failures, 1);
+    assert!(
+        matches!(refused.refused, Some(Refusal::Said(_))),
+        "{refused:?}"
+    );
+
+    // At the same instant the wait is not over: the server is not asked again.
+    s.fake.state.lock().unwrap().refuse_vacation = false;
+    s.pass().await;
+    assert_eq!(s.fake.state.lock().unwrap().vacation, None);
+
+    in_write!(s.store, |write| mail_store::owed::forgive(
+        &mut write,
+        &account()
+    )
+    .await
+    .unwrap());
+    s.pass().await;
+    let set = s.fake.state.lock().unwrap().vacation.clone();
+    assert_eq!(
+        set.expect("the server was not sent the reply")["isEnabled"],
+        serde_json::json!(true)
+    );
+    assert_eq!(owed(&s).await, None);
+}
+
+/// A reply kept here and then switched off, the server not yet told of either.
+async fn switched_off(s: &Setup) {
+    let reply = reply();
     for vacation in [Some(&reply), None] {
         in_write!(s.store, |write| mail_store::rule::put_vacation(
             &mut write,
@@ -361,12 +415,7 @@ async fn a_pass_tells_the_server_of_a_reply_switched_off_here() {
         set.expect("the server was not told")["isEnabled"],
         serde_json::json!(false)
     );
-    let mut read = s.store.read().await.unwrap();
-    assert!(
-        !mail_store::away::off_unsent(&mut read, &account())
-            .await
-            .unwrap()
-    );
+    assert_eq!(owed(&s).await, None);
 }
 
 #[tokio::test]

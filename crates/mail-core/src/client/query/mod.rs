@@ -12,6 +12,7 @@ use crate::compose::Kept;
 use jiff::Timestamp;
 use mail_domain::{AccountId, DraftId, ReplyStands, ThreadId};
 use mail_domain::{AccountPlan, Filter, Folder, Label, ServerLabels, View};
+use mail_logic::rules::server::{Refusal, ServerCopy};
 use mail_logic::scope::Scope;
 use mail_store::{Read, StoreError};
 use std::collections::BTreeMap;
@@ -300,16 +301,34 @@ impl Query for UnsentReplies {
     }
 }
 
-/// A vacation reply that is on now in a scope: `None` with none.
+/// A vacation reply that is on now in a scope, or one a server has not taken as it is kept:
+/// `None` with neither.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replying {
-    /// The first account with one on.
+    /// The first account whose server refused its reply, else the first with one on.
     pub account: AccountId,
-    /// When the last of them ends; `None` when one has no end.
+    /// When the last of those on ends; `None` when one has no end, or none is on.
     pub until: Option<Timestamp>,
+    /// That `account`'s server has refused the reply as kept here.
+    pub unsent: Option<Unsent>,
 }
 
-/// The vacation replies on now in a scope.
+/// A vacation reply a server refused to take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    /// Whether the reply is kept here, so on, or was switched off.
+    pub kept: ReplyKept,
+    pub why: Refusal,
+}
+
+/// How a reply stands here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyKept {
+    On,
+    Off,
+}
+
+/// The vacation replies on now in a scope, and those a server has not taken.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VacationOn(pub Scope);
 
@@ -326,23 +345,47 @@ impl Query for VacationOn {
     }
 
     async fn run(&self, read: &mut Read, now: Timestamp) -> Result<Self::Output, ClientError> {
-        let mut on: Option<Replying> = None;
+        let mut on: Option<(AccountId, Option<Timestamp>)> = None;
+        let mut unsent: Option<(AccountId, Unsent)> = None;
         for account in accounts_in(read, &self.0).await? {
-            let Some(reply) = mail_store::rule::vacation(read, &account).await? else {
+            let reply = mail_store::rule::vacation(read, &account).await?;
+            if unsent.is_none()
+                && let Some(stored) = mail_store::account::get(read, &account).await?
+                && let Some(why) =
+                    crate::rules::server::owed_to(read, &account, &stored.plan, ServerCopy::Reply)
+                        .await?
+                        .and_then(|owed| owed.refused)
+            {
+                let kept = match reply {
+                    Some(_) => ReplyKept::On,
+                    None => ReplyKept::Off,
+                };
+                unsent = Some((account.clone(), Unsent { kept, why }));
+            }
+            let Some(reply) = reply else {
                 continue;
             };
             if reply.active_at(now) {
                 let until = reply.during.to;
                 on = Some(match on {
-                    Some(first) => Replying {
-                        until: first.until.zip(until).map(|(one, two)| one.max(two)),
-                        ..first
-                    },
-                    None => Replying { account, until },
+                    Some((first, had)) => (first, had.zip(until).map(|(one, two)| one.max(two))),
+                    None => (account, until),
                 });
             }
         }
-        Ok(on)
+        let until = on.as_ref().and_then(|(_, until)| *until);
+        Ok(match unsent {
+            Some((account, unsent)) => Some(Replying {
+                account,
+                until,
+                unsent: Some(unsent),
+            }),
+            None => on.map(|(account, _)| Replying {
+                account,
+                until,
+                unsent: None,
+            }),
+        })
     }
 }
 

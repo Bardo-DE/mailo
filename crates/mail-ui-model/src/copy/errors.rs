@@ -118,7 +118,7 @@ pub const NO_SERVER_REPLY: &str =
 
 /// A vacation reply yet to begin, on a server that cannot start one by date.
 pub const REPLY_NOT_STARTED: &str = "Kept on this computer, but this server can’t start a reply \
-    by date. Keep it again on the day it starts.";
+    by date. mailo sends it on the day it starts, if it’s open then.";
 
 /// Under [`super::titles::use_graph`]: why it is asked.
 pub const IMAP_REFUSED: &str = "Microsoft refused IMAP for this account, perhaps because it is \

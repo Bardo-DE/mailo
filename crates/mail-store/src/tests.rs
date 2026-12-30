@@ -69,14 +69,14 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     sqlx::raw_sql(
         "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
          ALTER TABLE message DROP COLUMN via_list; \
-         ALTER TABLE outbox DROP COLUMN begun; DROP TABLE vacation_off; DROP TABLE relisting; PRAGMA user_version = 13",
+         ALTER TABLE outbox DROP COLUMN begun; DROP TABLE server_owed; DROP TABLE relisting; PRAGMA user_version = 13",
     )
     .execute(write.connection())
     .await
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 17);
+    assert_eq!(migrate::MIGRATIONS.len(), 18);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -90,6 +90,45 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
             .await
             .unwrap(),
         []
+    );
+}
+
+/// A reply switched off and not yet heard of by an older build is still owed to its server.
+#[tokio::test]
+async fn a_reply_an_older_build_owed_off_is_still_owed() {
+    use mail_logic::rules::server::ServerCopy;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("mail.db");
+    let ada = testing::id("ada");
+    let store = Store::open(&path).await.unwrap();
+    testing::add(&store, &ada, "ada@example.test").await;
+    // Put back to how the version before `server_owed` left it.
+    let mut write = store.write().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP TABLE server_owed; \
+         CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
+         INSERT INTO vacation_off (account) VALUES ('{}'); \
+         PRAGMA user_version = {}",
+        ada.as_str(),
+        migrate::LATEST - 1
+    )))
+    .execute(write.connection())
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    drop(store);
+
+    let store = Store::open(&path).await.unwrap();
+    let mut read = store.read().await.unwrap();
+    let owed = crate::owed::owed(&mut read, &ada, ServerCopy::Reply)
+        .await
+        .unwrap();
+    assert!(owed.is_some_and(|owed| owed.refused.is_none()));
+    assert_eq!(
+        crate::owed::owed(&mut read, &ada, ServerCopy::Rules)
+            .await
+            .unwrap(),
+        None
     );
 }
 

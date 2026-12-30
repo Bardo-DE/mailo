@@ -9,9 +9,10 @@ use ui_components::prelude::*;
 
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
-use mail_core::client::testing::Store;
+use mail_core::client::testing::{Store, server_refused};
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_logic::rules::server::{Refusal, ServerCopy};
 use mail_proto::sieve::{Compiled, Pushed, SieveCaps, SieveOutcome, VacationPlaced};
 
 use crate::settings::rules::RulesPage;
@@ -781,6 +782,95 @@ async fn switching_off_again_tells_a_server_that_did_not_hear() {
         set.load(Ordering::SeqCst),
         2,
         "the server was not told again"
+    );
+}
+
+/// The sidebar foot's moon, alone.
+#[component]
+fn Moon() -> Element {
+    let shell = use_signal(Shell::default);
+    rsx! {
+        Ds {
+            appearance: Appearance::default(),
+            material: Material::Window,
+            stylesheet: ui_components::assembly::ds::Inject::Host,
+            mail_ui_kit::vacation_mark::VacationMark { shell }
+        }
+    }
+}
+
+/// A reply kept here that its server refused is not shown as replying: the page and the moon say
+/// the server is not, and why.
+#[tokio::test]
+async fn a_reply_the_server_refused_is_said_to_be_on_only_here() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = jmap_account(&store).await;
+    let client = crate::ui::fixtures::client(&store);
+    let configured =
+        crate::settings::rules::server::configured(&client, &row, jiff::Timestamp::now()).await;
+    let kept = mail_logic::rules::server::vacation_for(
+        &configured,
+        "Away",
+        "Back on Monday.",
+        7,
+        DateRange::default(),
+    );
+    client
+        .stored()
+        .put_vacation(row.id.clone(), Some(&kept), jiff::Timestamp::now())
+        .await
+        .unwrap();
+    server_refused(
+        &store,
+        &row.id,
+        ServerCopy::Reply,
+        Refusal::Said("forbidden".to_owned()),
+    )
+    .await;
+
+    let (pusher, _) = counting();
+    let mut dom = vacation_sheet(&store, row.id.clone(), pusher);
+    let first = rebuild_into(&mut dom);
+    landed(&mut dom, first).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(
+        page.contains(copy::status::replying::ON_NOT_SENT) && page.contains("forbidden"),
+        "{page}"
+    );
+    assert!(!page.contains(copy::status::replying::UNTIL_OFF), "{page}");
+
+    let mut moon = VirtualDom::new(Moon).with_root_context(client);
+    let first = rebuild_into(&mut moon);
+    landed(&mut moon, first).await;
+    let page = dioxus_ssr::render(&moon);
+    assert!(page.contains("data-reply-unsent"), "{page}");
+    assert!(page.contains("forbidden"), "{page}");
+}
+
+#[tokio::test]
+async fn rules_the_server_refused_are_said_under_the_list_with_why() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::empty().await;
+    let row = own_server(&store).await;
+    two_rules(&store, row.id.clone()).await;
+    server_refused(
+        &store,
+        &row.id,
+        ServerCopy::Rules,
+        Refusal::OtherScript("webmail".to_owned()),
+    )
+    .await;
+    let (pusher, _) = counting();
+    let mut dom = sheet(&store, row.id.clone(), pusher);
+    let first = rebuild_into(&mut dom);
+    landed(&mut dom, first).await;
+    let page = dioxus_ssr::render(&dom);
+    let why = copy::status::server_refused(&Refusal::OtherScript("webmail".to_owned()));
+    // Part of the line either side of the apostrophe and quotes, which the page may escape.
+    assert!(
+        page.contains("have these rules yet") && page.contains("webmail"),
+        "{why}: {page}"
     );
 }
 

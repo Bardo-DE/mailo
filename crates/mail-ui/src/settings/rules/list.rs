@@ -9,6 +9,7 @@
 
 use dioxus::prelude::*;
 use mail_domain::{Rule, RuleState};
+use mail_logic::rules::server::ServerCopy;
 use ui_components::base::press::{PointerButton, Press};
 use ui_components::components::lists::row::size::RowSize;
 use ui_components::prelude::*;
@@ -51,6 +52,23 @@ pub fn RulesList(
             let account = account.clone();
             let client = mail_ui_kit::live::client();
             async move { work::listed(&client, account).await }
+        }
+    });
+    // What the server is owed of these rules, while it has refused them.
+    let owed = use_resource({
+        let account = row.id.clone();
+        move || {
+            let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::RULES);
+            let account = account.clone();
+            let client = mail_ui_kit::live::client();
+            async move {
+                client
+                    .stored()
+                    .server_owed(account, ServerCopy::Rules)
+                    .await
+                    // One that cannot be read is not known to be owed to the server.
+                    .unwrap_or_default()
+            }
         }
     });
     // The rule whose menu is open, and where the right click was.
@@ -120,18 +138,25 @@ pub fn RulesList(
     )];
     let empty = items.is_empty();
     // Said only where the server will not run them: elsewhere they run there too, unremarked.
-    let here_only = reach(&row.plan)
+    // Said too where the server has refused them, and so runs what it had before.
+    let note = reach(&row.plan)
         .is_err()
-        .then(|| copy::status::RULES_RUN_HERE.to_owned());
+        .then(|| copy::status::RULES_RUN_HERE.to_owned())
+        .or_else(|| {
+            let why = owed().flatten()?.refused?;
+            Some(copy::status::rules_not_on_server(
+                &copy::status::server_refused(&why),
+            ))
+        });
     rsx! {
         Form {
             // With no rules yet, New Rule stands alone and says where they would run.
             if !empty {
-                FormSection { footer: here_only.clone(),
+                FormSection { footer: note.clone(),
                     KeyList { label: copy::titles::RULES, items, onpick: open_keyed }
                 }
             }
-            FormSection { footer: if empty { here_only } else { None },
+            FormSection { footer: if empty { note } else { None },
                 KeyList {
                     label: copy::aria::ADD_A_RULE,
                     items: add,

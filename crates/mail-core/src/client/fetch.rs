@@ -338,23 +338,25 @@ impl Fetcher {
     }
 }
 
-/// What a finished fetch on opening says to its folder. A refused sign-in, or a fetch that never
-/// ran, is a refusal in the server's words; a fetch that ran is done, whatever else went wrong,
-/// since a folder partly up to date is still one to read. One cancelled is refused with nothing
-/// said, so the next opening fetches it.
-pub fn ended(done: Result<PassEnd, String>) -> FolderEvent {
+/// What a finished fetch of the folder at `path` on opening says to it. A refused sign-in, a
+/// fetch that never ran, or one that met trouble with that very folder is a refusal in the
+/// server's words; a fetch that ran is done, whatever else went wrong, since a folder partly up
+/// to date is still one to read. One cancelled is refused with nothing said, so the next opening
+/// fetches it.
+pub fn ended(done: Result<PassEnd, String>, path: &str) -> FolderEvent {
     match done {
         Err(why) => FolderEvent::Refused(why),
         Ok(PassEnd::Failed { error, .. }) => FolderEvent::Refused(error.to_string()),
         Ok(PassEnd::Cancelled { .. }) => FolderEvent::Refused(String::new()),
-        Ok(end @ PassEnd::Finished(_)) => match end.event() {
-            Event::Failed {
-                retry: Retry::NeedsReauth,
-                why,
-                ..
-            } => FolderEvent::Refused(why),
-            _ => FolderEvent::Done,
-        },
+        Ok(PassEnd::Finished(report)) => report
+            .trouble
+            .iter()
+            .find(|trouble| {
+                trouble.mailbox.as_deref() == Some(path) || trouble.retry == Retry::NeedsReauth
+            })
+            .map_or(FolderEvent::Done, |trouble| {
+                FolderEvent::Refused(trouble.said())
+            }),
     }
 }
 
@@ -410,7 +412,7 @@ impl Host for ClientHost {
             .borrow()
             .folders
             .iter()
-            .any(|((one, _), fetch)| one == account && *fetch == FolderFetch::Fetching)
+            .any(|((one, _), fetch)| one == account && matches!(fetch, FolderFetch::Fetching(_)))
     }
 
     fn timing(&self) -> Timing {
@@ -615,7 +617,7 @@ async fn folders(shared: Arc<Shared>, mut asked: UnboundedReceiver<FolderAsk>) {
             if let (Some(on), Ok(end)) = (&fetcher.seams.announce, &done) {
                 announce(shared.store(), std::slice::from_ref(end), on, now).await;
             }
-            let (event, at) = (ended(done), shared.now());
+            let (event, at) = (ended(done, &path), shared.now());
             fetcher.change(|fetched| {
                 let folder = fetched.folders.entry((account, path)).or_default();
                 *folder = folder.step(event, at).0;
