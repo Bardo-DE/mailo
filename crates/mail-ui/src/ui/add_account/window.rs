@@ -16,13 +16,16 @@ use dioxus::core::Task;
 use dioxus::prelude::*;
 use futures_util::StreamExt as _;
 use mail_core::client::Client;
+use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::providers::ProviderId;
+use mail_domain::{AccountCaps, AccountPlan, Incoming};
 
 use super::Join;
 use super::size;
 use super::steps;
 use crate::ui::style::STYLE;
 use mail_ui_kit::frame::Frame;
+use mail_ui_kit::need::Needing;
 use mail_ui_kit::space::{self, Spaces};
 use mail_ui_model::add_account::flow::{Do, Event, Flow, Step};
 use mail_ui_model::add_account::run::{Seams, run};
@@ -136,7 +139,26 @@ fn AddAccountShell(
     });
     let mut flow = use_signal({
         let providers = Arc::clone(&wiring.0.seams.providers);
+        let prefill = prefill.clone();
         move || Flow::new(providers, prefill).at(provider.as_ref())
+    });
+    let needing = try_consume_context::<Needing>();
+    // A window that came to sign an account in again reads how that account is set up.
+    let read_here = use_callback(move |address: String| {
+        let Some(client) = mail_ui_kit::live::try_client() else {
+            return;
+        };
+        spawn(async move {
+            if let Some(account) = stored(&client, &address).await {
+                let now = std::mem::take(&mut *flow.write());
+                flow.set(now.signing_in_again(account));
+            }
+        });
+    });
+    use_hook(move || {
+        if let Some(address) = prefill {
+            read_here.call(address);
+        }
     });
     let mut joins = use_signal(|| join);
     let mut running = use_hook(|| CopyValue::new(None::<Task>));
@@ -182,13 +204,18 @@ fn AddAccountShell(
                 )]
                 let _ = (reach.browse)(&page);
             }
+            Some(Do::Keep(address)) => {
+                let needing = needing.clone();
+                spawn(async move {
+                    took_in(&mut spaces, &address, *joins.peek(), needing.as_ref()).await;
+                });
+            }
             Some(Do::Close(added)) => {
                 let handle = handle.clone();
+                let needing = needing.clone();
                 spawn(async move {
-                    if let Some(address) = added
-                        && let Some(account) = mail_ui_kit::add_account::account_at(&address).await
-                    {
-                        mail_ui_kit::add_account::into_scope(&mut spaces, account, *joins.peek());
+                    if let Some(address) = added {
+                        took_in(&mut spaces, &address, *joins.peek(), needing.as_ref()).await;
                     }
                     if let Some(handle) = &handle {
                         handle.close();
@@ -203,15 +230,27 @@ fn AddAccountShell(
     });
 
     // A provider picked in another window while this one is open; what is typed here is kept.
-    use_future(move || async move {
+    let providers = use_hook(|| Arc::clone(&wiring.0.seams.providers));
+    use_future(move || {
+        let providers = Arc::clone(&providers);
+        async move {
         let mut asked = super::asked_since();
         while asked.changed().await.is_ok() {
             let ask = asked.borrow_and_update().clone();
             if flow.peek().is_free() {
                 joins.set(ask.join);
-                let now = std::mem::take(&mut *flow.write());
-                flow.set(now.at(ask.provider.as_ref()));
+                match ask.address {
+                    Some(address) => {
+                        flow.set(Flow::new(Arc::clone(&providers), Some(address.clone())));
+                        read_here.call(address);
+                    }
+                    None => {
+                        let now = std::mem::take(&mut *flow.write());
+                        flow.set(now.at(ask.provider.as_ref()));
+                    }
+                }
             }
+        }
         }
     });
 
@@ -220,6 +259,7 @@ fn AddAccountShell(
     // width (`size`).
     let fit = ui_blitz::use_content_fit(size::width(&on_screen.step), size::least());
     let slug = steps::slug(&on_screen.step);
+    let again = matches!(&on_screen.step, Step::Failed { address, .. } if on_screen.signs_in_again(address));
     rsx! {
         Frame { spaces,
             style { {*STYLE} }
@@ -239,13 +279,69 @@ fn AddAccountShell(
                         class: css::add_account_step,
                         key: "{slug}",
                         onmounted: move |event| fit.on_mounted(event),
-                        {steps::draw(&on_screen.step, &on_screen.choices, send)}
+                        {steps::draw(&on_screen.step, &on_screen.choices, again, send)}
                     }
                 }
                 mail_ui_kit::ending::AskBeforeQuitting { question: waiting }
             }
         }
     }
+}
+
+/// The account at `address` joins the Space `join` names, and the first window is told its
+/// sign-in was kept.
+async fn took_in(spaces: &mut Signal<Spaces>, address: &str, join: Join, needing: Option<&Needing>) {
+    let Some(account) = mail_ui_kit::add_account::account_at(address).await else {
+        return;
+    };
+    mail_ui_kit::add_account::into_scope(spaces, account.clone(), join);
+    if let Some(needing) = needing {
+        needing.signed_in(account);
+    }
+}
+
+/// The account that is here at `address`, as it was added: its plan, and what its server was last
+/// seen to support.
+async fn stored(client: &Client, address: &str) -> Option<Preset> {
+    let row = mail_ui_kit::data::account_rows(client)
+        .await
+        .into_iter()
+        .find(|row| row.address.eq_ignore_ascii_case(address))?;
+    let expected_caps = match client.sync().caps_of(row.id).await {
+        Some(caps) => caps,
+        None => unconnected(&row.plan)?,
+    };
+    Some(Preset {
+        plan: row.plan,
+        expected_caps,
+    })
+}
+
+/// What is expected of the server of an account that has never connected, by its protocol; `None`
+/// for one that has no server a password signs in to.
+fn unconnected(plan: &AccountPlan) -> Option<AccountCaps> {
+    let now = jiff::Timestamp::now();
+    let preset = match &plan.incoming {
+        Incoming::Imap(at) => {
+            let manual = Manual {
+                imap: at.clone(),
+                smtp: at.clone(),
+                login: None,
+            };
+            presets::manual(&plan.address, &manual, now)
+        }
+        Incoming::Pop3 { endpoint, .. } => {
+            let manual = ManualPop3 {
+                pop3: endpoint.clone(),
+                smtp: endpoint.clone(),
+                login: None,
+            };
+            presets::manual_pop3(&plan.address, &manual)
+        }
+        Incoming::Jmap { session, auth } => presets::jmap(&plan.address, session.clone(), *auth),
+        Incoming::Graph | Incoming::Local => return None,
+    };
+    Some(preset.expected_caps)
 }
 
 // By hand: the wiring holds closures.

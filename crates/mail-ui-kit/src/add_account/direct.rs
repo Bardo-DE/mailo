@@ -40,6 +40,7 @@ use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
 use super::{Ask, Join};
+use crate::fetching::Fetching;
 use crate::motion::{Deed, Follow};
 use crate::provider_chip::{self, MarkAt, logo, mark_of};
 use crate::space::Spaces;
@@ -155,9 +156,18 @@ impl DirectSignIns {
     }
 }
 
-/// A sign-in under way: the address added, or why not. Dropping it cancels the sign-in and frees
-/// its listener.
-pub type Signing = Pin<Box<dyn Future<Output = Result<String, SignInError>> + Send>>;
+/// What a direct sign-in that was made came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    /// The address added or signed in again.
+    pub address: String,
+    /// Why Microsoft refused mail access all the same, when it did.
+    pub refused: Option<String>,
+}
+
+/// A sign-in under way: what it came to, or why there is none. Dropping it cancels the sign-in
+/// and frees its listener.
+pub type Signing = Pin<Box<dyn Future<Output = Result<SignedIn, SignInError>> + Send>>;
 
 /// How a direct sign-in reaches the world: the program's OAuth clients, the browser, the keyring
 /// and the client in the program, a recorder in a test.
@@ -209,7 +219,10 @@ impl SignInDirectly for Real {
                 .await
                 // A sign-in that panicked is one that never came back.
                 .unwrap_or(Err(SignInError::Cancelled))
-                .map(|added| added.address)
+                .map(|added| SignedIn {
+                    refused: added.outcome.graph_refused(),
+                    address: added.address,
+                })
         })
     }
 }
@@ -242,13 +255,13 @@ pub enum Phase {
         mode: Mode,
         join: Join,
     },
-    /// It ended: the address added, or why not.
+    /// It ended: what it came to, or why there is nothing.
     Ended {
         run: u64,
         issuer: OAuthIssuer,
         mode: Mode,
         join: Join,
-        outcome: Result<String, SignInError>,
+        outcome: Result<SignedIn, SignInError>,
     },
 }
 
@@ -296,7 +309,7 @@ pub fn start(issuer: OAuthIssuer, mode: Mode, join: Join) {
 
 /// End the waiting sign-in (`run`'s, when named) with `outcome`. A sign-in that has already ended
 /// is left as it ended.
-fn end_with(run: Option<u64>, outcome: Result<String, SignInError>) {
+fn end_with(run: Option<u64>, outcome: Result<SignedIn, SignInError>) {
     PHASE.with(|phase| {
         let _ = phase.send_if_modified(|now| {
             let Phase::Waiting {
@@ -378,11 +391,24 @@ pub fn told(
     issuer: OAuthIssuer,
     mode: &Mode,
     join: Join,
-    outcome: &Result<String, SignInError>,
+    outcome: &Result<SignedIn, SignInError>,
 ) -> Option<(String, Option<Retry>)> {
     Some(match outcome {
         Err(SignInError::Cancelled | SignInError::TimedOut) => return None,
-        Ok(address) => {
+        Ok(SignedIn {
+            address,
+            refused: Some(why),
+        }) => (
+            mail_ui_model::copy::toasts::mail_refused(address, why),
+            Some(Retry::Direct {
+                issuer,
+                mode: Mode::Again {
+                    address: address.clone(),
+                },
+                join,
+            }),
+        ),
+        Ok(SignedIn { address, .. }) => {
             let text = match mode {
                 Mode::Add => format!("Added {address}"),
                 Mode::Again { .. } => format!("Signed in to {address}"),
@@ -508,19 +534,24 @@ async fn left(heard: &mut watch::Receiver<Phase>, run: u64) {
 }
 
 /// Say how sign-in ended, and draw what it added: an account added joins the Space `join` names,
-/// if any. Every window reads it as the client says the store moved.
+/// if any, and one signed in, new or here already, is tried with what it signed in with. Every
+/// window reads it as the client says the store moved.
 async fn settle(
     mut spaces: Signal<Spaces>,
     issuer: OAuthIssuer,
     mode: &Mode,
     join: Join,
-    outcome: &Result<String, SignInError>,
+    outcome: &Result<SignedIn, SignInError>,
 ) {
-    if let Ok(address) = outcome
-        && *mode == Mode::Add
-        && let Some(account) = super::account_at(address).await
+    if let Ok(signed) = outcome
+        && let Some(account) = super::account_at(&signed.address).await
     {
-        super::into_scope(&mut spaces, account, join);
+        if *mode == Mode::Add {
+            super::into_scope(&mut spaces, account.clone(), join);
+        }
+        if let Some(fetching) = try_consume_context::<Fetching>() {
+            fetching.signed_in(account);
+        }
     }
     if let Some((text, offer)) = told(issuer, mode, join, outcome) {
         let follow = offer.map_or(Follow::Nothing, |again| {
@@ -584,7 +615,8 @@ pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<AddRow>)) {
 pub fn again(address: String) {
     let client = crate::live::client();
     let runner = runner();
-    spawn(async move {
+    // At the root: the menu this is picked from is gone before the plan is read.
+    dioxus::core::spawn_forever(async move {
         let plan = crate::data::account_rows(&client)
             .await
             .into_iter()

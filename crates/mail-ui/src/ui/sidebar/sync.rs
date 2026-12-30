@@ -40,13 +40,22 @@ pub(super) fn sync_tip(line: &StatusLine) -> String {
     copy::tooltips::sync_saying(&line.tip)
 }
 
+/// What a press on the mark would ask about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Asks {
+    Nothing,
+    /// A sign-in, with why it is wanted when one account wants it and says why.
+    SignIn(Option<String>),
+}
+
 /// The mark's whole tip: Sign In Again while a press would ask about a sign-in (`asks`), else
 /// what the line says.
-pub(super) fn mark_tip(line: Option<&StatusLine>, asks: bool) -> String {
-    match line {
-        _ if asks => copy::tooltips::SIGN_IN_AGAIN.to_owned(),
-        Some(line) => sync_tip(line),
-        None => copy::tooltips::SYNC.to_owned(),
+pub(super) fn mark_tip(line: Option<&StatusLine>, asks: &Asks) -> String {
+    match (asks, line) {
+        (Asks::SignIn(Some(why)), _) => copy::tooltips::sign_in_again_because(why),
+        (Asks::SignIn(None), _) => copy::tooltips::SIGN_IN_AGAIN.to_owned(),
+        (Asks::Nothing, Some(line)) => sync_tip(line),
+        (Asks::Nothing, None) => copy::tooltips::SYNC.to_owned(),
     }
 }
 
@@ -107,6 +116,15 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
         .map(|(id, _)| id)
         .collect();
     let asks = !needing.is_empty();
+    let asked = match needing.as_slice() {
+        [] => Asks::Nothing,
+        [one] => Asks::SignIn(
+            try_consume_context::<Fetching>()
+                .and_then(|fetching| fetching.link(one.clone()))
+                .and_then(|link| link.reason()),
+        ),
+        _ => Asks::SignIn(None),
+    };
     let availability = if asks {
         Availability::Enabled
     } else {
@@ -124,7 +142,7 @@ pub(super) fn SyncMark(shell: Signal<Shell>) -> Element {
     let tip = if struck {
         copy::tooltips::PAUSED.to_owned()
     } else {
-        mark_tip(line.as_ref(), asks)
+        mark_tip(line.as_ref(), &asked)
     };
     let warned = line.as_ref().and_then(dot);
     rsx! {
@@ -216,7 +234,7 @@ mod tests {
         ];
         for (line, tip, warned) in cases {
             assert_eq!(sync_tip(&line), tip, "{:?}", line.text);
-            assert_eq!(mark_tip(Some(&line), false), tip, "{:?}", line.text);
+            assert_eq!(mark_tip(Some(&line), &Asks::Nothing), tip, "{:?}", line.text);
             assert_eq!(dot(&line), warned, "{:?}", line.text);
         }
     }
@@ -226,14 +244,18 @@ mod tests {
     fn the_mark_says_sign_in_again_while_a_press_would_ask() {
         let failing = line("Can\u{2019}t fetch mail", Tone::Danger, None);
         assert_eq!(
-            mark_tip(Some(&failing), true),
+            mark_tip(Some(&failing), &Asks::SignIn(None)),
             mail_ui_model::copy::tooltips::SIGN_IN_AGAIN
         );
         assert_eq!(
-            mark_tip(None, true),
+            mark_tip(None, &Asks::SignIn(None)),
             mail_ui_model::copy::tooltips::SIGN_IN_AGAIN
         );
-        assert_eq!(mark_tip(None, false), "Sync");
+        assert_eq!(
+            mark_tip(None, &Asks::SignIn(Some("Token expired".to_owned()))),
+            "Sign In Again \u{b7} Token expired"
+        );
+        assert_eq!(mark_tip(None, &Asks::Nothing), "Sync");
     }
 
     /// The arrows are struck through only when nothing listed with a server is synced.

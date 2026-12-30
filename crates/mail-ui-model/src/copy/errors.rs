@@ -289,6 +289,18 @@ pub fn calendar_not_updated(why: &str) -> String {
     format!("Your calendar wasn’t updated: {why}")
 }
 
+/// The sign-in question, asked again after a sign-in that has fetched nothing.
+pub const SIGN_IN_DID_NOT_HELP: &str = "Signing in didn’t help.";
+
+/// Add Account, for a sign-in that was made to an account then refused mail access.
+pub const MAIL_REFUSED: &str = "You’re signed in and the account is kept, but it can’t get mail yet.";
+
+// Add Account: why a server will probably not take a password, under its refusal.
+pub const GOOGLE_WANTS_APP_PASSWORD: &str =
+    "Google takes an app password here, not your account’s password.";
+pub const MICROSOFT_REFUSES_PASSWORDS: &str =
+    "Microsoft doesn’t take passwords here. Sign in with Microsoft instead.";
+
 // Add Account: why no account came of a sign-in.
 pub const SIGN_IN_REFUSED: &str = "That sign-in didn’t work.";
 pub const SERVER_UNREACHABLE: &str =

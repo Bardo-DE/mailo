@@ -26,11 +26,11 @@ use dioxus::prelude::*;
 use futures_util::future::BoxFuture;
 use mail_core::client::Storage;
 use mail_core::client::survive;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, AuthPlan};
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::key_list::KeyList;
-use mail_ui_kit::need::{Need, Needing, use_needs};
+use mail_ui_kit::need::{Need, Needing, use_needs, use_stopped};
 use mail_ui_kit::pgp::keys::Whose;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::SIGN_IN;
@@ -38,6 +38,7 @@ use mail_ui_kit::view::{AccountAt, AccountStep, Shell};
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::content::label::Label;
+use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::prelude::*;
@@ -326,6 +327,7 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
     let account = row.id.clone();
     // Whether the account waits for the person: the first window knows, and says so to this one.
     let waiting = use_needs();
+    let stopped = use_stopped();
     // How many messages the account holds offline, and how many drafts not sent, read while the
     // removal is asked for.
     let offline = use_resource({
@@ -366,6 +368,28 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
         .iter()
         .find(|(id, _)| *id == account)
         .map(|(_, need)| *need);
+    // Whether it is stopped at all, for a sign-in or for good, and why.
+    let halted = stopped
+        .read()
+        .iter()
+        .find(|(id, _)| *id == account)
+        .map(|(_, why)| why.clone());
+    let why = halted.clone().flatten();
+    let in_browser = matches!(row.plan.auth, AuthPlan::OAuth { .. });
+    // A quiet one, for an account whose sign-in is not what stopped it, or that runs: signing in
+    // in the browser again can grant what was not granted.
+    let sign_in_again = in_browser.then(|| {
+        let (address, account) = (row.address.clone(), account.clone());
+        rsx! {
+            Button {
+                label: copy::controls::SIGN_IN_AGAIN,
+                size: ControlSize::Small,
+                bezel: Bezel::Inline,
+                common: Common { aria_label: Some(copy::aria::sign_in_again_to(&name)), ..Common::default() },
+                onclick: on_primary(move || sign_in(&address, &account, Need::SignIn)),
+            }
+        }
+    });
     // A removal is this page's only when it is of this account.
     let refused = match &step {
         AccountStep::Refused(of, why) if *of == account => Some(why.clone()),
@@ -387,22 +411,37 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
     };
     rsx! {
         Form {
-            if let Some(need) = need {
+            if need.is_some() || halted.is_some() {
                 FormSection {
                     FieldRow { label: copy::fields::STATUS,
                         div { class: css::doctor_acts,
-                            Label { text: words::WAITING }
-                            Button {
-                                label: SIGN_IN,
-                                size: ControlSize::Small,
-                                common: Common { aria_label: Some(format!("{SIGN_IN} to {name}")), ..Common::default() },
-                                onclick: on_primary({
-                                    let (address, account) = (row.address.clone(), account.clone());
-                                    move || sign_in(&address, &account, need)
-                                }),
+                            span { title: why,
+                                Label {
+                                    text: match need {
+                                        Some(_) => words::WAITING,
+                                        None => copy::status::CANNOT_FETCH,
+                                    },
+                                }
+                            }
+                            if let Some(need) = need {
+                                Button {
+                                    label: SIGN_IN,
+                                    size: ControlSize::Small,
+                                    common: Common { aria_label: Some(format!("{SIGN_IN} to {name}")), ..Common::default() },
+                                    onclick: on_primary({
+                                        let (address, account) = (row.address.clone(), account.clone());
+                                        move || sign_in(&address, &account, need)
+                                    }),
+                                }
+                            } else {
+                                {sign_in_again}
                             }
                         }
                     }
+                }
+            } else if let Some(button) = sign_in_again {
+                FormSection {
+                    FieldRow { label: copy::headers::SIGN_IN, {button} }
                 }
             }
             if !row.is_local() {

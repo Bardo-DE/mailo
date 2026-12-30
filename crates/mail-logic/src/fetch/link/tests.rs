@@ -361,6 +361,32 @@ fn signing_in_starts_a_pass() {
     );
 }
 
+/// A link given up on is tried again with a new sign-in.
+#[test]
+fn signing_in_tries_an_account_given_up_on() {
+    let (to, fx) = go(&broken(), Event::SignedIn, t(0, 0));
+    assert_eq!(
+        (to, fx),
+        (syncing(First::No, broken()), vec![Effect::RunPass])
+    );
+}
+
+/// Only a pass that finished after the sign-in says it worked.
+#[test]
+fn a_sign_in_is_proven_by_a_pass_that_finishes_after_it() {
+    let then = current(t(0, 0), Live::Polling);
+    let cases = [
+        ("the pass it had already", current(t(0, 0), Live::Polling), &then, false),
+        ("a later one", current(t(1, 0), Live::Polling), &then, true),
+        ("refused again", signin(), &signin(), false),
+        ("being tried", syncing(First::No, signin()), &signin(), false),
+        ("finished", current(t(1, 0), Live::Polling), &signin(), true),
+    ];
+    for (case, link, then, want) in cases {
+        assert_eq!(link.passed_since(then), want, "{case}");
+    }
+}
+
 /// What a link at `first` rests as, for each way a first pass can fail.
 fn failures_from_fresh() -> Vec<(&'static str, Event)> {
     vec![
@@ -512,7 +538,6 @@ fn events_that_do_not_apply_do_nothing() {
         (waiting(t(9, 0), 1), Event::SignedIn),
         (waiting(t(9, 0), 1), Event::Live(Live::Pushed)),
         (broken(), Event::Tick),
-        (broken(), Event::SignedIn),
     ];
     for (link, event) in rest {
         assert_eq!(

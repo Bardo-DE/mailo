@@ -20,6 +20,7 @@ use mail_domain::AccountId;
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::data::account_rows;
 use mail_ui_kit::fetching::Fetching;
+use mail_ui_kit::motion::{Deed, Follow};
 use mail_ui_kit::need::{Need, Needing};
 use mail_ui_kit::press::{SheetClose, on_primary};
 use mail_ui_kit::reauth::{SIGN_IN, SignAgain};
@@ -57,19 +58,16 @@ fn to_ask(needs: &[(AccountId, Need)], put_off: &BTreeSet<AccountId>) -> Vec<(Ac
         .collect()
 }
 
-/// Which of `put_off` stay put off: those still waiting for the person, or trying again, since
-/// a try that fails sends them back to waiting and is not a new reason to ask. An account that
-/// has recovered is forgotten, so that it is asked about if it ever needs the person again.
+/// Which of `put_off` stay put off: those still waiting for the person. One that is being tried
+/// again was signed in since, so a refusal of that is a new reason to ask, and one that has
+/// recovered is asked about if it ever needs the person again.
 fn still_put_off(
     put_off: &BTreeSet<AccountId>,
     links: &[(AccountId, Link)],
 ) -> BTreeSet<AccountId> {
     links
         .iter()
-        .filter(|(id, link)| {
-            put_off.contains(id)
-                && (Need::of(link).is_some() || matches!(link, Link::Syncing { .. }))
-        })
+        .filter(|(id, link)| put_off.contains(id) && Need::of(link).is_some())
         .map(|(id, _)| id.clone())
         .collect()
 }
@@ -86,9 +84,6 @@ fn asked_again(put_off: &mut BTreeSet<AccountId>, accounts: &[AccountId]) -> boo
 pub(in crate::ui) struct Reauth {
     /// The accounts the person said Later about, or began signing in.
     put_off: Signal<BTreeSet<AccountId>>,
-    /// The accounts whose sign-in has begun, with how far the store had moved when it began: when
-    /// it moves on, the Add Account window changed something, and the account's link is told.
-    signing: Signal<BTreeMap<AccountId, u64>>,
     /// Whether the links have all said how they stand, once; it stays so.
     settled: Signal<bool>,
     /// The accounts offered Microsoft Graph that the person answered, either way, this session.
@@ -101,12 +96,10 @@ pub(in crate::ui) fn use_reauth() -> Reauth {
     let needing = try_consume_context::<Needing>();
     let said_to = needing.clone();
     let put_off = use_signal(BTreeSet::new);
-    let signing = use_signal(BTreeMap::new);
     let settled = use_signal(|| false);
     let answered = use_signal(BTreeSet::new);
     let reauth = use_context_provider(|| Reauth {
         put_off,
-        signing,
         settled,
         answered,
     });
@@ -128,6 +121,7 @@ pub(in crate::ui) fn use_reauth() -> Reauth {
         let links = fetching.all_links();
         if let Some(needing) = &said_to {
             needing.say(mail_ui_kit::need::needs_you(&links));
+            needing.say_stopped(mail_ui_kit::need::stopped(&links));
         }
         let mut put_off = put_off;
         let kept = still_put_off(&put_off.peek(), &links);
@@ -136,8 +130,9 @@ pub(in crate::ui) fn use_reauth() -> Reauth {
         }
     });
     // A sign-in begun in the Settings window is waited for here, where the links are.
+    let begun = needing.as_ref().map(Needing::signing);
     use_future(move || {
-        let heard = needing.as_ref().map(Needing::signing);
+        let heard = begun.clone();
         async move {
             let Some(mut heard) = heard else { return };
             while heard.changed().await.is_ok() {
@@ -148,24 +143,21 @@ pub(in crate::ui) fn use_reauth() -> Reauth {
             }
         }
     });
-    // The Add Account window signed an account in, or changed its settings: the store moves when
-    // it does, and a window closed with nothing added leaves the sign-in waiting.
-    use_effect(move || {
-        let now = mail_ui_kit::live::moved();
-        let Some(fetching) = fetching else { return };
-        let mut signing = signing;
-        let done: Vec<AccountId> = signing
-            .peek()
-            .iter()
-            .filter(|(_, began)| **began != now)
-            .map(|(id, _)| id.clone())
-            .collect();
-        if done.is_empty() {
-            return;
-        }
-        signing.write().retain(|_, began| *began == now);
-        for account in done {
-            fetching.signed_in(account);
+    // The Add Account window kept a sign-in: the account is tried with it. One that failed or
+    // was closed says nothing, and the account waits as it did.
+    let kept = needing.as_ref().map(Needing::signed);
+    use_future(move || {
+        let heard = kept.clone();
+        async move {
+            let (Some(mut heard), Some(fetching)) = (heard, fetching) else {
+                return;
+            };
+            while heard.changed().await.is_ok() {
+                let signed = heard.borrow_and_update().clone();
+                if let Some(account) = signed {
+                    fetching.signed_in(account);
+                }
+            }
         }
     });
     reauth
@@ -228,7 +220,7 @@ impl Reauth {
     /// it in for that in the browser (`mail_core::client::account::switch_to_graph`), then fetch with the
     /// new sign-in. It is not offered again while that runs, nor after.
     ///
-    /// What it came to is said, and a sign-in that worked is told to the account's link.
+    /// What it came to is said, and a sign-in that was made is told to the account's link.
     pub(in crate::ui) fn use_graph(self, account: AccountId, name: String) {
         let (Some(client), Some(fetching)) = (
             mail_ui_kit::live::try_client(),
@@ -258,20 +250,34 @@ impl Reauth {
             // A switch that panicked is an answer that never came.
             let answer = mail_core::client::survive("moving an account to Graph", switching)
                 .await
-                .map(|switched| switched.map(|added| added.outcome).map_err(String::from));
+                .map(|switched| switched.map_err(String::from));
+            let mut follow = Follow::Nothing;
             let said = match answer {
-                Some(Ok(mail_core::client::account::Outcome::SignedIn { .. })) => {
+                Some(Ok(added))
+                    if matches!(
+                        added.outcome,
+                        mail_core::client::account::Outcome::SignedIn { .. }
+                    ) =>
+                {
                     fetching.signed_in(account);
-                    copy::toasts::graph_signed_in(&name)
+                    match added.outcome.graph_refused() {
+                        // The account is on Graph now, so trying again is signing in again.
+                        Some(why) => {
+                            let address = added.address;
+                            let said = copy::toasts::mail_refused(&address, &why);
+                            follow = Follow::Do(Deed::new(copy::controls::TRY_AGAIN, move |_, _| {
+                                crate::ui::add_account::again(address.clone());
+                            }));
+                            said
+                        }
+                        None => copy::toasts::graph_signed_in(&name),
+                    }
                 }
                 Some(Ok(_)) => copy::toasts::graph_waits(&name),
                 Some(Err(why)) => copy::toasts::graph_refused(&name, &why),
                 None => copy::toasts::graph_refused(&name, ""),
             };
-            mail_ui_kit::motion::tell(
-                said.trim_end().to_owned(),
-                mail_ui_kit::motion::Follow::Nothing,
-            );
+            mail_ui_kit::motion::tell(said.trim_end().to_owned(), follow);
         });
     }
 
@@ -307,11 +313,8 @@ impl Reauth {
 
     /// `account`'s sign-in has begun.
     fn began(self, account: AccountId) {
-        let (mut put_off, mut signing) = (self.put_off, self.signing);
-        put_off.write().insert(account.clone());
-        signing
-            .write()
-            .insert(account, mail_ui_kit::live::moved_peek());
+        let mut put_off = self.put_off;
+        put_off.write().insert(account);
     }
 }
 
@@ -362,12 +365,22 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
             }
             None => rsx! {},
         },
-        [(_, name, need)] => {
+        [(account, name, need)] => {
             let (signing, need) = (name.clone(), *need);
+            let fetching = try_consume_context::<Fetching>();
+            // Asked again after a sign-in that no pass has proven: the usual words would read as
+            // if it had not been made.
+            let message = match fetching {
+                Some(fetching) if fetching.untried(account) => copy::errors::SIGN_IN_DID_NOT_HELP,
+                _ => MESSAGE,
+            };
+            let why = fetching
+                .and_then(|fetching| fetching.link(account.clone()))
+                .and_then(|link| link.reason());
             rsx! {
                 Alert {
                     title: one(name),
-                    message: Some(TextLine::from(MESSAGE)),
+                    message: Some(TextLine::from(message)),
                     style: AlertStyle::Warning,
                     buttons: vec![
                         AlertButton::new(
@@ -386,6 +399,9 @@ pub(in crate::ui) fn ReauthPrompt() -> Element {
                         )
                         .with_common(mail_ui_kit::common::tagged("answer", "later")),
                     ],
+                    if let Some(why) = why {
+                        Label { text: why, style: LabelStyle::Footnote }
+                    }
                 }
             }
         }
@@ -510,7 +526,8 @@ mod tests {
             (id(3), trying()),
             (id(4), needing()),
         ];
-        let kept: BTreeSet<AccountId> = [id(1), id(3)].into_iter().collect();
+        // Being tried is being signed in since: a refusal of that is asked about.
+        let kept: BTreeSet<AccountId> = [id(1)].into_iter().collect();
         assert_eq!(still_put_off(&put_off, &links), kept);
     }
 }

@@ -471,6 +471,11 @@ pub mod protection {
 
 /// An account's page in Settings: how the account has each of its rows
 /// ([`super::fields::account`]).
+/// The sync line, and the Status row, of an account that is given up on.
+pub const CANNOT_FETCH: &str = "Can’t fetch mail";
+/// The sync line when a pass went through and left undone something that is no folder's.
+pub const NOT_ALL_UPDATED: &str = "Something couldn’t update";
+
 pub mod account {
     /// The Status row while the account waits for the person: the same for a sign-in refused
     /// and for Mail no longer allowed, since the button beside it is the same.

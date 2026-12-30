@@ -13,8 +13,8 @@
 use super::form::{Edit, ServerForm};
 use mail_core::client::Credential;
 use mail_core::client::discover::Standing;
-use mail_domain::OAuthIssuer;
-use mail_domain::presets::{self, Manual};
+use mail_domain::{AuthPlan, OAuthIssuer};
+use mail_domain::presets::{self, Manual, PasswordWarning, Preset};
 use mail_domain::providers::{Passwords, Provider, ProviderId, Providers, SignIn as Signs};
 use mail_logic::account::Setup;
 use mail_logic::password::Password;
@@ -98,6 +98,16 @@ pub enum Fault {
     Keyring,
     /// The address is at another provider than the one picked, so nothing was tried.
     Elsewhere,
+    /// The sign-in was made and the account kept, and then refused mail access.
+    MailRefused,
+}
+
+/// Whether an account that was kept can get mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mail {
+    Working,
+    /// Refused after the sign-in, in the issuer's words.
+    Refused(String),
 }
 
 impl Fault {
@@ -170,11 +180,15 @@ pub enum Step {
     Adding {
         choice: Choice,
         address: String,
+        /// Why the server will probably not take the password being tried.
+        warning: Option<PasswordWarning>,
     },
     Failed {
         choice: Choice,
         address: String,
         failure: Failure,
+        /// Why the server did not take the password, when the provider is known for it.
+        warning: Option<PasswordWarning>,
     },
     /// The window closes.
     #[default]
@@ -222,6 +236,8 @@ pub enum Event {
     /// The browser sign-in ended: its credential, or why there is none.
     Signed(Result<Credential, String>),
     Added,
+    /// The account was kept, and refused mail access: why.
+    MailRefused(String),
     Failed(Failure),
 }
 
@@ -234,6 +250,9 @@ pub enum Do {
     OpenPage(String),
     /// Close the window; the address of the account that was added, if one was.
     Close(Option<String>),
+    /// The account at this address was kept and signed in, and the window stays to say what
+    /// went wrong after that.
+    Keep(String),
 }
 
 /// Something to wait for.
@@ -268,6 +287,8 @@ pub struct Flow {
     providers: Arc<Providers>,
     /// The address of an account being signed in again.
     prefill: Option<String>,
+    /// The account that address is here as, once it has been read.
+    here: Option<Box<Preset>>,
     /// The servers last typed by hand, and the address they were typed for: they come back when
     /// that address is looked up again, after a failure or Back. No secret is in them.
     typed: Option<(String, ServerForm)>,
@@ -280,9 +301,39 @@ impl Flow {
             choices: super::choices(&providers),
             providers,
             prefill,
+            here: None,
             typed: None,
             step: listing(),
         }
+    }
+
+    /// The sheet for `account`, which is here at the address the sheet came with: a password
+    /// account opens at its form, to be signed in at the servers and under the user name it
+    /// already has. Left as it is when something is typed in it, or the account is another.
+    #[must_use]
+    pub fn signing_in_again(mut self, account: Preset) -> Flow {
+        let address = account.plan.address.clone();
+        let ours = self
+            .prefill
+            .as_deref()
+            .is_some_and(|prefill| prefill.eq_ignore_ascii_case(&address));
+        if !ours || !self.is_free() {
+            return self;
+        }
+        if matches!(account.plan.auth, AuthPlan::Password { .. })
+            && let Some(choice) = choice_of(&self.providers, &self.choices, &account)
+        {
+            self.step = asked(choice, address);
+        }
+        self.here = Some(Box::new(account));
+        self
+    }
+
+    /// Whether `address` is an account that is here, being signed in again.
+    pub fn signs_in_again(&self, address: &str) -> bool {
+        self.here
+            .as_ref()
+            .is_some_and(|here| here.plan.address.eq_ignore_ascii_case(address.trim()))
     }
 
     /// The sheet at the form of a provider picked outside it, for a new account, with the list
@@ -334,6 +385,7 @@ impl Flow {
             choices,
             providers,
             prefill,
+            here,
             mut typed,
             step,
         } = self;
@@ -411,7 +463,16 @@ impl Flow {
                     ..
                 },
                 Event::Submit,
-            ) => sent(&providers, choice, address, password, now),
+            ) => match (again_with_password(here.as_deref(), &address), password) {
+                (Some(setup), Some(password)) if !password.is_empty() => add(
+                    choice,
+                    address.trim().to_lowercase(),
+                    setup,
+                    Some(password),
+                    None,
+                ),
+                (_, password) => sent(&providers, choice, address, password, now),
+            },
             (
                 Step::Servers {
                     choice,
@@ -537,6 +598,7 @@ impl Flow {
                 Step::Failed {
                     choice,
                     address,
+                    warning: None,
                     failure: Failure {
                         // One that ended before it had a page never reached the provider.
                         fault: match page {
@@ -552,19 +614,56 @@ impl Flow {
                 (Step::Closed, Some(Do::Close(Some(address))))
             }
             (
+                Step::Adding {
+                    choice, address, ..
+                },
+                Event::MailRefused(why),
+            ) => (
+                Step::Failed {
+                    choice,
+                    address: address.clone(),
+                    failure: Failure {
+                        fault: Fault::MailRefused,
+                        detail: Some(why),
+                    },
+                    warning: None,
+                },
+                Some(Do::Keep(address)),
+            ),
+            (
+                Step::Adding {
+                    choice,
+                    address,
+                    warning,
+                },
+                Event::Failed(failure),
+            ) => {
+                // Said only of a password the server turned down.
+                let warning = warning.filter(|_| failure.fault == Fault::Refused);
+                (
+                    Step::Failed {
+                        choice,
+                        address,
+                        failure,
+                        warning,
+                    },
+                    None,
+                )
+            }
+            (
                 Step::Looking {
                     choice, address, ..
                 }
                 | Step::Browser {
                     choice, address, ..
-                }
-                | Step::Adding { choice, address },
+                },
                 Event::Failed(failure),
             ) => (
                 Step::Failed {
                     choice,
                     address,
                     failure,
+                    warning: None,
                 },
                 None,
             ),
@@ -573,6 +672,7 @@ impl Flow {
                     choice,
                     address,
                     failure,
+                    ..
                 },
                 Event::Retry,
             ) if failure.fault.retries() => (asked(choice, address), None),
@@ -586,6 +686,7 @@ impl Flow {
                     choice,
                     address,
                     failure,
+                    ..
                 },
                 Event::UseAppPassword,
             ) if failure.fault == Fault::NoClient && choice.app_password => {
@@ -614,6 +715,7 @@ impl Flow {
                     choice,
                     address,
                     failure,
+                    ..
                 },
                 Event::Back,
             ) if failure.fault.retries() => (asked(choice, address), None),
@@ -625,6 +727,7 @@ impl Flow {
                 choices,
                 providers,
                 prefill,
+                here,
                 typed,
                 step,
             },
@@ -727,6 +830,7 @@ fn sent(
                 choice,
                 address,
                 failure,
+                warning: None,
             },
             None,
         );
@@ -891,6 +995,44 @@ fn kept_for(typed: Option<&(String, ServerForm)>, address: &str) -> Option<Serve
         .map(|(_, form)| form.kept())
 }
 
+/// The server `setup` reads mail from, where it has one by name.
+fn incoming_host(setup: &Setup) -> Option<&str> {
+    match setup {
+        Setup::Imap(manual) => Some(&manual.imap.host),
+        Setup::Pop3(manual) => Some(&manual.pop3.host),
+        Setup::Discovered(preset) => preset.plan.incoming.host(),
+        Setup::Jmap { .. } => None,
+    }
+}
+
+/// The setup of `here`, the account being signed in again, when `address` is its own and it
+/// signs in with a password: nothing is looked up, and its servers and user name stay.
+fn again_with_password(here: Option<&Preset>, address: &str) -> Option<Setup> {
+    here.filter(|here| {
+        here.plan.address.eq_ignore_ascii_case(address.trim())
+            && matches!(here.plan.auth, AuthPlan::Password { .. })
+    })
+    .map(|here| Setup::Discovered(Box::new(here.clone())))
+}
+
+/// The row a password account that is here signs in under: the provider its address is at, else
+/// the one for any server; asking for an app password where the provider otherwise signs in in
+/// the browser.
+fn choice_of(providers: &Providers, choices: &[Choice], account: &Preset) -> Option<Choice> {
+    let claimed = mail_core::client::discover::claimed_by(providers, &account.plan.address);
+    let choice = claimed
+        .and_then(|provider| choices.iter().find(|choice| choice.id == provider.id))
+        .or_else(|| choices.iter().find(|choice| choice.is_other()))?;
+    let takes = match choice.takes {
+        Takes::Browser => Takes::AppPassword,
+        takes => takes,
+    };
+    Some(Choice {
+        takes,
+        ..choice.clone()
+    })
+}
+
 fn add(
     choice: Choice,
     address: String,
@@ -898,6 +1040,10 @@ fn add(
     password: Option<Password>,
     signed: Option<Credential>,
 ) -> (Step, Option<Do>) {
+    let warning = password
+        .as_ref()
+        .and_then(|_| incoming_host(&setup))
+        .and_then(presets::password_warning);
     let request = Request {
         address: address.clone(),
         setup,
@@ -905,7 +1051,11 @@ fn add(
         signed,
     };
     (
-        Step::Adding { choice, address },
+        Step::Adding {
+            choice,
+            address,
+            warning,
+        },
         Some(Do::Start(Job::Add(request))),
     )
 }

@@ -72,6 +72,11 @@ pub fn saved_all(count: usize, folder: &str) -> String {
     }
 }
 
+/// A sign-in that was made, to an account Microsoft then refused mail access: why, in its words.
+pub fn mail_refused(address: &str, why: &str) -> String {
+    format!("Signed in to {address}, but Microsoft refused mail access: {why}")
+}
+
 // An account moved to Microsoft Graph, or not.
 pub fn graph_signed_in(name: &str) -> String {
     format!("{name} now uses Microsoft Graph.")

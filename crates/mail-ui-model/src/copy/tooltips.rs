@@ -26,6 +26,11 @@ pub fn paused_account(account: &str) -> String {
 /// The sync mark while an account in view waits for its sign-in: a press asks about it again.
 pub const SIGN_IN_AGAIN: &str = "Sign In Again";
 
+/// The same, with why the sign-in is wanted: "Sign In Again · Token expired".
+pub fn sign_in_again_because(why: &str) -> String {
+    format!("{SIGN_IN_AGAIN} · {why}")
+}
+
 /// The "+" after the account tiles.
 pub const ADD_ACCOUNT: &str = "Add Account";
 

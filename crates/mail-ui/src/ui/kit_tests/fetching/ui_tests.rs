@@ -243,3 +243,57 @@ async fn sync_while_a_pass_runs_says_it_is_already_checking() {
         "a second pass was started"
     );
 }
+
+/// The account is tried again when its sign-in has been kept, and not when the store merely
+/// moves; refused again after that, the question says signing in did not help.
+#[tokio::test]
+async fn a_kept_sign_in_is_tried_and_a_second_refusal_says_it_did_not_help() {
+    const DID_NOT_HELP: &str = mail_ui_model::copy::errors::SIGN_IN_DID_NOT_HELP;
+    let (store, _dir) = account(true).await;
+    let (passer, script) = passer();
+    let needing = mail_ui_kit::need::Needing::default();
+    crate::ui::fixtures::dispatching();
+    let mut dom = VirtualDom::new(crate::ui::app::App)
+        .with_root_context(crate::ui::fixtures::client(&store))
+        .with_root_context(passer)
+        .with_root_context(super::tests::left_alone())
+        .with_root_context(crate::ui::add_account::AddAccountWindows(
+            std::sync::Arc::new(super::tests::Asked::default()),
+        ))
+        .with_root_context(needing.clone());
+    let _ = crate::ui::fixtures::rebuild_settled(&mut dom).await;
+    super::tests::fetching(&dom).sync_all(Trigger::Manual);
+    settle_quiet(&mut dom).await;
+    script.release.lock().unwrap().send(refused).unwrap();
+    let seen = settle_quiet_seen(&mut dom).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(!page.contains(DID_NOT_HELP), "said before a sign-in: {page}");
+
+    click(
+        &mut dom,
+        seen.one("aria-label", "Sign In to me@nowhere.example"),
+    );
+    settle_quiet(&mut dom).await;
+    // Another change to the store, as another account's sync makes, is not a sign-in.
+    crate::ui::fixtures::client(&store)
+        .stored()
+        .set_account_description(acct_account(), Some("Work"))
+        .await
+        .unwrap();
+    settle_quiet_seen(&mut dom).await;
+    assert_eq!(script.runs.load(Ordering::SeqCst), 1, "tried too early");
+
+    needing.signed_in(acct_account());
+    settle_quiet(&mut dom).await;
+    assert_eq!(script.runs.load(Ordering::SeqCst), 2, "not tried");
+    script.release.lock().unwrap().send(refused).unwrap();
+    let mut page = String::new();
+    for _ in 0..8 {
+        settle_quiet_seen(&mut dom).await;
+        page = dioxus_ssr::render(&dom);
+        if page.contains(DID_NOT_HELP) {
+            break;
+        }
+    }
+    assert!(page.contains(DID_NOT_HELP), "asked as if anew: {page}");
+}

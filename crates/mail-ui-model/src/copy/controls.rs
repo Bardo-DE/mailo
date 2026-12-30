@@ -179,6 +179,8 @@ pub const KEEP_REPLY: &str = "Keep Reply";
 pub const DELETE_VIEW: &str = "Delete View";
 /// Asks again for what did not work: a download, a sign-in.
 pub const TRY_AGAIN: &str = "Try Again";
+/// Sign an account in again, whether or not it has stopped.
+pub const SIGN_IN_AGAIN: &str = "Sign In Again";
 /// The toast button after leaving a mailing list: archive what it already sent.
 pub const ARCHIVE_ALL: &str = "Archive All";
 
