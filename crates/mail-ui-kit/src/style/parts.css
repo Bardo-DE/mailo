@@ -112,7 +112,7 @@
   position: relative;
   flex: none;
 }
-/* The bar over a subject, a message's in the reader and a new one's in the composer. */
+/* The bar over a message's subject in the reader. */
 .head-row {
   display: flex;
   gap: var(--s-6);

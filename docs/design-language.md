@@ -69,7 +69,7 @@ A new person with one Google account sees only this:
 - **Sidebar:** Inbox, Waiting, Snoozed, Done, Kept (and Scheduled while a send waits); Favourites once something is pinned; Labels and Folders collapsed; nothing else (§0.6).
 - **List:** the place's title; New Message, Search, ⋯; the rows.
 - **Reader:** Reply, Archive, Delete, ⋯; the subject; the conversation.
-- **Composer:** To, Subject, the message; Attach, ⋯, Send ▾.
+- **Composer:** To, Subject, the message; Attach, ⋯, Send ▾, always under the message's box, a reply's and a new message's alike.
 
 Each added element must name a job from 0.1 and a tier from 0.2. If it can't, it is removed.
 
@@ -191,7 +191,7 @@ These are the UI kit's colours. mailo adds nothing:
 ## 6. Controls
 
 - **Buttons:**
-  - Toolbar buttons are Large, icon-only, with a tip. Send, in the composer's bar, is a content button: Regular.
+  - Toolbar buttons are Large, icon-only, with a tip. Send, in the composer's foot, is a content button: Regular.
   - Content buttons are Regular; dense rows use Small.
   - There is one filled (primary) button per screen; everything else is plain.
 - **Icons** match the text beside them: 14 in rows, 16 in content, toolbar size in toolbars.

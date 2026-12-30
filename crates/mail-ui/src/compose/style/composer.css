@@ -51,8 +51,8 @@
   display: flex;
   flex-direction: column;
 }
-/* the head band: `.reader-head`'s, the subject the reader's subject (20/700 in the display face),
-   at the top of the page as a message's title is at the top of the reader: there is no bar above */
+/* the head band: the subject as the reader's (20/700 in the display face), at the top of the page:
+   there is no bar above, since what can be done with the page is under its box (`.c-foot`) */
 .c-head {
   padding: var(--s-16) var(--s-18) 0;
 }

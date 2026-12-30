@@ -219,24 +219,24 @@ pub fn sizes_hold(harness: &Harness, screen: &str) {
     }
 }
 
-/// [`sizes_hold`] on the open composer, and its bar: the toolbar's buttons (Attach, ⋯ and Send's ▾)
+/// [`sizes_hold`] on the open composer, and its foot: the toolbar's buttons (Attach, ⋯ and Send's ▾)
 /// Large, as the list's and the reader's are, and one filled button, Send, a content button's size.
 pub fn composer_sizes_hold(harness: &Harness) {
     sizes_hold(harness, "the composer");
-    let bar = ".cpage .c-head .bar-tools";
+    let bar = ".cpage .c-foot";
     let tools = format!("{bar} button.ds-button[data-variant=\"toolbar\"]");
     let all = harness.count(&tools);
-    assert!(all >= 2, "the composer's bar has {all} toolbar buttons");
+    assert!(all >= 2, "the composer's foot has {all} toolbar buttons");
     assert_eq!(
         harness.count(&format!("{tools}[data-size=\"large\"]")),
         all,
-        "a toolbar button in the composer's bar is not Large"
+        "a toolbar button in the composer's foot is not Large"
     );
     assert_eq!(
         harness.count(&format!(
             "{bar} button.ds-button[data-answers=\"return\"][data-size=\"regular\"]"
         )),
         1,
-        "the composer's bar fills one button, Send"
+        "the composer's foot fills one button, Send"
     );
 }

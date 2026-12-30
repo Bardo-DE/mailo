@@ -484,26 +484,10 @@ fn PageView(
                 }
             },
             div { class: css::c_scroll,
-                // The head is a message's in the reader (`reader.css`): the reader's bar, holding
-                // what a message can do (Attach, ⋯, Send ▾ at its end), the subject where its title
-                // is, at its size, and the header lines under it, one hairline under them all. A
-                // reply, under its thread, has the thread's bar above it and keeps its own foot.
+                // The subject, where and as a message's title is in the reader, then the header lines
+                // under it. A reply is under its thread, which has the subject over it.
                 if !reply {
                     div { class: css::c_head,
-                        div { class: shared::head_row,
-                            div { class: shared::bar_tools,
-                                PageKept { page }
-                                Attach { page }
-                                MoreButton {
-                                    page,
-                                    on_keep: move |()| desk::park(page, shell),
-                                    on_delete: move |()| {
-                                        spawn(async move { delete_draft(page, shell, desk).await });
-                                    },
-                                }
-                                SendButton { page, on_send: move |()| press_send() }
-                            }
-                        }
                         TextField {
                             label: copy::fields::SUBJECT.to_owned(),
                             bezeled: false,
@@ -542,9 +526,8 @@ fn PageView(
                     Attached { page }
                 }
             }
-            // What stands between the page and its sending, said under it; a reply's foot is its
-            // bar as well.
-            if reply || warn.is_some() || over || seal_bar != SealBar::Clear {
+            // What can be done with the page, under its box wherever it is written: Attach and ⋯, then
+            // Send at the end. What stands between the page and its sending is said over them.
             div { class: css::c_foot,
                 if let Some(lacking) = warn {
                     InlineBanner {
@@ -576,20 +559,17 @@ fn PageView(
                 }
                 sizing::TooLarge { page, on_anyway: move |()| send(Anyway::Yes) }
                 SealWarn { bar: seal_bar, on_act: on_seal }
-                if reply {
-                    Attach { page }
-                    MoreButton {
-                        page,
-                        on_keep: move |()| desk::park(page, shell),
-                        on_delete: move |()| {
-                                        spawn(async move { delete_draft(page, shell, desk).await });
-                                    },
-                    }
-                    span { class: css::grow }
-                    PageKept { page }
-                    SendButton { page, on_send: move |()| press_send() }
+                Attach { page }
+                MoreButton {
+                    page,
+                    on_keep: move |()| desk::park(page, shell),
+                    on_delete: move |()| {
+                        spawn(async move { delete_draft(page, shell, desk).await });
+                    },
                 }
-            }
+                span { class: css::grow }
+                PageKept { page }
+                SendButton { page, on_send: move |()| press_send() }
             }
         }
     }
