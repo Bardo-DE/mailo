@@ -278,7 +278,7 @@ async fn forward(
         &mut write,
         &message.account,
         message.id,
-        &to.to_string(),
+        to.as_ref(),
         &message.subject,
     )
     .await?;

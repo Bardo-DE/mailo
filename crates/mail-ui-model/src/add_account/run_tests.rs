@@ -135,6 +135,8 @@ struct Sheet {
     opened: Vec<String>,
     /// How it closed: the address added, if one was.
     closed: Option<Option<String>>,
+    /// The address kept though its mail was refused.
+    kept: Option<String>,
 }
 
 impl Sheet {
@@ -146,6 +148,7 @@ impl Sheet {
             log,
             opened: Vec::new(),
             closed: None,
+            kept: None,
         }
     }
 

@@ -38,9 +38,12 @@ pub fn needs_you(links: &[(AccountId, Link)]) -> Vec<(AccountId, Need)> {
         .collect()
 }
 
+/// An account no retry mends, and why, when there is a reason to show.
+pub type Stopped = (AccountId, Option<String>);
+
 /// The accounts that are stopped until a person does something, in the order of `links`, each
 /// with the reason when there is one: those [`needs_you`] names, and those given up on.
-pub fn stopped(links: &[(AccountId, Link)]) -> Vec<(AccountId, Option<String>)> {
+pub fn stopped(links: &[(AccountId, Link)]) -> Vec<Stopped> {
     links
         .iter()
         .filter(|(_, link)| Need::of(link).is_some() || matches!(link, Link::Broken { .. }))
@@ -69,7 +72,7 @@ fn beginning(link: &Link) -> bool {
 #[derive(Clone)]
 pub struct Needing {
     waiting: Arc<watch::Sender<Vec<(AccountId, Need)>>>,
-    stopped: Arc<watch::Sender<Vec<(AccountId, Option<String>)>>>,
+    stopped: Arc<watch::Sender<Vec<Stopped>>>,
     signing: Arc<watch::Sender<Option<AccountId>>>,
     signed: Arc<watch::Sender<Option<AccountId>>>,
 }
@@ -106,7 +109,7 @@ impl Needing {
     }
 
     /// Say who is stopped now, and why. Heard only when it is not what was said before.
-    pub fn say_stopped(&self, stopped: Vec<(AccountId, Option<String>)>) {
+    pub fn say_stopped(&self, stopped: Vec<Stopped>) {
         self.stopped.send_if_modified(|held| {
             let changed = *held != stopped;
             if changed {
@@ -167,7 +170,7 @@ pub fn use_needs() -> Signal<Vec<(AccountId, Need)>> {
 
 /// Who is stopped and why, for a window that has no links of its own, as [`use_needs`] is for
 /// who is waiting.
-pub fn use_stopped() -> Signal<Vec<(AccountId, Option<String>)>> {
+pub fn use_stopped() -> Signal<Vec<Stopped>> {
     let needing = try_consume_context::<Needing>();
     let mut stopped = use_signal(|| {
         needing
