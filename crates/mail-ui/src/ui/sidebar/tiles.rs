@@ -8,7 +8,7 @@
 //! does not show yet, or adds a new one ([`super::join`]). A right click on a tile opens its
 //! menu ([`super::tile_menu`]).
 
-use super::join::{self, Plus};
+use super::join::{self, Pick, Plus};
 use super::tile_menu::TileMenu;
 use crate::ui::reauth::Reauth;
 use dioxus::prelude::*;
@@ -17,11 +17,11 @@ use mail_core::client::query::{Account, Counted, Counts};
 use mail_domain::AccountId;
 use mail_domain::MailboxRole;
 use mail_logic::mailbox_filter::{for_role, unread_in};
-use mail_ui_kit::account_face::{account_face, colour_of};
+use mail_ui_kit::account_face::account_face;
 use mail_ui_kit::add_account::direct::AddRow;
-use mail_ui_kit::data::account_rows;
+use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_kit::fetching::Fetching;
-use mail_ui_kit::menu::Floating;
+use mail_ui_kit::provider_chip;
 use mail_ui_kit::space::{Handle, Space};
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pin_tile::{PinFace, PinStatus};
@@ -30,7 +30,7 @@ use mail_ui_model::copy;
 use mail_ui_model::fetching::status::{StatusLine, Tone};
 use ui_components::components::content::provider_mark::MarkStyle;
 use ui_components::host::measure::MountedRef;
-use ui_components::prelude::Point;
+use ui_components::prelude::{Menu, MenuPlacement, Point};
 
 /// One account's tile, as the client has it.
 #[derive(Debug, Clone, PartialEq)]
@@ -132,7 +132,7 @@ pub(super) fn AccountTiles(
     rows: Vec<TileRow>,
 ) -> Element {
     // The "+" menu while it is open: the accounts it offers, hung from the "+".
-    let mut joining = use_signal(|| None::<Vec<(AccountId, String)>>);
+    let mut joining = use_signal(|| None::<Vec<AccountRow>>);
     // The add menu while it is open: the providers it offers.
     let mut adding = use_signal(|| None::<Vec<AddRow>>);
     let mut plus_at = use_signal(|| None::<MountedRef>);
@@ -189,11 +189,7 @@ pub(super) fn AccountTiles(
                     let shown = shown.clone();
                     spawn(async move {
                         let client = mail_ui_kit::live::client();
-                        let all: Vec<(AccountId, String)> = account_rows(&client)
-                            .await
-                            .into_iter()
-                            .map(|row| (row.id.clone(), row.shown()))
-                            .collect();
+                        let all = account_rows(&client).await;
                         match join::plus(&shown, &all) {
                             Plus::AddNew => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
                                 adding.set(Some(offered))
@@ -242,20 +238,20 @@ pub(super) fn AccountTiles(
             TileMenu { shell, handle, account, at, onclose: move |()| menu.set(None) }
         }
         if let Some(outside) = joining() {
-            Floating {
-                anchor: plus_at(),
-                title: copy::titles::ADD_TO_SPACE.to_owned(),
-                items: join::items(&outside, colour_of),
-                on_pick: move |key: String| {
+            Menu::<Pick> {
+                placement: MenuPlacement::default(),
+                anchor: mail_ui_kit::menu::anchor_for(plus_at(), None),
+                items: join::items(&outside, &provider_chip::current()),
+                onpick: move |pick: Pick| {
                     joining.set(None);
-                    match join::picked(&key, &outside) {
-                        Some(account) => bring_in(handle, account),
-                        None => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
+                    match pick {
+                        Pick::Join(account) => bring_in(handle, account),
+                        Pick::New => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
                             adding.set(Some(offered))
                         }),
                     }
                 },
-                on_close: move |_| joining.set(None),
+                onclose: move |()| joining.set(None),
             }
         }
         if let Some(rows) = adding() {

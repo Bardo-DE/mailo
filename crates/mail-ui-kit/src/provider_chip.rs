@@ -5,6 +5,7 @@ use crate::style::css;
 use dioxus::prelude::*;
 use mail_core::client::provider::Provider;
 use mail_core::client::provider::icon::Loaded;
+use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
 use ui_components::components::content::provider_mark::{MarkProvider, MarkStyle};
 use ui_components::prelude::*;
 use ui_components::style::icon::render::IconPx;
@@ -139,6 +140,35 @@ pub fn logo(icons: &Loaded, provider: Provider, at: MarkAt) -> Option<IconSource
         url,
         size: IconSize::Px(IconPx(at.css())),
     }))
+}
+
+/// `provider`'s picture on a menu's row, the same wherever a menu lists providers or accounts: its
+/// icon among `icons`, or while none is cached `letter` on the provider's colour, or with none
+/// given the letter its mark has everywhere else.
+pub fn menu_image(icons: &Loaded, provider: Provider, letter: Option<char>) -> MenuImage {
+    logo(icons, provider, MarkAt::Menu).map_or_else(
+        || {
+            let face = mark_of(provider).avatar(AvatarSize::Size16);
+            MenuImage::Avatar(AvatarFace {
+                initial: letter.unwrap_or(face.initial), // none given is the mark's own
+                ..face
+            })
+        },
+        MenuImage::Source,
+    )
+}
+
+/// `row`'s picture in a menu of accounts: its provider's ([`menu_image`]), or a folder for local
+/// folders, which are on no provider.
+pub fn account_image(icons: &Loaded, row: &AccountRow) -> MenuImage {
+    match row.is_local() {
+        true => MenuImage::Icon(Icon::Folder),
+        false => menu_image(
+            icons,
+            mail_core::client::provider::provider(&row.plan),
+            None,
+        ),
+    }
 }
 
 /// The mark on a row or in a field: the cached icon, or the letter, at a row's size wherever it

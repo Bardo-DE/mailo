@@ -1,6 +1,8 @@
 use super::{AccountPick, accounts_menu, toggled};
 use crate::ui::add_account::AddPick;
+use mail_core::client::provider::icon::Loaded;
 use mail_domain::AccountId;
+use mail_ui_kit::data::AccountRow;
 use ui_components::components::menus::item::item::MenuItem;
 use ui_components::prelude::Check;
 use uuid::Uuid;
@@ -13,9 +15,18 @@ fn ids(ns: &[u128]) -> Vec<AccountId> {
     ns.iter().map(|n| account(*n)).collect()
 }
 
-fn named(ns: &[u128]) -> Vec<(AccountId, String)> {
+fn named(ns: &[u128]) -> Vec<AccountRow> {
     ns.iter()
-        .map(|n| (account(*n), format!("a{n}@example.test")))
+        .map(|n| {
+            let address = format!("a{n}@example.test");
+            AccountRow {
+                id: account(*n),
+                plan: mail_core::client::testing::seed::plan(&address),
+                address,
+                description: None,
+                syncing: mail_core::client::Syncing::default(),
+            }
+        })
         .collect()
 }
 
@@ -65,7 +76,12 @@ fn add(title: &str) -> (String, Check, bool) {
 #[test]
 fn accounts_are_checked_by_the_space_s_accounts_and_stay_open_on_a_pick() {
     let all = named(&[1, 2, 3]);
-    let shown = rows(&accounts_menu(&ids(&[1, 3]), &all, Vec::new()));
+    let shown = rows(&accounts_menu(
+        &ids(&[1, 3]),
+        &all,
+        &Loaded::default(),
+        Vec::new(),
+    ));
     assert_eq!(
         shown,
         [
@@ -81,20 +97,25 @@ fn accounts_are_checked_by_the_space_s_accounts_and_stay_open_on_a_pick() {
 #[test]
 fn add_account_ends_the_accounts_menu() {
     assert_eq!(
-        rows(&accounts_menu(&[], &[], Vec::new())),
+        rows(&accounts_menu(&[], &[], &Loaded::default(), Vec::new())),
         [add(mail_ui_model::copy::menus::ADD_ACCOUNT)]
     );
     let google = AddPick::Redirect(mail_domain::OAuthIssuer::Google);
     let adding = vec![MenuItem::new(google, "Google")];
     assert_eq!(
-        rows(&accounts_menu(&ids(&[1]), &named(&[1]), adding)),
+        rows(&accounts_menu(
+            &ids(&[1]),
+            &named(&[1]),
+            &Loaded::default(),
+            adding
+        )),
         [
             ("a1@example.test".to_owned(), Check::On, true),
             add("-"),
             add("Add Account > Google"),
         ]
     );
-    let menu = accounts_menu(&[], &[], Vec::new());
+    let menu = accounts_menu(&[], &[], &Loaded::default(), Vec::new());
     let [MenuItem::Submenu { children, .. }] = menu.as_slice() else {
         panic!("not one Accounts submenu");
     };

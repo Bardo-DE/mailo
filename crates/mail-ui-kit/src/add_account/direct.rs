@@ -35,7 +35,6 @@ use mail_domain::providers::{self, ProviderId, Providers, SignIn};
 use mail_domain::{AuthPlan, GraphReach, OAuthIssuer};
 use mail_ui_model::add_account::choices;
 use tokio::sync::watch;
-use ui_components::components::content::avatar::{AvatarFace, AvatarSize};
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
@@ -43,7 +42,7 @@ use super::{Ask, Join};
 use crate::fetching::Fetching;
 use crate::motion::{Deed, Follow};
 use crate::need::Needing;
-use crate::provider_chip::{self, MarkAt, logo, mark_of};
+use crate::provider_chip;
 use crate::space::Spaces;
 
 /// Where an add-account entry goes.
@@ -126,16 +125,9 @@ pub fn add_menu(rows: &[AddRow], icons: &Loaded) -> Vec<MenuItem<AddPick>> {
         .map(|row| {
             let image = match row.provider {
                 None => MenuImage::Icon(Icon::Mail),
-                Some(provider) => logo(icons, provider, MarkAt::Menu).map_or_else(
-                    || {
-                        let face = mark_of(provider).avatar(AvatarSize::Size16);
-                        MenuImage::Avatar(AvatarFace {
-                            initial: row.label.chars().next().unwrap_or(face.initial), // a name is never empty
-                            ..face
-                        })
-                    },
-                    MenuImage::Source,
-                ),
+                Some(provider) => {
+                    provider_chip::menu_image(icons, provider, row.label.chars().next())
+                }
             };
             MenuItem::new(row.pick.clone(), row.label.clone()).with_image(image)
         })

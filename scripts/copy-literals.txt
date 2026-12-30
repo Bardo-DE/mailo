@@ -55,7 +55,7 @@ crates/mail-ui/src/compose/composer/items.rs 6
 crates/mail-ui/src/compose/composer/later.rs 1
 crates/mail-ui/src/compose/composer/page.rs 3
 crates/mail-ui/src/compose/composer/pill.rs 5
-crates/mail-ui/src/compose/composer/props.rs 5
+crates/mail-ui/src/compose/composer/props.rs 4
 crates/mail-ui/src/compose/composer/protection.rs 22
 crates/mail-ui/src/compose/composer/receipt.rs 4
 crates/mail-ui/src/compose/composer/recipients.rs 3

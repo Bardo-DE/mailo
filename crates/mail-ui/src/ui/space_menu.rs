@@ -10,11 +10,11 @@
 use crate::ui::add_account::{AddPick, Join, picked};
 use dioxus::prelude::*;
 use mail_core::client::Logged;
+use mail_core::client::provider::icon::Loaded;
 use mail_domain::AccountId;
 use mail_ui_kit::add_account::direct;
 use mail_ui_kit::appearance::WindowDirs;
-pub(in crate::ui) use mail_ui_kit::data::account_names as accounts;
-use mail_ui_kit::data::use_account_rows;
+use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::provider_chip;
 pub(in crate::ui) use mail_ui_kit::space::toggled;
 use mail_ui_kit::space::{Handle, Mail, SpaceId};
@@ -31,19 +31,22 @@ pub(in crate::ui) enum AccountPick {
     Add(AddPick),
 }
 
-/// Accounts ▸ for a Space showing `shown`: one row per account, checked when the Space shows
+/// Accounts ▸ for a Space showing `shown`: one row per account, by its
+/// provider's picture among `icons`, checked when the Space shows
 /// it, then Add Account. Any account may be put in or taken out: one may be in no Space.
 /// `adding` is the add menu, Add Account's submenu; empty, Add Account opens the window.
 pub(in crate::ui) fn accounts_menu(
     shown: &[AccountId],
-    accounts: &[(AccountId, String)],
+    accounts: &[AccountRow],
+    icons: &Loaded,
     adding: Vec<MenuItem<AddPick>>,
 ) -> Vec<MenuItem<AccountPick>> {
     let mut rows: Vec<MenuItem<AccountPick>> = accounts
         .iter()
-        .map(|(id, name)| {
-            let on = shown.contains(id);
-            MenuItem::new(AccountPick::Toggle(id.clone()), name.clone())
+        .map(|row| {
+            let on = shown.contains(&row.id);
+            MenuItem::new(AccountPick::Toggle(row.id.clone()), row.shown())
+                .with_image(provider_chip::account_image(icons, row))
                 .with_check(if on { Check::On } else { Check::Off })
                 .with_keep_open(true)
         })
@@ -77,15 +80,16 @@ pub(in crate::ui) fn accounts_menu(
 #[component]
 pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> Element {
     let rows = use_account_rows();
-    let every = accounts(&rows.read());
+    let every = rows.read().clone();
     let extra = handle
         .open()
         .and_then(|open| {
             let held = handle.spaces();
             let spaces = held.read();
             spaces.get(open.space).map(|space| {
-                let adding = direct::add_menu(&direct::offered(), &provider_chip::current());
-                accounts_menu(&space.payload.accounts, &every, adding)
+                let icons = provider_chip::current();
+                let adding = direct::add_menu(&direct::offered(), &icons);
+                accounts_menu(&space.payload.accounts, &every, &icons, adding)
             })
         })
         .unwrap_or_default();

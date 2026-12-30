@@ -4,27 +4,28 @@
 //! A Space that shows every account there is has nothing to bring in, and its "+" goes straight
 //! to adding a new one.
 
+use mail_core::client::provider::icon::Loaded;
 use mail_domain::AccountId;
-use mail_ui_kit::menu::{MenuItem, Tile};
+use mail_ui_kit::data::AccountRow;
+use mail_ui_kit::provider_chip::account_image;
 use mail_ui_model::copy;
-
-/// The menu's key for Add Account….
-pub(super) const NEW: &str = "new";
+use ui_components::components::menus::item::item::MenuItem;
+use ui_components::prelude::{Icon, MenuImage};
 
 /// What pressing "+" does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Plus {
     /// Nothing to bring in: add a new account.
     AddNew,
-    /// These accounts, by id and name, can join; the menu offers them first.
-    Offer(Vec<(AccountId, String)>),
+    /// These accounts can join; the menu offers them first.
+    Offer(Vec<AccountRow>),
 }
 
-/// What "+" does for a Space showing `shown`, given every account as `(id, name)`.
-pub(super) fn plus(shown: &[AccountId], accounts: &[(AccountId, String)]) -> Plus {
-    let outside: Vec<(AccountId, String)> = accounts
+/// What "+" does for a Space showing `shown`, given every account.
+pub(super) fn plus(shown: &[AccountId], accounts: &[AccountRow]) -> Plus {
+    let outside: Vec<AccountRow> = accounts
         .iter()
-        .filter(|(id, _)| !shown.contains(id))
+        .filter(|row| !shown.contains(&row.id))
         .cloned()
         .collect();
     if outside.is_empty() {
@@ -34,63 +35,59 @@ pub(super) fn plus(shown: &[AccountId], accounts: &[(AccountId, String)]) -> Plu
     }
 }
 
-/// The menu's rows: each account that can join, by its avatar in `color`, then Add Account….
-pub(super) fn items(
-    outside: &[(AccountId, String)],
-    color: impl Fn(&str) -> String,
-) -> Vec<MenuItem> {
-    let row = |key: String, tile: Tile, name: String, group: &str| MenuItem {
-        tile,
-        group: Some(group.to_owned()),
-        ..MenuItem::plain(key, name)
-    };
-    let mut rows: Vec<MenuItem> = outside
-        .iter()
-        .map(|(id, name)| {
-            row(
-                id.to_string(),
-                Tile::Avatar {
-                    letter: mail_ui_kit::account_face::initial(name),
-                    color: color(name),
-                },
-                name.clone(),
-                copy::headers::SHOW_HERE,
-            )
-        })
-        .collect();
-    rows.push(row(
-        NEW.to_owned(),
-        Tile::Icon(ui_components::prelude::Icon::Plus),
-        copy::menus::ADD_ACCOUNT.to_owned(),
-        copy::headers::NEW_ACCOUNT,
-    ));
-    rows
+/// A pick in the menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Pick {
+    /// Show this account in the Space.
+    Join(AccountId),
+    /// Add Account….
+    New,
 }
 
-/// The account a picked key names, among those offered. `None` for Add Account… and for a key
-/// that is no longer offered.
-pub(super) fn picked(key: &str, outside: &[(AccountId, String)]) -> Option<AccountId> {
-    outside
-        .iter()
-        .map(|(id, _)| id.clone())
-        .find(|id| id.to_string() == key)
+/// The menu's rows: each account that can join, by its provider's picture among `icons`, then Add
+/// Account….
+pub(super) fn items(outside: &[AccountRow], icons: &Loaded) -> Vec<MenuItem<Pick>> {
+    std::iter::once(MenuItem::Header(copy::titles::ADD_TO_SPACE.to_owned()))
+        .chain(outside.iter().map(|row| {
+            MenuItem::new(Pick::Join(row.id.clone()), row.shown())
+                .with_image(account_image(icons, row))
+        }))
+        .chain([
+            MenuItem::Separator,
+            MenuItem::new(Pick::New, copy::menus::ADD_ACCOUNT)
+                .with_image(MenuImage::Icon(Icon::Plus)),
+        ])
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NEW, Plus, items, picked, plus};
+    use super::{Pick, Plus, items, plus};
+    use mail_core::client::Syncing;
+    use mail_core::client::provider::icon::Loaded;
+    use mail_core::client::testing::seed;
     use mail_domain::AccountId;
+    use mail_ui_kit::data::AccountRow;
+    use ui_components::components::menus::item::item::MenuItem;
     use uuid::Uuid;
 
-    fn account(n: u128) -> (AccountId, String) {
-        (
-            mail_domain::id::account_id_from_uuid(Uuid::from_u128(n)),
-            format!("a{n}@example.test"),
-        )
+    fn id(n: u128) -> AccountId {
+        mail_domain::id::account_id_from_uuid(Uuid::from_u128(n))
+    }
+
+    fn account(n: u128) -> AccountRow {
+        let address = format!("a{n}@example.test");
+        AccountRow {
+            id: id(n),
+            plan: seed::plan(&address),
+            address,
+            description: None,
+            syncing: Syncing::default(),
+        }
     }
 
     fn ids(ns: &[u128]) -> Vec<AccountId> {
-        ns.iter().map(|n| account(*n).0).collect()
+        ns.iter().map(|n| id(*n)).collect()
     }
 
     #[test]
@@ -107,21 +104,29 @@ mod tests {
         }
     }
 
+    /// Each has its provider's picture, and Add Account… stands apart, last.
     #[test]
-    fn the_menu_lists_them_then_add_new_and_a_pick_names_one_of_them() {
-        let outside = [account(2), account(3)];
-        let rows = items(&outside, |_| "#336699".to_owned());
-        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+    fn the_menu_lists_them_then_add_account() {
+        let rows = items(&[account(2), account(3)], &Loaded::default());
+        let picks: Vec<(Pick, &str)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                MenuItem::Item {
+                    value,
+                    title,
+                    image: Some(_),
+                    ..
+                } => Some((value.clone(), title.as_str())),
+                _ => None,
+            })
+            .collect();
         assert_eq!(
-            names,
+            picks,
             [
-                "a2@example.test",
-                "a3@example.test",
-                mail_ui_model::copy::menus::ADD_ACCOUNT
+                (Pick::Join(id(2)), "a2@example.test"),
+                (Pick::Join(id(3)), "a3@example.test"),
+                (Pick::New, mail_ui_model::copy::menus::ADD_ACCOUNT),
             ]
         );
-        assert_eq!(picked(&rows[1].key, &outside), Some(account(3).0));
-        assert_eq!(picked(NEW, &outside), None);
-        assert_eq!(picked(&account(9).0.to_string(), &outside), None);
     }
 }

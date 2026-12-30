@@ -584,27 +584,24 @@ pub const USE_DOWNLOADS_ID: &str = "general-use-downloads";
 #[component]
 fn SendFrom(mut failed: Signal<Option<String>>) -> Element {
     let accounts = mail_ui_kit::data::use_account_rows()();
-    let sending: Vec<String> = accounts
-        .iter()
-        .filter(|row| row.plan.incoming.caps().has_server)
-        .map(|row| row.address.clone())
-        .collect();
+    let sending: Vec<&mail_ui_kit::data::AccountRow> =
+        accounts.iter().filter(|row| !row.is_local()).collect();
+    let icons = mail_ui_kit::provider_chip::current();
     if sending.len() < 2 {
         return rsx! {};
     }
     let kept = mail_ui_kit::prefs::current().compose.send_from;
     let chosen = sending
         .iter()
+        .map(|row| row.address.clone())
         .find(|address| address.eq_ignore_ascii_case(&kept))
-        .cloned()
         .unwrap_or_default();
     let items: Vec<MenuItem<String>> =
         std::iter::once(MenuItem::new(String::new(), copy::fields::AUTOMATIC))
-            .chain(
-                sending
-                    .iter()
-                    .map(|address| MenuItem::new(address.clone(), address.clone())),
-            )
+            .chain(sending.iter().map(|row| {
+                MenuItem::new(row.address.clone(), row.address.clone())
+                    .with_image(mail_ui_kit::provider_chip::account_image(&icons, row))
+            }))
             .collect();
     rsx! {
         FieldRow {

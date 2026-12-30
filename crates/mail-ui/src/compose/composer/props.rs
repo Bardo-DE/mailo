@@ -19,6 +19,7 @@ use ui_components::components::controls::button_marks::Leading;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::controls::chip::{Chip, ChipVariant};
 use ui_components::components::fields::text_field_model::Invalid;
+use ui_components::components::menus::item::item::MenuItem as ChoiceItem;
 use ui_components::host::measure::MountedRef;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
@@ -28,6 +29,7 @@ use ui_components::root::pass_through::ExtraClass;
 use dioxus::prelude::*;
 use ui_components::components::overlays::tooltip::Tooltip;
 
+use super::desk::Desk;
 use super::foot::{DeliveryRow, PriorityRow};
 use super::later::{PICK_KEY, PICK_LABEL};
 use super::page::{Float, Guard, Notice, Page, PageKind, When, day_of};
@@ -38,14 +40,14 @@ use super::recipients::{
     pop_last, remove, typed,
 };
 use super::remind::RemindRow;
-use mail_core::client::provider::{provider, service_name};
+use mail_core::client::provider::provider;
+use mail_domain::IdentityId;
 use mail_ui_kit::actions::{self, Own};
 use mail_ui_kit::lines::List;
 use mail_ui_kit::lines::{Line, list_label};
-use mail_ui_kit::menu::{
-    Floating, MenuItem, MenuKey, Right, Tile, anchor_at, menu_items, menu_key,
-};
-use mail_ui_kit::provider_chip::ProvChip;
+use mail_ui_kit::menu::{Floating, MenuItem, MenuKey, Right, anchor_at, menu_items, menu_key};
+use mail_ui_kit::provider_chip::{self, ProvChip};
+use mail_ui_kit::space::Mail;
 use mail_ui_model::copy;
 
 #[component]
@@ -68,11 +70,15 @@ pub fn Props(page: Signal<Page>) -> Element {
     // Not read yet is none to offer: there is no choice to draw.
     let all = sending.read().clone().unwrap_or_default();
     // One address to send from is no choice: the row is drawn only when there is another.
-    let senders = offered(all.clone(), &page.read()).len();
+    let desk = use_context::<Desk>();
+    let spaces = desk.spaces.read();
+    let mail = spaces.current().payload.clone();
+    drop(spaces);
+    let identities = offered(all, &page.read(), &mail);
     rsx! {
         div { class: css::c_props,
-            if senders > 1 {
-                FromRow { page, all }
+            if identities.len() > 1 {
+                FromRow { page, identities }
             }
             Line {
                 label: list_label(List::To),
@@ -252,28 +258,31 @@ pub(super) fn ChoiceRow(
     }
 }
 
-/// The addresses the page's From offers: on a new message every address any account sends as,
-/// each account's own first and then its aliases; on a reply only those of the account it
-/// answers from, since the conversation is that account's.
-fn offered(all: Vec<mail_domain::Identity>, page: &Page) -> Vec<mail_domain::Identity> {
-    match page.kind {
-        PageKind::New => all,
-        PageKind::Reply => all
-            .into_iter()
-            .filter(|identity| identity.account == page.from)
-            .collect(),
-    }
+/// The addresses the page's From offers. On a new message, those of the accounts the window's Space
+/// shows (`mail`), each account's own first and then its aliases, and the one the message is from
+/// even where the Space does not show it. On a reply, those of the account it answers from, since
+/// the conversation is that account's.
+fn offered(
+    all: Vec<mail_domain::Identity>,
+    page: &Page,
+    mail: &Mail,
+) -> Vec<mail_domain::Identity> {
+    all.into_iter()
+        .filter(|identity| match page.kind {
+            PageKind::New => mail.shows(&identity.account) || identity.id == page.identity,
+            PageKind::Reply => identity.account == page.from,
+        })
+        .collect()
 }
 
 #[component]
 fn FromRow(
     page: Signal<Page>,
-    /// Every address that sends.
-    all: Vec<mail_domain::Identity>,
+    /// The addresses it offers.
+    identities: Vec<mail_domain::Identity>,
 ) -> Element {
     let chosen = page.read().identity;
     let open = page.read().float == Float::From;
-    let identities = offered(all, &page.read());
     let rows = mail_ui_kit::data::use_account_rows()();
     let account_of =
         |identity: &mail_domain::Identity| rows.iter().find(|row| row.id == identity.account);
@@ -301,21 +310,19 @@ fn FromRow(
         .and_then(account_of)
         .filter(|_| providers.len() > 1)
         .map(|row| provider(&row.plan));
-    // Each address by itself, under the name it goes out with, or its service's when it has
-    // none. Local folders send nothing, and have no identity to offer.
-    let items: Vec<MenuItem> = identities
+    // Each address by its provider's picture, as every menu of accounts lists them.
+    let icons = provider_chip::current();
+    let items: Vec<ChoiceItem<IdentityId>> = identities
         .iter()
         .map(|identity| {
-            let email = &identity.from.email;
-            let service = account_of(identity).map(|row| service_name(&row.plan).to_owned());
-            MenuItem {
-                tile: Tile::Avatar {
-                    letter: email.chars().next().unwrap_or('?').to_ascii_uppercase(),
-                    color: mail_ui_kit::avatar::avatar_color(email),
-                },
-                help: identity.from.display_name().map(str::to_owned).or(service),
-                right: Right::Check(identity.id == chosen),
-                ..MenuItem::plain(identity.id.to_string(), email.clone())
+            let check = match identity.id == chosen {
+                true => Check::On,
+                false => Check::Off,
+            };
+            let item = ChoiceItem::new(identity.id, identity.from.email.clone()).with_check(check);
+            match account_of(identity) {
+                Some(row) => item.with_image(provider_chip::account_image(&icons, row)),
+                None => item,
             }
         })
         .collect();
@@ -344,13 +351,12 @@ fn FromRow(
                 },
             }
             if open {
-                Floating {
+                Menu::<IdentityId> {
                     placement: MenuPlacement::Popup,
-                    anchor: value(),
-                    title: "Send from".to_owned(),
+                    anchor: anchor_at(value()),
                     items,
-                    on_pick: move |key: String| move_to(page, &key),
-                    on_close: move |_| close(page, &Float::From),
+                    onpick: move |identity: IdentityId| move_to(page, identity),
+                    onclose: move |()| close(page, &Float::From),
                 }
             }
         }
@@ -364,22 +370,13 @@ fn close(mut page: Signal<Page>, was: &Float) {
     }
 }
 
-/// Move the draft to the address `key` names, and to its account. Saved first, so nothing typed
+/// Move the draft to `identity`, and to its account. Saved first, so nothing typed
 /// is read back over.
-fn move_to(mut page: Signal<Page>, key: &str) {
-    let key = key.to_owned();
+fn move_to(mut page: Signal<Page>, identity: IdentityId) {
     page.write().float = Float::Closed;
     spawn(async move {
         let client = mail_ui_kit::live::client();
         let now = jiff::Timestamp::now();
-        let all = client.compose().sending_identities().await;
-        let Some(identity) = offered(all, &page.peek())
-            .into_iter()
-            .find(|identity| identity.id.to_string() == key)
-            .map(|identity| identity.id)
-        else {
-            return;
-        };
         let moved = async {
             let draft = super::life::save_shown(&client, page, now).await?;
             client

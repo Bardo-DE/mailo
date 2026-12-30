@@ -1590,7 +1590,7 @@ impl Shell {
     }
 
     /// The account a new message leaves from: the one at the address `chosen`, a setting that is
-    /// empty for Automatic; else the account being looked at: the tile pressed, the one the folder
+    /// empty for Automatic, where the Space shows it; else the account being looked at: the tile pressed, the one the folder
     /// shown is in, or the label shown (`label`: whose [`Self::label_shown`] is), then the
     /// Space's first. `accounts` are those that send; `None` when there are none.
     pub fn writes_from(
@@ -1602,6 +1602,7 @@ impl Shell {
         let sends = |id: &AccountId| accounts.iter().any(|(_, known)| known == id);
         let named = accounts
             .iter()
+            .filter(|(_, id)| self.shown.space().shows(id.clone()))
             .find(|(address, _)| address.eq_ignore_ascii_case(chosen.trim()))
             .map(|(_, id)| id.clone());
         let folder = match self.places.get(self.selected).map(|place| &place.id) {
