@@ -159,8 +159,9 @@ pub(crate) struct SentMail {
 }
 
 /// Keep `sent`, which went at `at`, as it says: here in Sent ([`crate::runtime::assemble::sent`]),
-/// or queued as an upload into the server's Sent mailbox so that going offline or a refusal
-/// retries it like any other operation.
+/// or queued as an upload into the server's Sent mailbox. Going offline leaves the upload queued
+/// to be tried again; one the server refuses for good has the copy kept here instead, in the
+/// transaction that gives the upload up ([`crate::runtime::pass::settle`]).
 ///
 /// The copy names the blind recipients in a `Bcc` field (RFC 5322 §3.6.3): the transmitted bytes
 /// never had one, and the sender's copy should. The stored message when kept here; `None` for an
@@ -177,7 +178,7 @@ pub(crate) async fn keep_sent(
         SentCopy::Here => crate::runtime::assemble::sent(write, account.clone(), copy, at).await,
         SentCopy::Upload(path) => {
             let raw = mail_store::blob::put(write, &copy).await?;
-            crate::write::enqueue(
+            let entry = crate::write::enqueue(
                 write,
                 account,
                 mail_domain::RemoteIntent::Append {
@@ -198,6 +199,11 @@ pub(crate) async fn keep_sent(
                 at,
             )
             .await?;
+            // Nothing is queued where there is nothing to ask of a server, which an upload always
+            // has.
+            if let Some(entry) = entry {
+                mail_store::outbox::set_sent_copy(write, entry).await?;
+            }
             Ok(None)
         }
     }
@@ -215,7 +221,7 @@ pub(crate) fn unanswered() -> RuntimeError {
 /// draft that says it is on its way with nothing queued to send it: each says so
 /// ([`Retry::Unanswered`]) and is the person's to decide. An account whose turn is held is being
 /// sent from at this moment, and is left alone.
-pub async fn recover(store: &Store, now: Timestamp) -> Result<(), StoreError> {
+pub async fn recover(store: &Store, now: Timestamp) -> Result<(), RuntimeError> {
     let accounts = {
         let mut read = store.read().await?;
         mail_store::outbox::accounts_sending(&mut read).await?
@@ -440,6 +446,68 @@ mod tests {
         assert_eq!(
             said(redirect_refused(refused("550 5.1.1 no such user"), true)),
             "550 5.1.1 no such user"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_sent_copy_whose_upload_is_refused_for_good_is_kept_here_once() {
+        use mail_domain::testing::{account, at};
+        use mail_domain::{MailboxRole, Missed};
+        use mail_store::outbox::Settled;
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(), "me@example.test").await;
+        let sent = SentMail {
+            how: SentCopy::Upload("Sent".to_owned()),
+            bytes: b"From: me@example.test\r\nTo: bea@example.test\r\nSubject: Lunch\r\n\
+                     Message-ID: <lunch@example.test>\r\n\r\nYes\r\n"
+                .to_vec(),
+            rcpt_to: vec!["bea@example.test".to_owned()],
+        };
+        let mut write = store.write().await.unwrap();
+        keep_sent(&mut write, &account(), &sent, at(100))
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let queued = {
+            let mut read = store.read().await.unwrap();
+            mail_store::outbox::due(&mut read, &account(), at(100))
+                .await
+                .unwrap()
+        };
+        let [entry] = queued.as_slice() else {
+            panic!("one upload: {queued:?}");
+        };
+        let refused = Settle::Failed {
+            reason: "NO no such mailbox".to_owned(),
+            retry: Retry::Fatal,
+        };
+        for _ in 0..2 {
+            crate::runtime::pass::settle(&store, &account(), entry.id, refused.clone(), at(200))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            crate::runtime::pass::settle(&store, &account(), entry.id, refused, at(300))
+                .await
+                .unwrap(),
+            Settled::Gone
+        );
+
+        let held = mail_store::testing::message_ids(&store, &account()).await;
+        let [id] = held.as_slice() else {
+            panic!("one copy: {held:?}");
+        };
+        let mut read = store.read().await.unwrap();
+        let copy = crate::read::message(&mut read, *id).await.unwrap().unwrap();
+        assert_eq!(copy.mailbox, MailboxRole::Sent);
+        assert_eq!(copy.subject, "Lunch");
+        let said = mail_store::not_done::list(&mut read).await.unwrap();
+        let [one] = said.as_slice() else {
+            panic!("one notice: {said:?}");
+        };
+        assert_eq!(
+            (&one.kind, one.subject.as_deref()),
+            (&Missed::SentCopy, Some("Lunch"))
         );
     }
 }

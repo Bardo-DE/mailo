@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use mail_domain::{
     BlobHash, Change, ChangeId, DeliveryReport, DraftId, IdentityId, IsDefault, MailboxRef,
-    MessageId, ReadState, RemoteRef, Retry, Star, ThreadId,
+    MessageId, Missed, ReadState, RemoteRef, Retry, Star, ThreadId,
 };
 use mail_logic::dispatch::{Dispatch, Place};
 
@@ -1199,4 +1199,91 @@ async fn an_intent_that_names_no_held_message_is_its_own_operation() {
         resolved(&store, &ada, &intent).await,
         Some((expected, Vec::new()))
     );
+}
+
+/// Queues the upload of `bytes` into `Sent`, at `now`.
+async fn enqueue_upload(store: &Store, ada: &AccountId, bytes: &[u8], now: i64) -> OutboxId {
+    let mailbox = MailboxRef {
+        account: ada.clone(),
+        path: "Sent".to_owned(),
+    };
+    committed!(store, w => {
+        let raw = crate::blob::put(&mut w, bytes).await.unwrap();
+        let op = ProtoOp::Append {
+            mailbox: mailbox.clone(),
+            flags: Vec::new(),
+            date: None,
+            raw,
+        };
+        let intent = RemoteIntent::Append {
+            mailbox: mailbox.clone(),
+            flags: Vec::new(),
+            date: None,
+            raw,
+        };
+        let queued = Queued {
+            account: ada,
+            op: &op,
+            intent: &intent,
+            raw: Some(raw),
+            messages: &[],
+            undo: &patch(Vec::new()),
+            undo_blobs: &[],
+            forward: None,
+            now: at(now),
+        };
+        enqueue(&mut w, &queued).await.unwrap()
+    })
+    .0
+}
+
+#[tokio::test]
+async fn a_refused_upload_of_a_sent_copy_is_said_as_that_with_its_subject() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let bytes = b"From: ada@example.test\r\nSubject: Lunch\r\n\r\nYes\r\n";
+    let copy = enqueue_upload(&store, &ada, bytes, 1_000).await;
+    committed!(store, w => set_sent_copy(&mut w, copy).await.unwrap());
+    let other = enqueue_upload(&store, &ada, b"Subject: Imported\r\n\r\nx\r\n", 1_000).await;
+    let refused = || Settle::Failed {
+        reason: "no such mailbox".to_owned(),
+        retry: Retry::Fatal,
+    };
+    settle_as(&store, copy, refused(), 2_000).await;
+    settle_as(&store, other, refused(), 3_000).await;
+    let mut read = store.read().await.unwrap();
+    let kept = crate::not_done::list(&mut read).await.unwrap();
+    let said: Vec<_> = kept
+        .iter()
+        .map(|one| (one.kind.clone(), one.subject.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [(Missed::Change, None), (Missed::SentCopy, Some("Lunch"))]
+    );
+}
+
+#[tokio::test]
+async fn messages_that_could_not_be_read_are_one_row_for_each_folder_until_put_away() {
+    let (_dir, store, ada, _identity) = setup().await;
+    committed!(store, w => {
+        crate::not_done::keep_unreadable(&mut w, &ada, "INBOX", 1, at(1_000)).await.unwrap();
+        crate::not_done::keep_unreadable(&mut w, &ada, "Old", 3, at(2_000)).await.unwrap();
+        crate::not_done::keep_unreadable(&mut w, &ada, "INBOX", 1, at(3_000)).await.unwrap();
+        crate::not_done::keep_unreadable(&mut w, &ada, "INBOX", 0, at(4_000)).await.unwrap();
+    });
+    let kept = async || {
+        let mut read = store.read().await.unwrap();
+        crate::not_done::list(&mut read).await.unwrap()
+    };
+    let rows = kept().await;
+    let folder = |folder: &str, count| Missed::Unreadable {
+        folder: folder.to_owned(),
+        count,
+    };
+    assert_eq!(
+        rows.iter().map(|one| one.kind.clone()).collect::<Vec<_>>(),
+        [folder("INBOX", 2), folder("Old", 3)]
+    );
+    committed!(store, w => crate::not_done::remove(&mut w, rows[0].id).await.unwrap());
+    assert_eq!(kept().await.len(), 1);
 }

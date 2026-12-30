@@ -462,7 +462,7 @@ impl Courier {
                     report.stopped_by(e);
                 })?;
             report.unreadable(&mailbox, stored.unreadable);
-            self.rest(&stored.skipped, now).await?;
+            self.rest(&mailbox, &stored.skipped, now).await?;
             report.arrived.extend(first_stored(&stored.patch));
         }
         keep_server_sizes(&self.store, &self.account, sizes).await?;
@@ -602,17 +602,27 @@ impl Courier {
             };
             let stored = self.keep(to, arrivals, false, now).await?;
             report.unreadable(&mailbox, stored.unreadable);
-            self.rest(&stored.skipped, now).await?;
+            self.rest(&mailbox, &stored.skipped, now).await?;
         }
         Ok(count)
     }
 
-    /// Leave the messages at `skipped`, which could not be read, unasked for a while.
-    async fn rest(&self, skipped: &[RemoteRef], now: Timestamp) -> Result<(), RuntimeError> {
+    /// Leave the messages of `mailbox` at `skipped`, which could not be read, unasked for a while,
+    /// and keep that they could not be ([`mail_store::not_done`]), each counted the first time.
+    async fn rest(
+        &self,
+        mailbox: &MailboxRef,
+        skipped: &[RemoteRef],
+        now: Timestamp,
+    ) -> Result<(), RuntimeError> {
         if skipped.is_empty() {
             return Ok(());
         }
         let mut write = self.store.write().await?;
+        let before = remote::unreadable::since(&mut write, mailbox, Timestamp::MIN).await?;
+        let fresh = skipped.iter().filter(|at| !before.contains(at)).count();
+        mail_store::not_done::keep_unreadable(&mut write, &self.account, &mailbox.path, fresh, now)
+            .await?;
         remote::unreadable::mark(&mut write, &self.account, skipped, now).await?;
         write.commit().await?;
         Ok(())

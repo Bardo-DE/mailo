@@ -234,7 +234,8 @@ pub async fn draft_forward_in(
 ///
 /// A picture the HTML embeds by `cid:` is not one, since the forward goes as text. A part still
 /// on the server is left behind, as is one past the budget: the forward is still worth sending
-/// without it, and the composer shows what it carries.
+/// without it, and the composer shows what it carries. A rule's forward, which nobody reads over,
+/// is not made without one ([`crate::rules::speak`]).
 ///
 /// Only a part kept counts against the budget: one left behind takes nothing of it, so a smaller
 /// part after it still goes.

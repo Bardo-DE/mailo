@@ -193,7 +193,8 @@ pub async fn placed(reads: &mut impl Reads, message: MessageId) -> Result<Vec<Pl
 pub struct AccountPrefs {
     pub description: Option<String>,
     pub syncing: Syncing,
-    /// The role each picked folder plays, by its path.
+    /// The role each folder was picked for, by its path. One the server no longer lists is here
+    /// still, and plays none until it is listed again.
     pub folders: Vec<(MailboxRole, String)>,
     /// Whether labels are kept on the server as keywords where it takes them.
     pub keep_labels: bool,
@@ -207,12 +208,7 @@ pub async fn account_prefs(
     let stored = mail_store::account::get(reads, account)
         .await?
         .ok_or(StoreError::NotFound { what: "account" })?;
-    let folders = mail_store::folder::list(reads, account)
-        .await?
-        .into_iter()
-        .filter(|folder| folder.picked)
-        .filter_map(|folder| Some((folder.role?, folder.folder.path)))
-        .collect();
+    let folders = mail_store::folder::picks(reads, account).await?;
     Ok(AccountPrefs {
         description: stored.description,
         syncing: stored.syncing,

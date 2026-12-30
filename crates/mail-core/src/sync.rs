@@ -935,6 +935,12 @@ async fn pass_on<E: Driven>(
         return Ok(done);
     }
 
+    // The forwards a rule left waiting for attachments, before the drain so that they leave in
+    // this pass. Before it too because a queued move would change where the message is.
+    if report::hold(&done.trouble).is_none() {
+        held_forwards(engine, &account.id, cancel, now).await;
+    }
+
     // Drafts before the outbox: what other devices did is known before anything is put up, so a
     // copy whose upload lost its answer is found rather than put up twice. Its failure stops
     // nothing that was waiting to be sent.
@@ -1078,6 +1084,49 @@ async fn arrival(
             told.await
                 .or_log("new mail may be announced again once it is judged");
             done.counts.arrived = own;
+        }
+    }
+}
+
+/// Fetch what the forwards `account` holds are waiting for, and make each whose attachments are
+/// all here. One the server will not give a part of is given up, and kept as not done; any other
+/// failure leaves it waiting for the next pass.
+async fn held_forwards<E: Driven>(
+    engine: &mut E,
+    account: &AccountId,
+    cancel: &CancellationToken,
+    now: jiff::Timestamp,
+) {
+    for held in crate::rules::speak::waiting(engine.store(), account).await {
+        let missing = match held.message {
+            Some(message) => crate::rules::speak::missing_parts(engine.store(), message)
+                .await
+                // Read again when it is made, which says why it cannot be.
+                .or_log_default("a held forward's message could not be read")
+                .into_iter()
+                .map(|section| (message, section))
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut all_here = true;
+        for (message, section) in missing {
+            match engine.part(message, &section, cancel).await {
+                Ok(()) => {}
+                Err(RuntimeError::Cancelled) => return,
+                Err(e) if e.retry() == Retry::Fatal => {
+                    crate::rules::speak::give_up(engine.store(), &held, &e.to_string(), now).await;
+                    all_here = false;
+                    break;
+                }
+                Err(e) => {
+                    Err::<(), _>(e).or_log("a forward waits for an attachment");
+                    all_here = false;
+                    break;
+                }
+            }
+        }
+        if all_here {
+            crate::rules::speak::forward_held(engine.store(), &held, now).await;
         }
     }
 }
