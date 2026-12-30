@@ -35,6 +35,9 @@ struct Search {
 struct Conversational {
     /// From search_mail
     conversation: String,
+    /// How many of the newest messages to pass over, to reach the older ones left out
+    #[serde(default)]
+    skip: usize,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -141,7 +144,7 @@ impl<H: Host> Tools<H> {
     }
 
     #[tool(
-        description = "Read a conversation's messages. Leaves them unread",
+        description = "Read a conversation's newest 20 messages, oldest first. Leaves them unread",
         annotations(
             title = "Read a conversation",
             read_only_hint = true,
@@ -154,7 +157,7 @@ impl<H: Host> Tools<H> {
     ) -> Result<Json<Conversation>, String> {
         told(
             match id(&asked.conversation, "conversation", ThreadId::from_uuid) {
-                Ok(thread) => self.desk.conversation(thread).await,
+                Ok(thread) => self.desk.conversation(thread, asked.skip).await,
                 Err(why) => Err(why),
             },
         )

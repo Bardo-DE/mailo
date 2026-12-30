@@ -26,8 +26,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 /// What the program says for the person, asked at each call: a choice made in Settings counts from
 /// the next one.
 pub trait Host: Send + Sync + 'static {
-    /// The addresses of the accounts an assistant may use, in any case. None is none.
-    fn allowed(&self) -> Vec<String>;
+    /// Which of `addresses` an assistant may use: none unless the person chose.
+    fn allowed(&self, addresses: Vec<String>) -> Vec<String>;
 
     /// How the person's messages are started: their copies, their signature.
     fn writing(&self) -> Writing;

@@ -54,6 +54,15 @@ pub fn safe_name(claimed: &str) -> String {
     truncate_keeping_extension(cleaned)
 }
 
+/// `text` without the characters nobody sees but a program reads: what is written with them can say
+/// one thing to a person and another to an assistant. The two joiners stay, as emoji and several
+/// scripts are spelled with them.
+pub fn seen(text: &str) -> String {
+    text.chars()
+        .filter(|&c| !is_format(c) || matches!(c, '\u{200C}' | '\u{200D}'))
+        .collect()
+}
+
 /// Whether `c` is a format character (Unicode's general category Cf, as of Unicode 15.1): one
 /// that is not drawn, but changes how what is around it is drawn or read.
 pub(crate) fn is_format(c: char) -> bool {

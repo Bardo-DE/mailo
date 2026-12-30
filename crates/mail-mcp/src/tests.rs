@@ -4,8 +4,9 @@ use crate::{Host, serve};
 use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
-    AccountId, Attachment, Body, DraftId, Fetched, Ingest, Inline, IsDefault, MailboxRef,
-    MessageKey, PartContent, RemoteRef, RfcMessageId, UidValidity,
+    AccountId, Attachment, Body, DraftId, Fetched, FolderRoles, Ingest, Inline, IsDefault,
+    MailboxRef, MailboxRole, MessageKey, PartContent, ProtoOp, RemoteRef, RfcMessageId,
+    UidValidity,
 };
 use mail_logic::compose::Writing;
 use serde_json::{Value, json};
@@ -25,8 +26,10 @@ struct Person {
 }
 
 impl Host for Person {
-    fn allowed(&self) -> Vec<String> {
-        self.allowed.lock().unwrap().clone()
+    fn allowed(&self, mut addresses: Vec<String>) -> Vec<String> {
+        let allowed = self.allowed.lock().unwrap();
+        addresses.retain(|address| allowed.contains(address));
+        addresses
     }
 
     fn writing(&self) -> Writing {
@@ -56,13 +59,16 @@ impl Assistant {
             let account = account(n);
             seed::add(&store, &account, address).await;
             seed::add_identity(&store, &account, address, IsDefault::Default).await;
-            seed::folders(&store, &account, &["INBOX"]).await;
+            seed::folders(&store, &account, &["INBOX", "Drafts"]).await;
+            let mut caps = seed::caps();
+            caps.folders = FolderRoles(vec![("Drafts".to_owned(), MailboxRole::Drafts)]);
+            seed::set_caps(&store, &account, &caps).await;
         }
         letter(&store, 1, "Spring figures", "The total is 40.").await;
         letter(&store, 2, "Private figures", "The pin is 1234.").await;
         let store = Arc::new(store);
         let person = Person::default();
-        person.allowed.lock().unwrap().push(OPEN.to_uppercase());
+        person.allowed.lock().unwrap().push(OPEN.to_owned());
         let mail = Mail::new(store.clone(), tokio::runtime::Handle::current());
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let (input, output) = tokio::io::split(theirs);
@@ -149,25 +155,41 @@ fn account(n: u128) -> AccountId {
 
 /// A message from Ada in account `n`'s inbox, with a file of the same words.
 async fn letter(store: &Store, n: u128, subject: &str, text: &str) {
-    let account = account(n);
     let raw = seed::put_blob(store, subject.as_bytes()).await;
     let file = seed::put_blob(store, text.as_bytes()).await;
-    let id = RfcMessageId::parse(&format!("letter{n}@example.test")).unwrap();
-    let mut message = mail_domain::testing::message(n, "ada@example.test", subject, text);
-    message.account = account.clone();
-    message.key = MessageKey::Rfc(id.clone());
-    message.rfc_message_id = Some(id);
-    message.body = Body::Present {
+    let body = Body::Present {
         text: Some(text.to_owned()),
         raw,
     };
-    message.attachments = vec![Attachment {
+    let files = vec![Attachment {
         name: "figures.txt".to_owned(),
         mime: "text/plain".parse().unwrap(),
         size: text.len() as u64,
         content: PartContent::Held(file),
         inline: Inline::Attached,
     }];
+    letter_of(store, n, u32::try_from(n).unwrap(), subject, body, files).await;
+}
+
+/// Message `uid` from Ada in account `n`'s inbox, holding `body` and `files`.
+async fn letter_of(
+    store: &Store,
+    n: u128,
+    uid: u32,
+    subject: &str,
+    body: Body,
+    files: Vec<Attachment>,
+) {
+    let account = account(n);
+    let raw = body.raw().unwrap();
+    let id = RfcMessageId::parse(&format!("letter{uid}@example.test")).unwrap();
+    let mut message =
+        mail_domain::testing::message(u128::from(uid), "ada@example.test", subject, "");
+    message.account = account.clone();
+    message.key = MessageKey::Rfc(id.clone());
+    message.rfc_message_id = Some(id);
+    message.body = body;
+    message.attachments = files;
     let ingest = Ingest {
         mailbox: MailboxRef {
             account: account.clone(),
@@ -179,7 +201,7 @@ async fn letter(store: &Store, n: u128, subject: &str, text: &str) {
             remote: RemoteRef::Imap {
                 mailbox: "INBOX".to_owned(),
                 uidvalidity: 7,
-                uid: 1,
+                uid,
             },
             key: message.key.clone(),
             raw,
@@ -302,6 +324,29 @@ async fn an_account_not_allowed_cannot_be_reached_by_its_ids() {
     assert!(assistant.person.shown.lock().unwrap().is_empty());
 }
 
+/// Mail that came as a web page is read as its words, without what only a program would see.
+#[tokio::test]
+async fn a_message_of_html_alone_is_read_without_its_hidden_characters() {
+    let mut assistant = Assistant::connect().await;
+    let raw = "Content-Type: text/html; charset=utf-8\r\n\r\n\
+        <p>Your code is <b>48\u{202e}21\u{e0041}</b> \u{1f469}\u{200d}\u{1f4bb}</p>\r\n";
+    let raw = seed::put_blob(&assistant.store, raw.as_bytes()).await;
+    let body = Body::Present { text: None, raw };
+    letter_of(&assistant.store, 1, 3, "Sign in", body, vec![]).await;
+    let found = assistant
+        .does("search_mail", json!({ "search": "subject:sign" }))
+        .await;
+    let thread = &found["conversations"][0]["conversation"];
+    let read = assistant
+        .does("read_conversation", json!({ "conversation": thread }))
+        .await;
+    let text = read["messages"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Your code is 4821 \u{1f469}\u{200d}\u{1f4bb}"),
+        "{text:?}"
+    );
+}
+
 /// Switching the last account off counts from the next call, on a connection already open.
 #[tokio::test]
 async fn an_account_switched_off_is_closed_at_once() {
@@ -353,7 +398,16 @@ async fn drafts_are_kept_and_shown_and_never_sent() {
         .await
         .unwrap();
     assert_eq!(kept.len(), 2);
-    assert_eq!(seed::outbox_ops(&assistant.store, &account(1)).await, []);
+    drop(read);
+    // Each goes to the server's Drafts, as any draft does, and nothing else is asked of it.
+    let asked = seed::outbox_ops(&assistant.store, &account(1)).await;
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(
+        asked
+            .iter()
+            .all(|op| matches!(op, ProtoOp::KeepDraft { .. })),
+        "{asked:?}"
+    );
 }
 
 /// What is no address is refused, and nothing is kept.

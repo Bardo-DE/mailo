@@ -36,6 +36,7 @@ use mail_ui_kit::press::on_primary;
 use mail_ui_kit::reauth::SIGN_IN;
 use mail_ui_kit::view::{AccountAt, AccountStep, Shell};
 use mail_ui_model::copy;
+use mail_ui_model::settings::Assisted as Assisting;
 use std::sync::Arc;
 use ui_components::components::content::label::Label;
 use ui_components::components::controls::button_model::Bezel;
@@ -175,8 +176,8 @@ fn to(mut shell: Signal<Shell>, step: AccountStep) {
 }
 
 /// The confirming button: remove the account, which takes how it was synced with it. Its page is
-/// then the first account's.
-fn confirm(mut shell: Signal<Shell>, account: AccountId) {
+/// then the first account's. Added again, it is closed to assistants until opened again.
+fn confirm(mut shell: Signal<Shell>, account: AccountId, address: String) {
     if shell.peek().account_step != AccountStep::Asking(account.clone()) {
         return;
     }
@@ -185,6 +186,9 @@ fn confirm(mut shell: Signal<Shell>, account: AccountId) {
     };
     to(shell, AccountStep::Removing(account.clone()));
     let removing = account.clone();
+    let closed = mail_ui_kit::prefs::change_later(move |settings| {
+        settings.assistants.set(&address, Assisting::Closed);
+    });
     // The client forgets the secrets and then the account's mail in a task of its own, which a
     // caller that stops waiting does not cut short. The task that waits is the window's, not the
     // page's, so the removal is followed to its end when the page was left meanwhile.
@@ -197,6 +201,9 @@ fn confirm(mut shell: Signal<Shell>, account: AccountId) {
         };
         match removed {
             Ok(_) => {
+                if let Err(why) = closed.await {
+                    log::warn!("the account removed is still named as open to assistants: {why}");
+                }
                 let mut write = shell.write();
                 write.account_step = AccountStep::Showing;
                 if write.settings_account.as_ref() == Some(&account) {
@@ -504,8 +511,8 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
                 style: AlertStyle::Critical,
                 buttons: vec![
                     AlertButton::new(asked.confirm, AlertRole::Destructive, EventHandler::new({
-                        let account = account.clone();
-                        move |()| confirm(shell, account.clone())
+                        let (account, address) = (account.clone(), row.address.clone());
+                        move |()| confirm(shell, account.clone(), address.clone())
                     })),
                     AlertButton::new(
                         copy::controls::CANCEL,
@@ -518,29 +525,22 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
     }
 }
 
-/// Whether the person's AI assistant may use the account: on adds its address to
-/// `assistants.accounts`, in lowercase, and off takes it out.
+/// Whether the person's AI assistant may use the account (`assistants.accounts`).
 #[component]
 fn Assisted(row: AccountRow) -> Element {
     let mut failed = use_signal(|| None::<String>);
-    let address = row.address.to_lowercase();
-    let open = mail_ui_kit::prefs::current()
-        .assistants
-        .accounts
-        .contains(&address);
+    let address = row.address.clone();
+    let now = mail_ui_kit::prefs::current().assistants.of(&address);
     rsx! {
         FieldRow { label: copy::fields::OPEN_TO_ASSISTANTS,
             Toggle {
                 label: copy::fields::OPEN_TO_ASSISTANTS,
-                value: if open { Check::On } else { Check::Off },
+                value: if now == Assisting::Open { Check::On } else { Check::Off },
                 onchange: move |next| {
                     let address = address.clone();
+                    let to = if next == Check::On { Assisting::Open } else { Assisting::Closed };
                     let changed = mail_ui_kit::prefs::change(move |settings| {
-                        let list = &mut settings.assistants.accounts;
-                        list.retain(|kept| *kept != address);
-                        if next == Check::On {
-                            list.push(address);
-                        }
+                        settings.assistants.set(&address, to);
                     });
                     failed.set(changed.err());
                 },

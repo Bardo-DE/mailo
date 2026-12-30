@@ -97,7 +97,8 @@ assistant you chose starts `mailo mcp` on your computer and asks it.
 
 It can list the accounts you allowed, search them, read conversations and the text of attached
 files, write new drafts and replies, and open a draft in mailo for you. It cannot send, delete or
-file anything: you press Send. Reading leaves mail unread.
+file anything: you press Send. Reading leaves mail unread. A draft it writes is copied to your mail server's Drafts
+folder at the next sync, as your own drafts are.
 
 What an assistant reads goes to whoever runs it, under their terms. Mail can also carry words meant
 to trick an assistant. mailo tells it not to obey them, but that is no guarantee, so take care with

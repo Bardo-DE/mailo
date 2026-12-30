@@ -12,7 +12,7 @@ pub fn open(profile: &ProfileId) -> std::io::Result<()> {
 }
 
 /// Open `profile`'s window on `ask`, the words after `mailo` on the command line. It outlives this
-/// process, and says nothing on this one's stdout.
+/// process, and writes to none of this one's streams.
 pub fn open_on(profile: &ProfileId, ask: &[String]) -> std::io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command
@@ -20,6 +20,7 @@ pub fn open_on(profile: &ProfileId, ask: &[String]) -> std::io::Result<()> {
         .args(ask)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
+        .stderr(Stdio::null())
         // The token that started this window is spent, and is not the new one's.
         .env_remove("XDG_ACTIVATION_TOKEN");
     #[cfg(unix)]

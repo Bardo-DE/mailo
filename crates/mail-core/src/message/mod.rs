@@ -12,6 +12,10 @@ mod seal;
 pub use frames::{Frames, render};
 pub use looks::Looks;
 
+use crate::error::Logged;
+use mail_domain::{Body, Message, MessageId};
+use mail_store::{Reads, StoreError};
+
 /// Why a message, a thread or a conversation could not be used as asked.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -44,4 +48,21 @@ impl MessageError {
             _ => None,
         }
     }
+}
+
+/// [`read::message`](crate::read::message), one that came with HTML alone having the words of that as its text.
+pub async fn worded(reads: &mut impl Reads, id: MessageId) -> Result<Option<Message>, StoreError> {
+    let mut found = crate::read::message(reads, id).await?;
+    if let Some(Message {
+        body: Body::Present { text, raw },
+        ..
+    }) = &mut found
+        && text.is_none()
+    {
+        *text = crate::read::blob(reads, raw)
+            .await
+            .or_log("a message's own bytes are not here")
+            .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes));
+    }
+    Ok(found)
 }

@@ -129,6 +129,12 @@ async fn remove_asks_then_removes_the_account_and_the_page_is_another_s() {
     let before = account_rows(&crate::ui::fixtures::client(&built.store))
         .await
         .len();
+    let file = mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config);
+    let open = ["other@example.test".to_owned(), ADDRESS.to_owned()];
+    mail_ui_model::settings::change(&file, |settings| {
+        settings.assistants.accounts = open.to_vec();
+    })
+    .expect("settings");
     let (mut dom, seen) = pushed(&built).await;
     let ask = seen.one("aria-label", &format!("Remove {ADDRESS}"));
     let asked = click(&mut dom, ask).merge(settled(&mut dom).await);
@@ -162,6 +168,11 @@ async fn remove_asks_then_removes_the_account_and_the_page_is_another_s() {
     );
     assert!(!on_account_page(&page), "still on the page: {page}");
     assert!(listed_without, "a tile still has it: {page}");
+    // Added again, it would be closed to assistants.
+    assert_eq!(
+        mail_ui_model::settings::load(&file).assistants.accounts,
+        ["other@example.test"]
+    );
 }
 
 #[tokio::test]

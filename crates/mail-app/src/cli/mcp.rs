@@ -5,7 +5,7 @@ use mail_core::Mail;
 use mail_domain::DraftId;
 use mail_logic::compose::Writing;
 use mail_ui_model::ask::{Ask as _, Draft};
-use mail_ui_model::settings::{MailSettings, SettingsFile, load};
+use mail_ui_model::settings::{Assisted, MailSettings, SettingsFile, load};
 use std::path::Path;
 
 /// The person's say, read from their settings each time it is asked.
@@ -22,8 +22,10 @@ impl Person {
 }
 
 impl mail_mcp::Host for Person {
-    fn allowed(&self) -> Vec<String> {
-        self.chosen().assistants.accounts
+    fn allowed(&self, mut addresses: Vec<String>) -> Vec<String> {
+        let assistants = self.chosen().assistants;
+        addresses.retain(|address| assistants.of(address) == Assisted::Open);
+        addresses
     }
 
     fn writing(&self) -> Writing {
@@ -65,11 +67,16 @@ mod tests {
         let person = Person {
             settings: Some(settings),
         };
-        assert_eq!(person.allowed(), Vec::<String>::new());
-        std::fs::write(&path, "[assistants]\naccounts = [\"me@example.test\"]\n").unwrap();
-        assert_eq!(person.allowed(), ["me@example.test"]);
+        let allowed = || {
+            person.allowed(vec![
+                "me@example.test".to_owned(),
+                "b@example.test".to_owned(),
+            ])
+        };
+        assert_eq!(allowed(), Vec::<String>::new());
+        std::fs::write(&path, "[assistants]\naccounts = [\"Me@example.test\"]\n").unwrap();
+        assert_eq!(allowed(), ["me@example.test"]);
         std::fs::write(&path, "[assistants\naccounts = [\"me@example.test\"]\n").unwrap();
-        assert_eq!(person.allowed(), Vec::<String>::new());
-        assert_eq!(Person { settings: None }.allowed(), Vec::<String>::new());
+        assert_eq!(allowed(), Vec::<String>::new());
     }
 }

@@ -30,8 +30,13 @@ pub async fn known_labels(reads: &mut impl Reads) -> Vec<(String, LabelId)> {
         .into_iter()
         .map(|account| account.id)
         .collect();
+    labels_of(reads, &accounts).await
+}
+
+/// [`known_labels`], of `accounts` alone.
+pub async fn labels_of(reads: &mut impl Reads, accounts: &[AccountId]) -> Vec<(String, LabelId)> {
     let mut labels = Vec::new();
-    for account in &accounts {
+    for account in accounts {
         labels.extend(
             label::list(reads, account)
                 .await

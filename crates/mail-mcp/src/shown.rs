@@ -1,11 +1,15 @@
 //! What a tool answers: mail as plain text, cut where it would flood the assistant.
 
 use mail_domain::{Address, Attachment, Draft, Message, ReadState, ThreadSummary};
+use mail_logic::attach::seen;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
 
 /// Most characters of one message's text.
-const MESSAGE_MOST: usize = 20_000;
+const MESSAGE_MOST: usize = 10_000;
+
+/// Most people of one line of a message.
+const PEOPLE_MOST: usize = 50;
 
 /// Most characters of one file's text in an answer; the rest is asked for from where it stopped.
 const FILE_MOST: usize = 40_000;
@@ -43,6 +47,8 @@ pub struct Conversation {
     pub account: String,
     pub subject: String,
     pub messages: Vec<Read>,
+    /// How many older messages are left out; read_conversation's skip reaches them
+    pub earlier: usize,
 }
 
 /// One message.
@@ -103,8 +109,35 @@ pub struct Opened {
     pub opened: bool,
 }
 
+fn person(one: &Address) -> String {
+    seen(&one.to_string())
+}
+
 fn written(people: &[Address]) -> Vec<String> {
-    people.iter().map(ToString::to_string).collect()
+    let more = people.len().saturating_sub(PEOPLE_MOST);
+    people
+        .iter()
+        .take(PEOPLE_MOST)
+        .map(person)
+        .chain((more > 0).then(|| format!("and {more} more")))
+        .collect()
+}
+
+impl Conversation {
+    /// `messages` of the conversation `summary` is of, `earlier` older ones left out.
+    pub fn of(
+        account: &str,
+        summary: &ThreadSummary,
+        messages: Vec<Read>,
+        earlier: usize,
+    ) -> Conversation {
+        Conversation {
+            account: account.to_owned(),
+            subject: seen(&summary.subject),
+            messages,
+            earlier,
+        }
+    }
 }
 
 impl Row {
@@ -112,19 +145,19 @@ impl Row {
         Row {
             conversation: summary.id.to_string(),
             account: account.to_owned(),
-            subject: summary.subject.clone(),
-            from: summary.from.as_ref().map(ToString::to_string),
+            subject: seen(&summary.subject),
+            from: summary.from.as_ref().map(person),
             date: summary.last_date.to_string(),
             messages: summary.message_count,
             unread: summary.read == ReadState::Unread,
-            preview: summary.snippet.clone(),
+            preview: seen(&summary.snippet),
         }
     }
 }
 
 impl Read {
     /// `message`; `missing` says why its body is not here, when it is not.
-    pub fn of(message: &Message, missing: Option<String>) -> Read {
+    pub fn of(message: &Message, missing: Option<&String>) -> Read {
         let whole = message.body.text().map(str::trim_end);
         let part = whole.map(|text| part_of(text, 0, MESSAGE_MOST));
         let note = match (&part, missing) {
@@ -134,7 +167,7 @@ impl Read {
         };
         Read {
             message: message.id.to_string(),
-            from: message.from.as_ref().map(ToString::to_string),
+            from: message.from.as_ref().map(person),
             to: written(&message.to),
             cc: written(&message.cc),
             date: message.date.to_string(),
@@ -189,10 +222,11 @@ impl Kept {
 }
 
 /// At most `most` characters of `text` from its `start`th, and where the rest begins if there is
-/// more.
+/// more. What nobody would see in it is left out.
 fn part_of(text: &str, start: usize, most: usize) -> (String, Option<usize>) {
     let mut left = text.chars().skip(start);
     let part: String = left.by_ref().take(most).collect();
+    let part = seen(&part);
     let next = left.next().map(|_| start.saturating_add(most));
     (part, next)
 }

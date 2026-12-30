@@ -15,6 +15,9 @@ use std::sync::Arc;
 /// Most conversations a search answers with.
 pub const ROWS_MOST: u32 = 50;
 
+/// Most messages of a conversation in one answer.
+pub const MESSAGES_MOST: usize = 20;
+
 /// Why a tool did not do what it was asked, in words for the assistant and the person it tells.
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
@@ -107,18 +110,22 @@ impl<H: Host> Desk<H> {
         Desk { mail, host }
     }
 
-    /// The accounts allowed at this moment; an error when there are none.
+    /// The accounts allowed at this moment; an error when there are none. Local folders are never
+    /// one: nothing is written from them, and no switch opens them.
     async fn open(&self) -> Result<Open, Refused> {
-        let allowed = self.host.allowed();
-        let mut read = self.mail.store().read().await?;
-        let accounts: Vec<_> = mail_core::query::known_accounts(&mut read)
-            .await
+        let accounts = {
+            let mut read = self.mail.store().read().await?;
+            mail_core::compose::sending_accounts(&mut read).await
+        };
+        let every = accounts.iter().map(|(address, _)| address.clone());
+        let allowed = self.host.allowed(every.collect());
+        let open: Vec<_> = accounts
             .into_iter()
-            .filter(|(address, _)| allowed.iter().any(|one| one.eq_ignore_ascii_case(address)))
+            .filter(|(address, _)| allowed.contains(address))
             .collect();
-        match accounts.is_empty() {
+        match open.is_empty() {
             true => Err(Refused::NoAccount),
-            false => Ok(Open(accounts)),
+            false => Ok(Open(open)),
         }
     }
 
@@ -131,7 +138,8 @@ impl<H: Host> Desk<H> {
     pub async fn search(&self, words: &str, limit: u32) -> Result<Found, Refused> {
         let open = self.open().await?;
         let mut read = self.mail.store().read().await?;
-        let labels = mail_core::query::known_labels(&mut read).await;
+        let ids: Vec<AccountId> = open.0.iter().map(|(_, id)| id.clone()).collect();
+        let labels = mail_core::query::labels_of(&mut read, &ids).await;
         let known = mail_logic::query::Known {
             labels: &labels,
             accounts: &open.0,
@@ -162,9 +170,14 @@ impl<H: Host> Desk<H> {
         })
     }
 
-    /// A conversation's messages. A body still on the server is downloaded; nothing is marked as
-    /// read, no picture is loaded and no receipt is sent.
-    pub async fn conversation(&self, thread: ThreadId) -> Result<Conversation, Refused> {
+    /// A conversation's messages, the newest [`MESSAGES_MOST`] before the newest `skip`. A body
+    /// still on the server is downloaded; nothing is marked as read, no picture is loaded and no
+    /// receipt is sent.
+    pub async fn conversation(
+        &self,
+        thread: ThreadId,
+        skip: usize,
+    ) -> Result<Conversation, Refused> {
         const WHAT: &str = "conversation";
         let open = self.open().await?;
         let held = {
@@ -174,17 +187,19 @@ impl<H: Host> Desk<H> {
                 .ok_or(Refused::NotHere(WHAT))?
         };
         let account = open.holds(&held.summary.account, WHAT)?;
-        let mut messages = Vec::with_capacity(held.messages.len());
-        for id in held.messages {
-            let missing = self.mail.sync().ensure_body(id).await.err();
+        let end = held.messages.len().saturating_sub(skip);
+        let earlier = end.saturating_sub(MESSAGES_MOST);
+        let mut messages = Vec::with_capacity(end - earlier);
+        // One that could not be downloaded says why; the rest are not tried, one wait after another.
+        let mut unreached = None;
+        for &id in &held.messages[earlier..end] {
+            if unreached.is_none() {
+                unreached = self.mail.sync().ensure_body(id).await.err();
+            }
             let message = self.message(&open, id).await?;
-            messages.push(Read::of(&message, missing.map(|(_, why)| why)));
+            messages.push(Read::of(&message, unreached.as_ref().map(|(_, why)| why)));
         }
-        Ok(Conversation {
-            account: account.to_owned(),
-            subject: held.summary.subject,
-            messages,
-        })
+        Ok(Conversation::of(account, &held.summary, messages, earlier))
     }
 
     /// The text of the `index`th file of `message`, from its `start`th character.
@@ -293,7 +308,7 @@ impl<H: Host> Desk<H> {
     async fn message(&self, open: &Open, id: MessageId) -> Result<Message, Refused> {
         const WHAT: &str = "message";
         let mut read = self.mail.store().read().await?;
-        let message = mail_core::read::message(&mut read, id)
+        let message = mail_core::message::worded(&mut read, id)
             .await?
             .ok_or(Refused::NotHere(WHAT))?;
         open.holds(&message.account, WHAT)?;

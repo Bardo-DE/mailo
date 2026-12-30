@@ -440,7 +440,8 @@ pub enum Command {
     ///
     /// An assistant that speaks the Model Context Protocol starts this itself. It can search and
     /// read mail and write drafts; it cannot send or delete. It reaches only the accounts you open
-    /// in Settings, on the account's page, or with `mailo settings assistants.accounts ADDRESS`.
+    /// in Settings, on the account's page, or all named together with
+    /// `mailo settings assistants.accounts ADDRESS,ADDRESS`.
     Mcp,
     /// Every setting of the window; or one, to read or change
     Settings {

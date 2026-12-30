@@ -65,16 +65,9 @@ pub(crate) async fn message_of(
 
 /// [`message_of`] for quoting: one that came with HTML alone has the words of that as its text.
 async fn quotable(reads: &mut impl Reads, id: MessageId) -> Result<Message, StoreError> {
-    let mut message = message_of(reads, id).await?;
-    if let Body::Present { text, raw } = &mut message.body
-        && text.is_none()
-    {
-        *text = crate::read::blob(reads, raw)
-            .await
-            .or_log("the message being quoted has no bytes here")
-            .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes));
-    }
-    Ok(message)
+    crate::message::worded(reads, id)
+        .await?
+        .ok_or(StoreError::NotFound { what: "message" })
 }
 
 /// The draft `id`, or the [`StoreError::NotFound`] that says there is none.

@@ -1,10 +1,10 @@
 //! The schema Settings reads, and `settings.toml` read, started from the old files and written.
 
 use super::{
-    AttachmentSettings, BrandLogos, KeepCalendar, ListOrder, LoadRemoteImages, MailSettings,
-    MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText, Protect, ReadReceipts,
-    ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch, SettingsFile, Spelling,
-    TextZoom, UpdateChannel, ZoomStep, change, load, schema,
+    AssistantSettings, Assisted, AttachmentSettings, BrandLogos, KeepCalendar, ListOrder,
+    LoadRemoteImages, MailSettings, MarkRead, MarkReadDelay, NewMail, NotifyFor, PreferPlainText,
+    Protect, ReadReceipts, ReadingSettings, RelayKind, RemoveUnedited, RouteProblem, ServerSearch,
+    SettingsFile, Spelling, TextZoom, UpdateChannel, ZoomStep, change, load, schema,
 };
 use mail_logic::place_id::{OwnPlace, PlaceId};
 use settings_types::schema::{KeyKind, Page, Schema};
@@ -1021,4 +1021,19 @@ fn the_junk_settings_start_filtering_sparing_and_trusting_the_server_before_the_
         .find(|key| key.path.0 == "junk.order")
         .expect("junk.order");
     assert_eq!(order.default, toml::Value::String("before".to_owned()));
+}
+
+/// An address typed another way is the same account, so closing it leaves nothing open.
+#[test]
+fn an_account_opened_to_assistants_is_closed_however_it_was_typed() {
+    let mut assistants = AssistantSettings {
+        accounts: vec![" Me@Example.test".to_owned(), "b@example.test".to_owned()],
+    };
+    assert_eq!(assistants.of("me@example.test"), Assisted::Open);
+    assistants.set("ME@example.test", Assisted::Closed);
+    assert_eq!(assistants.of("me@example.test"), Assisted::Closed);
+    assert_eq!(assistants.accounts, ["b@example.test"]);
+    assistants.set("Me@example.test", Assisted::Open);
+    assistants.set("me@example.test", Assisted::Open);
+    assert_eq!(assistants.accounts, ["b@example.test", "me@example.test"]);
 }
