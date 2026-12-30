@@ -524,3 +524,24 @@ async fn an_account_s_notices_are_switched_on_its_own_page() {
     let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
     assert_eq!(muted(), Vec::<String>::new());
 }
+
+/// An account is closed to assistants until its own switch opens it, and the switch closes it again.
+#[tokio::test]
+async fn an_account_is_opened_to_assistants_on_its_own_page() {
+    let built = work().await;
+    let (mut dom, seen) = pushed(&built).await;
+    let open = || {
+        mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
+            &built.dirs.config,
+        ))
+        .assistants
+        .accounts
+    };
+    assert_eq!(open(), Vec::<String>::new());
+    let assisted = mail_ui_model::copy::fields::OPEN_TO_ASSISTANTS;
+    let switch = *seen.all("aria-label", assisted).last().expect("the switch");
+    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
+    assert_eq!(open(), [ADDRESS]);
+    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
+    assert_eq!(open(), Vec::<String>::new());
+}

@@ -10,6 +10,7 @@ members = [
   "crates/mail-auth",
   "crates/mail-backends",
   "crates/mail-core",
+  "crates/mail-mcp",
   "crates/mail-appkit",
   "crates/mail-os",
   "crates/mail-ui-model",
@@ -40,6 +41,7 @@ mail-ui-kit = { path = "crates/mail-ui-kit" }
 mail-ui = { path = "crates/mail-ui" }
 mail-core   = { path = "crates/mail-core", default-features = false }
 mail-domain = { path = "crates/mail-domain" }
+mail-mcp = { path = "crates/mail-mcp" }
 mail-net = { path = "crates/mail-net" }
 mail-auth = { path = "crates/mail-auth" }
 mail-backends = { path = "crates/mail-backends" }

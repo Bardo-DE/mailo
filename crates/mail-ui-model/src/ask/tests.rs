@@ -1,10 +1,10 @@
 //! What an ask is, and how it is written and read back.
 
 use super::{
-    ActivationToken, Archive, Ask, Inbox, Mailto, Open, Raise, Reply, Thread, opens_of, parse_args,
-    parse_uri,
+    ActivationToken, Archive, Ask, Draft, Inbox, Mailto, Open, Raise, Reply, Thread, opens_of,
+    parse_args, parse_uri,
 };
-use mail_domain::ThreadId;
+use mail_domain::{DraftId, ThreadId};
 
 fn args(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| (*word).to_owned()).collect()
@@ -80,6 +80,7 @@ fn every_ask_reads_back_from_the_command_line_it_writes() {
         Box::new(Reply(one)),
         Box::new(Archive(one)),
         Box::new(Inbox(account)),
+        Box::new(Draft(DraftId::from_uuid(uuid::Uuid::from_u128(0xd4af)))),
         Box::new(Mailto::parse("mailto:someone@example.org").expect("a link")),
         Box::new(Raise),
     ];

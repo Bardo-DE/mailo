@@ -450,6 +450,7 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
                     Notified { row: row.clone() }
                     super::syncing::Syncing { row: row.clone() }
                     super::offline::DownloadAll { row: row.clone() }
+                    Assisted { row: row.clone() }
                 }
                 AccountContacts { account: account.clone(), work: contacts }
                 sends_as::SendsAs { account: account.clone() }
@@ -513,6 +514,40 @@ fn AccountPage(shell: Signal<Shell>, row: AccountRow, contacts: Work) -> Element
                     ),
                 ],
             }
+        }
+    }
+}
+
+/// Whether the person's AI assistant may use the account: on adds its address to
+/// `assistants.accounts`, in lowercase, and off takes it out.
+#[component]
+fn Assisted(row: AccountRow) -> Element {
+    let mut failed = use_signal(|| None::<String>);
+    let address = row.address.to_lowercase();
+    let open = mail_ui_kit::prefs::current()
+        .assistants
+        .accounts
+        .contains(&address);
+    rsx! {
+        FieldRow { label: copy::fields::OPEN_TO_ASSISTANTS,
+            Toggle {
+                label: copy::fields::OPEN_TO_ASSISTANTS,
+                value: if open { Check::On } else { Check::Off },
+                onchange: move |next| {
+                    let address = address.clone();
+                    let changed = mail_ui_kit::prefs::change(move |settings| {
+                        let list = &mut settings.assistants.accounts;
+                        list.retain(|kept| *kept != address);
+                        if next == Check::On {
+                            list.push(address);
+                        }
+                    });
+                    failed.set(changed.err());
+                },
+            }
+        }
+        if let Some(why) = failed() {
+            Problem { title: copy::titles::NOT_SAVED, why, onclose: move |()| failed.set(None) }
         }
     }
 }

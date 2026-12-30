@@ -119,6 +119,8 @@ mail-logic.workspace = true
 # PDF previews and the desktop's notifications are mail-core features that the window and the watch use;
 # they stay on in a build without the desktop extras (`desktop`).
 mail-core = { workspace = true, features = ["desktop", "keyring", "pdf"] }
+# An assistant's tools over the mail (`mailo mcp`).
+mail-mcp.workspace = true
 # The window, over the client.
 mail-ui.workspace = true
 # The window below its parts: its shell state, hooks and shared controls, which the program and its
@@ -147,7 +149,7 @@ tempfile.workspace = true
 uuid.workspace = true
 # The channel the watch is told of changed accounts by (`following.rs`), and the tasks and timers
 # the badge and the watch run on.
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-std", "rt", "sync", "time"] }
 # A panic in the app's own watch is caught where it is awaited (`background.rs`). MIT OR Apache-2.0.
 futures-util.workspace = true
 # A passphrase asked on the terminal with echo off (`pgp.rs`, `ask_tty`). Apache-2.0.

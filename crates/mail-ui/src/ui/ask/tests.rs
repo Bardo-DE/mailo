@@ -7,7 +7,7 @@ use dioxus::core::VirtualDom;
 use mail_core::client::testing::Store;
 use mail_domain::ThreadId;
 use mail_ui_kit::view::Shell;
-use mail_ui_model::ask::{Archive, Mailto, Open, Thread};
+use mail_ui_model::ask::{Archive, Draft, Mailto, Open, Thread};
 use std::sync::Arc;
 
 /// The window, started on `open`, painted until `marker` is on the page (or eight settles have
@@ -291,4 +291,30 @@ async fn a_mailto_links_hidden_recipient_is_shown_in_the_composer() {
         composing.contains(r#"data-row="bcc""#) && composing.contains(chip),
         "the link's Bcc is not shown:\n{composing}"
     );
+}
+
+/// A draft kept by another process (an assistant's) opens in the composer as it was kept; one that
+/// is gone is said.
+#[tokio::test]
+async fn a_window_started_on_a_draft_opens_it_in_the_composer() {
+    let (store, _dir) = realistic().await;
+    let link = Mailto::parse("mailto:someone@example.org?subject=Lunch").expect("a link");
+    let kept = link
+        .draft(
+            &crate::ui::fixtures::client(&store),
+            None,
+            jiff::Timestamp::now(),
+            &mail_core::client::compose::Writing::PLAIN,
+        )
+        .await
+        .expect("a draft");
+    let chip = r#"aria-label="Remove someone""#;
+    let composing = started_on(&store, Open::new(Draft(kept), None), chip).await;
+    assert!(composing.contains(chip), "not in a composer:\n{composing}");
+
+    let gone = Draft(mail_domain::DraftId::generate());
+    let said = mail_ui_model::copy::errors::draft_not_opened("");
+    let said = said.split('.').next().expect("a sentence");
+    let page = started_on(&store, Open::new(gone, None), said).await;
+    assert!(page.contains(said), "nothing said:\n{page}");
 }

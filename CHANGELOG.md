@@ -22,6 +22,8 @@ First public release.
   senders, keeps contact groups and saved searches, sets up accounts, and reads or changes any
   setting. It works on the same store as the window and does as your settings say. `mailo sync`
   exits 1 when any account could not be synced.
+- `mailo mcp` lets an AI assistant of your own read the accounts you allow and write drafts in
+  them. It cannot send, and every account is off until you turn it on in Settings.
 - A failure to start is shown in a window (on Linux, when mailo's own window cannot start, this
   needs `zenity`).
 

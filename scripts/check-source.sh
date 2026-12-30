@@ -227,7 +227,7 @@ fi
 # `scripts/boundary.toml`), and no code above the store names it or the connection, which is
 # private to the store. Comment lines are not code and are not counted.
 if grep -rnE '\bsqlx(::|_)|\bSqlite(Pool|Connection)\b|\.connection\(\)' \
-  crates/mail-core crates/mail-net crates/mail-auth crates/mail-backends crates/mail-app crates/mail-os \
+  crates/mail-core crates/mail-net crates/mail-auth crates/mail-backends crates/mail-mcp crates/mail-app crates/mail-os \
   crates/mail-ui-model crates/mail-ui-kit crates/mail-ui \
   --include='*.rs' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; then

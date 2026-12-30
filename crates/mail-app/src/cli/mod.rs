@@ -43,6 +43,7 @@ pub mod groups;
 mod icons;
 pub mod import;
 pub mod invite;
+mod mcp;
 pub mod offline;
 pub mod people;
 pub mod pgp;
@@ -250,6 +251,7 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
         | Command::Export(_)
         | Command::Watch { .. }
         | Command::Notify { .. }
+        | Command::Mcp
         | Command::Settings { .. }
         | Command::Offline { .. }
         | Command::Profile { .. }

@@ -36,6 +36,11 @@ reach_none = ["mail-discover"]
 crates = ["mail-core"]
 reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-appkit"]
 
+# An assistant's tools draw nothing and know no front end: they answer over the pipe they are given.
+[[forbid]]
+crates = ["mail-mcp"]
+reach_none = ["dioxus", "ui-components", "ui-blitz", "blitz-dom", "dioxus-native-dom", "anyview-card", "mail-ui", "mail-ui-kit", "mail-ui-model", "mail-os", "mail-app"]
+
 # `mail-os` does no drawing: no toolkit, no renderer, no `mail-ui` (which would pull both in).
 [[forbid]]
 crates = ["mail-os"]
@@ -89,7 +94,7 @@ reach_none = ["mail-ui", "mail-app"]
 # none of the crates below the core. That they name none of mail-core's engines is
 # scripts/check-source.sh's.
 [[forbid_direct]]
-crates = ["mail-app"]
+crates = ["mail-app", "mail-mcp"]
 names = ["mail-store", "mail-net", "mail-auth", "mail-backends"]
 
 # The window's crates, `mail-ui-model` too, name no mail-store (a test seeds through
@@ -108,7 +113,7 @@ names = ["mail-app"]
 # `mail-store` is the only crate that speaks SQL: above it the store is a typed API, and a test
 # that needs a row asks `mail_store::testing`.
 [[forbid_direct]]
-crates = ["mail-net", "mail-auth", "mail-backends", "mail-core", "mail-app", "mail-os"]
+crates = ["mail-net", "mail-auth", "mail-backends", "mail-core", "mail-mcp", "mail-app", "mail-os"]
 names = ["sqlx*", "libsqlite3-sys"]
 
 # Prompting a person is the command line's (`mail_app::cli`).

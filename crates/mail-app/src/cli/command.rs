@@ -85,8 +85,8 @@ pub struct Cli {
 pub enum Command {
     /// Open the window: on a conversation, on an account's inbox, or writing to a mailto: link
     Open {
-        /// `<thread-id>`, `--reply <thread-id>`, `--archive <thread-id>`, `--inbox <account-id>`
-        /// or `mailto:…`
+        /// `<thread-id>`, `--reply <thread-id>`, `--archive <thread-id>`, `--inbox <account-id>`,
+        /// `--draft <draft-id>` or `mailto:…`
         // Read by `mail_ui_model::ask::parse_args`, as a banner's click and a second `mailo` are.
         #[arg(
             value_name = "WHAT",
@@ -436,6 +436,12 @@ pub enum Command {
         #[arg(long)]
         wait: bool,
     },
+    /// Serve the accounts you allow to your own AI assistant, over MCP
+    ///
+    /// An assistant that speaks the Model Context Protocol starts this itself. It can search and
+    /// read mail and write drafts; it cannot send or delete. It reaches only the accounts you open
+    /// in Settings, on the account's page, or with `mailo settings assistants.accounts ADDRESS`.
+    Mcp,
     /// Every setting of the window; or one, to read or change
     Settings {
         /// Its name, as the list prints it: reading.mark_read

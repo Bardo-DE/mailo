@@ -209,6 +209,10 @@ fn the_schema_names_every_key_on_mailo_s_page_in_mailo_s_file() {
                 variants: ["auto", "12", "24"].map(str::to_owned).to_vec(),
             },
         ),
+        (
+            "assistants.accounts",
+            KeyKind::List(Box::new(KeyKind::Text)),
+        ),
     ]
     .into_iter()
     .map(|(path, kind)| (path.to_owned(), kind))

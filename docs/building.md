@@ -44,7 +44,7 @@ servers.
 
 ## Crates
 
-The workspace is 15 crates under `crates/`, none of them published. `scripts/check-boundary.sh`
+The workspace is 16 crates under `crates/`, none of them published. `scripts/check-boundary.sh`
 holds what each may reach (the rules are in `scripts/boundary.toml`), and fails CI if a sans-I/O
 crate reaches tokio, sqlx, dioxus, reqwest or keyring.
 
@@ -59,6 +59,7 @@ crate reaches tokio, sqlx, dioxus, reqwest or keyring.
 | | `mail-auth` | Keyrings, OAuth clients, sign-in and token renewal. |
 | | `mail-backends` | What a server is asked, a protocol at a time, with no store. |
 | | `mail-core` | Everything else the application does, with no window or terminal: `runtime` (the engines over those), `schedule` (the scheduler over the engines), `agent` (the per-user watch and desktop notifications) and `client` (the one door to mail for a front end). |
+| | `mail-mcp` | An assistant's tools over the mail: a Model Context Protocol server on whatever pipe it is given (`mailo mcp`). |
 | The program | `mail-os` | The process: the one tokio runtime, the environment and the platform's hand-offs. |
 | | `mail-ui-model`, `mail-ui-kit`, `mail-ui` | The window, with no store in its dependencies. |
 | | `mail-appkit` | macOS only: the one place that needs `unsafe`, for the AppKit delegate. |

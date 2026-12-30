@@ -172,6 +172,7 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
         "notifications.muted_accounts",
         "calendar.default",
         "compose.send_from",
+        "assistants.accounts",
     ];
     for key in mail_ui_model::settings::schema().key {
         let path = key.path.0.as_str();

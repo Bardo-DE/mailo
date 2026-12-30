@@ -165,6 +165,7 @@ fn reads_settings(command: &Command) -> bool {
             | Command::Again { .. }
             | Command::Watch { .. }
             | Command::Notify { .. }
+            | Command::Mcp
             | Command::Settings { .. }
             | Command::Account {
                 verb: Some(
@@ -335,6 +336,10 @@ pub async fn execute(
             follow_login_item(file)?;
         }
         return Ok(());
+    }
+    if let Command::Mcp = &command {
+        let mail = crate::reach::mail(&store, config);
+        return super::mcp::serve(mail, config).await;
     }
     if let Command::Offline { account, set } = &command {
         let accounts = crate::reach::mail(&store, config)

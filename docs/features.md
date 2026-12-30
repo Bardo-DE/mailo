@@ -67,3 +67,8 @@
   (Settings › General › Calendar). Nothing touches a calendar until a button is pressed. There is
   no CalDAV sync and no calendar view; mailo is not a calendar.
 
+## AI assistants
+
+- `mailo mcp`: an assistant of your own (Claude, or any that speaks MCP) searches and reads the
+  accounts you allow and writes drafts in them. It cannot send, delete or file. Off for every
+  account until turned on, and there is no AI in mailo itself. [Setting it up](using.md#your-own-ai-assistant).

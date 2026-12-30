@@ -1,0 +1,41 @@
+[package]
+name = "mail-mcp"
+# A person's mail as the tools of a Model Context Protocol server: mailo's own, not published.
+publish = false
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jiff.workspace = true
+log.workspace = true
+mail-core.workspace = true
+mail-domain.workspace = true
+mail-logic.workspace = true
+# The protocol, over a pipe: the official SDK, without its HTTP server or client. Apache-2.0.
+rmcp = { version = "3.17", default-features = false, features = ["macros", "server"] }
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "rt"] }
+uuid.workspace = true
+
+[dev-dependencies]
+mail-core = { workspace = true, features = ["testing"] }
+mail-domain = { workspace = true, features = ["testing"] }
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
+
+# The workspace's lints, and no printing: stdout is the protocol's.
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+todo = "allow"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+allow_attributes_without_reason = "warn"
+print_stdout = "deny"
+print_stderr = "deny"

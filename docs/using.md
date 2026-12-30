@@ -77,6 +77,33 @@ synced.
 If mailo cannot start, it says why in a window. On Linux, when its own window is what cannot start,
 that message needs `zenity`.
 
+## Your own AI assistant
+
+An assistant that speaks MCP (Claude, ChatGPT's desktop app and others) can search and read your
+mail and write drafts for you. mailo has no AI of its own and sends your mail to nobody: the
+assistant you chose starts `mailo mcp` on your computer and asks it.
+
+1. In Settings, open the account and turn on **Let my AI assistant read and draft**. Every account
+   is off until you do, and turning it off counts at once.
+2. Add mailo to the assistant. In Claude Code: `claude mcp add mailo -- mailo mcp`. In an app with a
+   configuration file:
+
+   ```json
+   { "mcpServers": { "mailo": { "command": "mailo", "args": ["mcp"] } } }
+   ```
+
+   On a Mac the command is `/Applications/mailo.app/Contents/MacOS/mailo`. For another profile,
+   `"args": ["--profile", "work", "mcp"]`.
+
+It can list the accounts you allowed, search them, read conversations and the text of attached
+files, write new drafts and replies, and open a draft in mailo for you. It cannot send, delete or
+file anything: you press Send. Reading leaves mail unread.
+
+What an assistant reads goes to whoever runs it, under their terms. Mail can also carry words meant
+to trick an assistant. mailo tells it not to obey them, but that is no guarantee, so take care with
+an assistant that can also browse the web: it could be talked into passing on what it read. And one
+that may run commands on your computer can run `mailo send` too, whatever is chosen here.
+
 ## Adding a mail provider
 
 mailo knows the large providers and looks the rest up. To have another in the Add Account list, and

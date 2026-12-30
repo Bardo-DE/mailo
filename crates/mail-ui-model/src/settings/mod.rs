@@ -773,6 +773,23 @@ pub struct RegionSettings {
     pub hours: HourCycle,
 }
 
+/// `assistants.*`: what a person's own AI assistant may use (`mailo mcp`).
+#[derive(
+    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
+)]
+#[serde(default)]
+#[settings(file = "mailo/settings.toml", domain = "assistants", page = page())]
+pub struct AssistantSettings {
+    /// The accounts an assistant may read and write drafts in: addresses, in lowercase, switched
+    /// on in each account's page. None unless somebody chooses.
+    #[settings(
+        label = "Accounts open to assistants",
+        help = "Accounts your AI assistant may read and write drafts in. It can never send.",
+        section = "Assistants"
+    )]
+    pub accounts: Vec<String>,
+}
+
 /// `mailo/settings.toml`, whole.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -791,6 +808,7 @@ pub struct MailSettings {
     pub updates: UpdateSettings,
     pub appearance: AppearanceSettings,
     pub region: RegionSettings,
+    pub assistants: AssistantSettings,
 }
 
 /// The one `mailo.settings.toml` the package installs: every table's keys under app `mailo`.
@@ -810,6 +828,7 @@ pub fn schema() -> Schema {
         UpdateSettings::schema(),
         AppearanceSettings::schema(),
         RegionSettings::schema(),
+        AssistantSettings::schema(),
     ]
     .into_iter()
     .flat_map(|schema| schema.key)

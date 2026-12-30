@@ -235,6 +235,16 @@ pub fn not_a_thread_id(given: &str) -> String {
     format!("{given:?} isn’t a thread id")
 }
 
+/// `mailo open --draft` with something after it that is not a draft id.
+pub fn not_a_draft_id(given: &str) -> String {
+    format!("{given:?} isn’t a draft id")
+}
+
+/// A draft asked for from outside the window that could not be read.
+pub fn draft_not_opened(why: &str) -> String {
+    super::because("Couldn’t open that draft", why)
+}
+
 /// `mailo open --inbox` with no account after it.
 pub const OPEN_INBOX_NEEDS_ACCOUNT: &str =
     "open --inbox needs an account id: mailo open --inbox <account>";

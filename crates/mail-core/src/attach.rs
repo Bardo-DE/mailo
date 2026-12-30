@@ -329,6 +329,28 @@ pub async fn fetch_and_save(
     save(store, message, index, dir).await
 }
 
+/// The bytes of attachment `index` of `message`, downloaded first if a sync left them on the
+/// server.
+pub async fn bytes(
+    mail: &crate::Mail,
+    message: MessageId,
+    index: usize,
+) -> Result<Vec<u8>, CoreError> {
+    let store = mail.store();
+    let found = held(&mut store.read().await?, message).await?;
+    if let Some(mail_domain::PartContent::Remote { section }) =
+        found.attachments.get(index).map(|part| &part.content)
+    {
+        mail.sync().fetch_part(message, section).await?;
+    }
+    let mut write = store.write().await?;
+    let message = held(&mut write, message).await?;
+    let blob = blob_of(&mut write, &message, index).await?;
+    let bytes = crate::read::blob(&mut write, &blob).await?;
+    write.commit().await?;
+    Ok(bytes)
+}
+
 /// A name in `dir` that nothing is using yet, to suggest: `name`, or `name (2)` and so on. A file
 /// and a directory are the same kind of obstacle, so an export directory is named by it too.
 /// Only a suggestion: whatever writes there claims it with `create_new`, as [`write_new`] does.

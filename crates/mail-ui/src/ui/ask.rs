@@ -2,7 +2,7 @@
 //! there, and what it does once shown.
 
 use dioxus::prelude::*;
-use mail_domain::{AccountId, ThreadId};
+use mail_domain::{AccountId, DraftId, ThreadId};
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::space::{Handle, SpaceId, Spaces};
 use mail_ui_kit::view::Shell;
@@ -63,7 +63,7 @@ pub fn show(ask: &dyn Ask, shell: &mut Shell) {
     match ask.kind() {
         Kind::Thread(thread) | Kind::Reply(thread) => open_thread(shell, thread),
         Kind::Archive(_) | Kind::Inbox(_) => select_inbox(shell),
-        Kind::Mailto(_) | Kind::Raise => {}
+        Kind::Draft(_) | Kind::Mailto(_) | Kind::Raise => {}
     }
 }
 
@@ -79,6 +79,7 @@ pub async fn run(ask: &dyn Ask, window: Window) {
         }
         Kind::Reply(thread) => reply(thread, window).await,
         Kind::Archive(thread) => archive(thread, window).await,
+        Kind::Draft(draft) => open_draft(draft, window).await,
         Kind::Mailto(link) => compose(link, window).await,
         Kind::Raise => {}
     }
@@ -113,6 +114,19 @@ async fn archive(thread: ThreadId, window: Window) {
         mail_domain::OpKind::Archive,
     )
     .await;
+}
+
+/// The composer on a draft kept already. One gone since is said, and nothing else changes.
+async fn open_draft(draft: DraftId, window: Window) {
+    log::info!(target: mail_ui_kit::TRACE, "asked for draft {draft}");
+    let client = mail_ui_kit::live::client();
+    match client.stored().draft(draft).await {
+        Ok(draft) => {
+            let mut shell = window.shell;
+            shell.write().compose(draft.id);
+        }
+        Err(why) => tell(errors::draft_not_opened(&why.to_string()), Follow::Nothing),
+    }
 }
 
 /// The draft is saved first, then the composer opens on it. The draft is read before the shell is

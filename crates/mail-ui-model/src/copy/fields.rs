@@ -38,6 +38,8 @@ pub const SORT_BY: &str = "Sort by";
 pub const DOWNLOAD_ALL_MAIL: &str = "Download all mail";
 /// An account's page: whether its new mail notifies, and whether its contacts are kept in step.
 pub const NOTIFY_OF_NEW_MAIL: &str = "Notify about new mail";
+/// An account's page: whether the person's AI assistant may use it (`mailo mcp`).
+pub const OPEN_TO_ASSISTANTS: &str = "Let my AI assistant read and draft";
 pub const SYNC_CONTACTS: &str = "Sync contacts";
 /// An account's page: how often a timed pass checks it.
 pub const CHECK_FOR_NEW_MAIL: &str = "Check for new mail";
