@@ -1,0 +1,69 @@
+# What mailo does, in detail
+
+## Accounts and protocols
+
+- IMAP, POP3 (with a leave-on-server choice), JMAP, Microsoft Graph, and local-only accounts that
+  have no server.
+- Sending over SMTP, JMAP `EmailSubmission` or Graph `sendMail`.
+- OAuth sign-in for Microsoft accounts, and for Google accounts with an OAuth client of your own
+  ([Google and Microsoft accounts](using.md#google-and-microsoft-accounts)). Passwords and
+  PLAIN/LOGIN-style SASL for the rest. Server settings are discovered from the address where
+  possible.
+- Offline use: actions are queued in an outbox and replayed when the server is reachable.
+- `mailo watch` fetches continuously without a window. It waits on IMAP IDLE, JMAP's event stream
+  or, through a relay you deploy (`relay/`), Microsoft Graph's change notifications, and polls
+  otherwise.
+
+## Reading and writing
+
+- HTML mail is sanitised; remote images are blocked until you allow them (per message or per
+  trusted sender). Read receipts are never sent unless you answer one or set Settings › Privacy
+  to ask or always.
+- Protect Mail Activity (Settings › Privacy): remote images can be fetched through a relay
+  (go-camo, or the Worker in [`relay/image`](../relay/image/README.md)) or a proxy, so senders see
+  its address and not yours.
+- HTML mail is drawn dark in a dark window, unless you keep it light.
+- A warning on a message that imitates someone or whose link goes elsewhere than it says, and
+  Report Phishing.
+- Threaded conversations, labels and folders, stars, archive, undo for most actions, and marks on
+  what you replied to or forwarded.
+- Compose with signatures, templates, reply and forward, attachments, spell check, and
+  `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
+  POP3.
+- Send later (`mailo send --at`, taken back with `mailo unsend`), snooze, and follow-up reminders.
+  A message leaves only while mailo is running: the window, `mailo watch`, or, on macOS and Windows,
+  **Check for mail when quit**.
+- One-click and mailto `List-Unsubscribe`.
+- Import from mbox, Maildir, `.eml`, Apple Mail (an export or its `.emlx` files) and a
+  Thunderbird profile; export; printing (PDF through the system print dialog).
+- BIMI sender logos, once you add the mark certificate authorities' root certificates as
+  `bimi-roots.pem` in mailo's config folder; none ships with mailo, and the setting for logos
+  appears only once the file is there.
+
+## Search and rules
+
+- Full-text search over the local store (SQLite FTS5), attachments' names and words included, plus
+  server-side search where the protocol has it.
+- Rules that run in mailo. Where the server offers ManageSieve, rules can be pushed to it, and an
+  away reply (`mailo vacation`) is set there. A JMAP account's away reply is its server's own
+  vacation response, and a Microsoft account that reads through Graph gets Exchange's automatic
+  replies. Gmail and Microsoft offer no ManageSieve, so those accounts have local rules only, and
+  Gmail and Microsoft over IMAP have no vacation reply.
+
+## Encryption
+
+- OpenPGP (RFC 4880/9580 via rPGP): generate and import keys, sign, encrypt, verify, Autocrypt,
+  and key lookup through WKD.
+- S/MIME: import PKCS#12 certificates, sign, encrypt, decrypt, verify, and a trust list.
+
+## Contacts and calendar
+
+- Contacts: a local address book, vCard import and export, and sync with Google, Microsoft and any
+  CardDAV server.
+- Calendar invitations in mail: shown in the reader, answered on request with an iTIP `REPLY`,
+  saved as `.ics`, added to a calendar, and countered with a proposed new time (`COUNTER`).
+  Add to Calendar goes to EventKit on a Mac and to the default calendar application elsewhere; an
+  answer then updates an event already in the calendar, and a cancellation can take it out
+  (Settings › General › Calendar). Nothing touches a calendar until a button is pressed. There is
+  no CalDAV sync and no calendar view; mailo is not a calendar.
+

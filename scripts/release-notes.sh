@@ -13,7 +13,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-unsigned="The builds are not signed by Apple or Microsoft (README, Install)."
+unsigned="The builds are not signed by Apple or Microsoft (README, Get mailo)."
 
 case "${1:-}" in
     stable)
