@@ -4,9 +4,8 @@ use crate::{Host, serve};
 use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
-    AccountId, Attachment, Body, DraftId, Fetched, FolderRoles, Ingest, Inline, IsDefault,
-    MailboxRef, MailboxRole, MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId,
-    UidValidity,
+    AccountId, Attachment, Body, DraftId, Fetched, Ingest, Inline, IsDefault, MailboxRef,
+    MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse, UidValidity,
 };
 use mail_logic::compose::Writing;
 use serde_json::{Value, json};
@@ -59,9 +58,13 @@ impl Assistant {
             let account = account(n);
             seed::add(&store, &account, address).await;
             seed::add_identity(&store, &account, address, IsDefault::Default).await;
-            seed::folders(&store, &account, &["INBOX", "Drafts"]).await;
+            // The folder a server marks for drafts is the one a draft is copied to.
+            let folders = [
+                seed::folder(&account, "INBOX", None),
+                seed::folder(&account, "Drafts", Some(SpecialUse::Drafts)),
+            ];
+            seed::put_folders(&store, &account, &folders).await;
             let mut caps = seed::caps();
-            caps.folders = FolderRoles(vec![("Drafts".to_owned(), MailboxRole::Drafts)]);
             caps.move_ext = MoveExt::Supported;
             seed::set_caps(&store, &account, &caps).await;
         }
