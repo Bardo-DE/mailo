@@ -236,3 +236,126 @@ async fn a_credential_a_sign_in_already_made_is_filed_without_asking_for_a_brows
         .unwrap();
     assert_eq!(kept, signed);
 }
+
+/// A Microsoft account keeps a Graph token beside its sign-in, renewed with a refresh token of its
+/// own, which only the client it was issued to may spend. A new sign-in, perhaps with another
+/// client, lets go of it: the token is minted again from the sign-in just made.
+#[tokio::test]
+async fn signing_a_microsoft_account_in_again_mints_its_graph_token_from_the_new_sign_in() {
+    let (_dir, store) = mail_store::testing::open().await;
+    let secrets = mail_auth::Vault::in_memory();
+    let (saved, spent) = token_endpoint("new-refresh").await;
+    let token = |of: &str| Credential::OAuth {
+        access: SecretText::new(format!("{of}-access")),
+        refresh: SecretText::new(format!("{of}-refresh")),
+        expires_at: now() - jiff::SignedDuration::from_hours(1),
+        granted: None,
+    };
+    let signed = token("new");
+    let environment = Environment::default();
+    let sign_in = || {
+        crate::account::add_receiving(
+            &store,
+            crate::account::Requested {
+                address: "me@firm.example",
+                manual: None,
+                microsoft: true,
+                graph: false,
+                receive: crate::account::Receive::Graph,
+            },
+            now(),
+            Credentials {
+                password: None,
+                saved: &saved,
+                secrets: &secrets,
+                environment: &environment,
+                on_url: &|url| panic!("asked for a browser: {url}"),
+                signed: Some(&signed),
+            },
+        )
+    };
+    let account = sign_in().await.unwrap().account;
+    let graph = mail_auth::Entry::new(&account, mail_auth::Slot::OutgoingPassword);
+    secrets.set(&graph, &token("old")).await.unwrap();
+
+    let again = sign_in().await.unwrap();
+
+    assert!(
+        matches!(
+            &again.outcome,
+            Outcome::SignedIn {
+                graph: Some(mail_logic::account::GraphSetup::ReadAndSend),
+                ..
+            }
+        ),
+        "{again:?}"
+    );
+    let kept = secrets.get(&graph).await.unwrap();
+    assert!(
+        matches!(&kept, Credential::OAuth { access, .. } if access.expose() == "minted"),
+        "the old Graph token is still kept"
+    );
+    assert_eq!(*spent.lock().unwrap(), ["new-refresh", "new-refresh"]);
+}
+
+/// A Microsoft client whose issuer takes the refresh token `accepts` and refuses any other, as one
+/// issued to another client is refused, and the refresh tokens it was handed.
+async fn token_endpoint(
+    accepts: &'static str,
+) -> (
+    ClientRegistry,
+    std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let spent = std::sync::Arc::<std::sync::Mutex<Vec<String>>>::default();
+    let seen = spent.clone();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            let mut reader = tokio::io::BufReader::new(socket);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                if line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).await.unwrap();
+            let refresh = url::form_urlencoded::parse(&body)
+                .find(|(name, _)| name == "refresh_token")
+                .map(|(_, value)| value.into_owned())
+                .expect("a refresh token");
+            let (status, answer) = if refresh == accepts {
+                (
+                    "200 OK",
+                    r#"{"access_token":"minted","token_type":"Bearer","expires_in":3600}"#,
+                )
+            } else {
+                ("400 Bad Request", r#"{"error":"invalid_grant"}"#)
+            };
+            seen.lock().unwrap().push(refresh);
+            let reply = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+            reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+    let client = mail_auth::OAuthClient {
+        endpoints: mail_auth::oauth::Endpoints::parse(
+            &format!("{at}/authorize"),
+            &format!("{at}/token"),
+        )
+        .unwrap(),
+        ..mail_auth::clients::entry(&mail_domain::OAuthIssuer::Microsoft, "client-id", None)
+            .unwrap()
+    };
+    (mail_auth::clients::registry_of(vec![client]), spent)
+}

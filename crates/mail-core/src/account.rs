@@ -514,6 +514,17 @@ pub async fn add_receiving(
                             &credential,
                         )
                         .await?;
+                    // A Graph token kept from an earlier sign-in is let go of: it is renewed by itself,
+                    // with a refresh token this client may not be the one to spend, and would be
+                    // refused however often the person signed in.
+                    if plan.outgoing == Outgoing::Graph {
+                        secrets
+                            .delete(&mail_auth::Entry::new(
+                                &account,
+                                mail_auth::Slot::OutgoingPassword,
+                            ))
+                            .await?;
+                    }
                     // Minted now rather than at the first send, so a permission the tenant withheld
                     // is reported while the user is still at the setup command — not hours later as
                     // a draft that will not leave.
