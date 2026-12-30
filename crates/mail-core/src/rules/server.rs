@@ -21,8 +21,8 @@ use crate::rules::RuleError;
 use crate::runtime::Logged;
 use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::rules::server::{
-    Again, AwayServer, Owed, Refusal, ServerCopy, again, away_server, instant, server_keeps,
-    vacation_for,
+    Again, AwayServer, History, Owed, Reach, Refusal, ServerCopy, again, away_server, failed,
+    instant, server_keeps, vacation_for,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -448,8 +448,14 @@ async fn sending(store: &Store, account: &AccountId, copy: ServerCopy) -> Option
 #[derive(Debug)]
 enum Came {
     Taken,
-    /// Not taken: tried again as the failure asks.
-    Failed(Refusal, Retry),
+    /// The send failed, `said` being how.
+    Failed {
+        said: String,
+        retry: Retry,
+        reach: Reach,
+    },
+    /// The server answered that it will not run it.
+    Refused(Refusal, Retry),
     /// Not taken, and tried again from this time.
     Waits(Refusal, Timestamp),
 }
@@ -464,37 +470,78 @@ impl Came {
     fn of(done: Result<(), &CoreError>) -> Came {
         match done {
             Ok(()) => Came::Taken,
-            Err(why) => Came::Failed(Refusal::Said(words(&why.to_string())), why.retry()),
+            Err(why) => Came::Failed {
+                said: words(&why.to_string()),
+                retry: why.retry(),
+                reach: Reach::Answered,
+            },
         }
     }
+}
+
+/// Whether the account's server has ever taken anything from this client where `copy` goes:
+/// one Sieve script carries the rules and the reply both.
+async fn history(
+    reads: &mut impl Reads,
+    account: &mail_logic::accounts::Configured,
+    copy: ServerCopy,
+) -> Result<History, StoreError> {
+    let copies = match away_server(&account.plan) {
+        Ok(AwayServer::Sieve) => &[ServerCopy::Rules, ServerCopy::Reply][..],
+        _ => std::slice::from_ref(&copy),
+    };
+    for &copy in copies {
+        if mail_store::owed::ever_taken(reads, &account.id, copy).await? {
+            return Ok(History::Taken);
+        }
+    }
+    Ok(History::NeverTaken)
 }
 
 /// Keep what came of sending `change` of `copy`.
 async fn settle(
     store: &Store,
-    account: &AccountId,
+    account: &mail_logic::accounts::Configured,
     copy: ServerCopy,
     change: Option<Change>,
     came: Came,
     now: Timestamp,
 ) {
-    let Some(change) = change else {
-        return;
-    };
+    let id = &account.id;
     let kept = async {
         let mut write = store.write().await?;
-        match &came {
-            Came::Taken => mail_store::owed::taken(&mut write, account, copy, change).await?,
-            Came::Failed(why, retry) => {
-                let failures = mail_store::owed::owed(&mut write, account, copy)
+        match (change, came) {
+            (Some(change), Came::Taken) => {
+                mail_store::owed::taken(&mut write, id, copy, change).await?;
+            }
+            (None, Came::Taken) => mail_store::owed::reached(&mut write, id, copy).await?,
+            // Nothing was ever changed here, so nothing is owed.
+            (None, Came::Failed { .. } | Came::Refused(..) | Came::Waits(..)) => {}
+            (Some(change), Came::Failed { said, retry, reach }) => {
+                let failures = mail_store::owed::owed(&mut write, id, copy)
                     .await?
                     .map_or(0, |owed| owed.failures);
-                let next = again(retry, failures.saturating_add(1), now);
-                mail_store::owed::refused(&mut write, account, copy, change, why, next).await?;
+                let history = history(&mut write, account, copy).await?;
+                let (why, next) = failed(
+                    reach,
+                    history,
+                    said,
+                    &retry,
+                    failures.saturating_add(1),
+                    now,
+                );
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
             }
-            Came::Waits(why, at) => {
-                let next = Again::At(*at);
-                mail_store::owed::refused(&mut write, account, copy, change, why, next).await?;
+            (Some(change), Came::Refused(why, retry)) => {
+                let failures = mail_store::owed::owed(&mut write, id, copy)
+                    .await?
+                    .map_or(0, |owed| owed.failures);
+                let next = again(&retry, failures.saturating_add(1), now);
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
+            }
+            (Some(change), Came::Waits(why, at)) => {
+                let next = Again::At(at);
+                mail_store::owed::refused(&mut write, id, copy, change, &why, next).await?;
             }
         }
         write.commit().await
@@ -516,7 +563,7 @@ async fn held_back(
         if server_keeps(copy, &account.plan) {
             let change = sending(store, &account.id, copy).await;
             let came = Came::Waits(Refusal::Said(words(&why.to_string())), now);
-            settle(store, &account.id, copy, change, came, now).await;
+            settle(store, account, copy, change, came, now).await;
         }
     }
 }
@@ -542,7 +589,7 @@ pub async fn put_away(
             let change = sending(store, &account.id, ServerCopy::Reply).await;
             let done = set_jmap(store, &secrets, account, saved, now).await;
             let came = Came::of(done.as_ref().copied());
-            settle(store, &account.id, ServerCopy::Reply, change, came, now).await;
+            settle(store, account, ServerCopy::Reply, change, came, now).await;
             if done.is_ok() && script_may_answer(&account.plan) {
                 // A reply this account kept in its Sieve script before the server kept it
                 // itself would go on answering beside the new one, and a reply switched off here
@@ -564,7 +611,7 @@ pub async fn put_away(
             let change = sending(store, &account.id, ServerCopy::Reply).await;
             let done = set_graph(store, &secrets, account, saved, now).await;
             let came = Came::of(done.as_ref().copied());
-            settle(store, &account.id, ServerCopy::Reply, change, came, now).await;
+            settle(store, account, ServerCopy::Reply, change, came, now).await;
             set(AwayServer::Graph, done)
         }
         // An account with no server to keep one has nothing to push to, and the push says why.
@@ -750,29 +797,28 @@ pub async fn pushed(
         _ => None,
     };
     let done = install(store, secrets, account, &at, takeover, saved, now).await;
-    let (rules, reply) = match &done {
-        Ok((pushed, vacation)) => came_of(pushed, vacation.as_ref(), now),
-        Err(why) => (Came::of(Err(why)), Came::of(Err(why))),
+    let ((rules, reply), done) = match done {
+        Ok((Ok(pushed), vacation)) => (came_of(&pushed, vacation.as_ref(), now), Ok(pushed)),
+        Ok((Err(why), _)) => {
+            let reach = match &why {
+                RuntimeError::Net(net) if net.is_unreachable() => Reach::NotReached,
+                _ => Reach::Answered,
+            };
+            let why = CoreError::from(why);
+            let came = || Came::Failed {
+                said: words(&why.to_string()),
+                retry: why.retry(),
+                reach,
+            };
+            ((came(), came()), Err(why))
+        }
+        Err(why) => ((Came::of(Err(&why)), Came::of(Err(&why))), Err(why)),
     };
-    settle(
-        store,
-        &account.id,
-        ServerCopy::Rules,
-        rules_change,
-        rules,
-        now,
-    )
-    .await;
-    settle(
-        store,
-        &account.id,
-        ServerCopy::Reply,
-        reply_change,
-        reply,
-        now,
-    )
-    .await;
-    done.map(|(pushed, _)| pushed)
+    settle(store, account, ServerCopy::Rules, rules_change, rules, now).await;
+    if away_server(&account.plan) == Ok(AwayServer::Sieve) {
+        settle(store, account, ServerCopy::Reply, reply_change, reply, now).await;
+    }
+    done
 }
 
 /// [`pushed`]'s send: what was installed, and the reply the script was written with.
@@ -784,7 +830,7 @@ async fn install(
     takeover: Takeover,
     saved: &ClientRegistry,
     now: Timestamp,
-) -> Result<(Pushed, Option<Vacation>), CoreError> {
+) -> Result<(Result<Pushed, RuntimeError>, Option<Vacation>), CoreError> {
     let (rules, vacation) = {
         let mut read = store.read().await?;
         (
@@ -807,8 +853,7 @@ async fn install(
         now,
         &cancel,
     )
-    .await
-    .map_err(CoreError::from)?;
+    .await;
     Ok((pushed, vacation))
 }
 
@@ -817,7 +862,7 @@ fn came_of(pushed: &Pushed, vacation: Option<&Vacation>, now: Timestamp) -> (Cam
     match pushed.not_running() {
         None => (Came::Taken, Came::Taken),
         Some(NotRunning::OtherScript { active }) => {
-            let other = || Came::Failed(Refusal::OtherScript(words(&active)), Retry::Fatal);
+            let other = || Came::Refused(Refusal::OtherScript(words(&active)), Retry::Fatal);
             // With nothing of ours to run, another script keeps nothing from running; and a
             // reply switched off is not being sent by a script that is not the active one.
             let rules = match pushed.compiled.mapped.is_empty() {
@@ -830,9 +875,10 @@ fn came_of(pushed: &Pushed, vacation: Option<&Vacation>, now: Timestamp) -> (Cam
             };
             (rules, reply)
         }
-        Some(NotRunning::NoVacation) => {
-            (Came::Taken, Came::Failed(Refusal::NoVacation, Retry::Fatal))
-        }
+        Some(NotRunning::NoVacation) => (
+            Came::Taken,
+            Came::Refused(Refusal::NoVacation, Retry::Fatal),
+        ),
         // Sent again on the day it starts, which is when such a server can be given it.
         Some(NotRunning::ReplyNotBegun) => (
             Came::Taken,
@@ -991,7 +1037,7 @@ mod script_tests {
             now,
         );
         assert!(
-            matches!(&rules, Came::Failed(Refusal::OtherScript(name), _) if name == "theirs"),
+            matches!(&rules, Came::Refused(Refusal::OtherScript(name), _) if name == "theirs"),
             "{rules:?}"
         );
         assert!(matches!(reply, Came::Taken), "{reply:?}");
@@ -1004,7 +1050,7 @@ mod script_tests {
         );
         assert!(matches!(rules, Came::Taken), "{rules:?}");
         assert!(
-            matches!(reply, Came::Failed(Refusal::NoVacation, _)),
+            matches!(reply, Came::Refused(Refusal::NoVacation, _)),
             "{reply:?}"
         );
     }

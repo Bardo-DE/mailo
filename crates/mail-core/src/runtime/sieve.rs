@@ -9,13 +9,19 @@ use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_backends::socket::drive::drive;
 use mail_domain::{Endpoint, Rule, Vacation};
-use mail_net::{NetError, Transport};
+use mail_net::{NetError, Transport, within};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
 use mail_proto::sieve::{
     Places, SieveJob, SieveLogin, SieveOutcome, SieveSession, Takeover, compile,
 };
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
+
+/// The longest a connection to a ManageSieve server is waited for. Shorter than the transport's
+/// own wait: where the server is has been guessed ([`mail_proto::sieve::endpoint`]), a host with
+/// none may answer nothing at all, and a pass waits on this.
+const OPENING: Duration = Duration::from_secs(5);
 
 /// Who to sign in as.
 ///
@@ -35,7 +41,8 @@ pub async fn manage(
     job: SieveJob,
     cancel: &CancellationToken,
 ) -> Result<SieveOutcome, RuntimeError> {
-    let mut transport = Transport::connect(&endpoint.host, endpoint.port, endpoint.tls).await?;
+    let connect = Transport::connect(&endpoint.host, endpoint.port, endpoint.tls);
+    let mut transport = within(OPENING, "connecting", connect).await?;
     let mut session = SieveSession::new(
         SieveLogin {
             host: endpoint.host.clone(),

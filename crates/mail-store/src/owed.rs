@@ -21,6 +21,8 @@ const GET: &str = include_str!("../sql/owed/get.sql");
 const TAKEN: &str = include_str!("../sql/owed/taken.sql");
 const REFUSED: &str = include_str!("../sql/owed/refused.sql");
 const FORGIVE: &str = include_str!("../sql/owed/forgive.sql");
+const REACHED: &str = include_str!("../sql/owed/reached.sql");
+const EVER_TAKEN: &str = include_str!("../sql/owed/ever_taken.sql");
 
 /// Which change of a copy is kept here: what a send notes before it reads what it sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,7 @@ fn owed_of(row: &SqliteRow) -> Result<Owed, StoreError> {
         Some("other_script") => Some(Refusal::OtherScript(detail()?)),
         Some("no_vacation") => Some(Refusal::NoVacation),
         Some("reply_not_begun") => Some(Refusal::ReplyNotBegun),
+        Some("no_service") => Some(Refusal::NoService),
         Some(other) => return Err(unknown("refusal", other.to_owned())),
     };
     Ok(Owed {
@@ -129,6 +132,35 @@ pub async fn taken(
     Ok(())
 }
 
+/// Notes that the account's server took `copy` when nothing had ever changed it here, so that
+/// [`ever_taken`] knows. Nothing for one already recorded.
+pub async fn reached(
+    write: &mut Write,
+    account: &AccountId,
+    copy: ServerCopy,
+) -> Result<(), StoreError> {
+    sqlx::query(REACHED)
+        .bind(account.as_str())
+        .bind(word(copy))
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
+/// Whether the account's server has ever taken `copy`.
+pub async fn ever_taken(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    copy: ServerCopy,
+) -> Result<bool, StoreError> {
+    Ok(sqlx::query(EVER_TAKEN)
+        .bind(account.as_str())
+        .bind(word(copy))
+        .fetch_optional(reads.connection())
+        .await?
+        .is_some())
+}
+
 /// Notes that sending `change` of `copy` failed, why, and when it is next tried. Nothing is noted
 /// of one that has since changed, which has not been tried.
 pub async fn refused(
@@ -149,6 +181,7 @@ pub async fn refused(
         Refusal::OtherScript(name) => ("other_script", Some(name.as_str())),
         Refusal::NoVacation => ("no_vacation", None),
         Refusal::ReplyNotBegun => ("reply_not_begun", None),
+        Refusal::NoService => ("no_service", None),
     };
     let done = sqlx::query(REFUSED)
         .bind(again)

@@ -1,6 +1,6 @@
 -- What is kept here that an account's server has not taken as it stands: its rules, its vacation
 -- reply. `change` counts what has changed here and `taken` is the change the server holds, so one
--- is owed while the two differ. `refusal` and `detail` say why the last try did not send it.
+-- is owed while the two differ; one that has taken any has `taken` above zero. `refusal` and `detail` say why the last try did not send it.
 CREATE TABLE server_owed (
   account TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
   what TEXT NOT NULL CHECK (what IN ('rules', 'reply')),
@@ -9,7 +9,7 @@ CREATE TABLE server_owed (
   failures INTEGER NOT NULL DEFAULT 0,
   again TEXT NOT NULL DEFAULT 'now' CHECK (again IN ('now', 'at', 'never')),
   retry_at INTEGER,
-  refusal TEXT CHECK (refusal IN ('said', 'other_script', 'no_vacation', 'reply_not_begun')),
+  refusal TEXT CHECK (refusal IN ('said', 'other_script', 'no_vacation', 'reply_not_begun', 'no_service')),
   detail TEXT,
   PRIMARY KEY (account, what)
 ) STRICT;

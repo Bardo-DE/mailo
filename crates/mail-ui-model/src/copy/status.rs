@@ -268,6 +268,9 @@ pub fn server_refused(why: &mail_logic::rules::server::Refusal) -> String {
              the day if it\u{2019}s open"
                 .to_owned()
         }
+        Refusal::NoService => {
+            "mailo has never reached a vacation reply service on this server".to_owned()
+        }
     }
 }
 

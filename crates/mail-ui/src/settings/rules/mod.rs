@@ -35,9 +35,11 @@ use crate::settings::unsaved::leave;
 use crate::settings::window::tiles::OfAccount;
 use editor::RulePage;
 use list::RulesList;
+use mail_core::client::Client;
 use mail_core::client::rules::server::AwayServer;
 use mail_domain::AccountId;
 use mail_domain::Rule;
+use mail_logic::rules::server::{Refusal, ServerCopy};
 use mail_proto::sieve::NotRunning;
 use mail_ui_kit::common::Told;
 use mail_ui_kit::data::AccountRow;
@@ -205,10 +207,25 @@ fn push(row: AccountRow, mut said: Said) {
             }
             Ok(Some(NotRunning::NoVacation)) => copy::errors::NO_SERVER_REPLY.to_owned(),
             Ok(Some(NotRunning::ReplyNotBegun)) => copy::errors::REPLY_NOT_STARTED.to_owned(),
+            // Where there is no service, the rules run here and the reply's page says so.
+            Err(_) if no_service(&client, &row).await => return,
             Err(failed) => copy::errors::not_on_server(&failed),
         };
         said.set(Some(Err(why)));
     });
+}
+
+/// Whether the last send found no service on `row`'s server to take anything.
+async fn no_service(client: &Client, row: &AccountRow) -> bool {
+    for copy in [ServerCopy::Rules, ServerCopy::Reply] {
+        let owed = client.stored().server_owed(row.id.clone(), copy).await;
+        // one that cannot be read leaves the failure to be said
+        let why = owed.ok().flatten().and_then(|owed| owed.refused);
+        if why == Some(Refusal::NoService) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Put `row`'s vacation reply where its server keeps one: with its rules in its Sieve script

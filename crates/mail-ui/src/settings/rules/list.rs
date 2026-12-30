@@ -143,7 +143,8 @@ pub fn RulesList(
         .is_err()
         .then(|| copy::status::RULES_RUN_HERE.to_owned())
         .or_else(|| {
-            let why = owed().flatten()?.refused?;
+            let refused = owed().flatten()?.refused;
+            let why = refused.filter(|why| why.is_fault(ServerCopy::Rules))?;
             Some(copy::status::rules_not_on_server(
                 &copy::status::server_refused(&why),
             ))
