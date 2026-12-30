@@ -66,6 +66,20 @@ pub enum Outcome {
     },
 }
 
+impl Outcome {
+    /// Why Microsoft Graph refused the account its token though the browser sign-in was made, in
+    /// the issuer's words and fit to show; `None` when it did not.
+    pub fn graph_refused(&self) -> Option<String> {
+        match self {
+            Outcome::SignedIn {
+                graph: Some(GraphSetup::Refused(why)),
+                ..
+            } => crate::fetch::said(why, crate::fetch::REASON_AT_MOST),
+            _ => None,
+        }
+    }
+}
+
 /// What minting an account's Graph token came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraphSetup {

@@ -140,34 +140,43 @@ pub enum Pause {
 const SAID_AT_MOST: usize = 100;
 
 impl Pause {
-    /// A server that cannot serve us now and answered `text`. The words are a stranger's, so
-    /// they are kept as one short line: a leading response code (`[UNAVAILABLE]`) goes, control
-    /// and direction characters become spaces, and what is past [`SAID_AT_MOST`] is cut.
+    /// A server that cannot serve us now and answered `text`, its words as [`said`] shows them.
     pub fn busy(text: &str) -> Pause {
-        let words = match text.trim_start().strip_prefix('[') {
-            Some(coded) => coded.split_once(']').map_or(text, |(_, words)| words),
-            None => text,
-        };
-        let plain: String = words
-            .chars()
-            .map(|c| {
-                if c.is_control() || crate::attach::is_format(c) {
-                    ' '
-                } else {
-                    c
-                }
-            })
-            .collect();
-        let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-        let line = line.trim_end_matches('.');
-        let said = match line.char_indices().nth(SAID_AT_MOST) {
-            Some((end, _)) => format!("{}\u{2026}", line[..end].trim_end()),
-            None => line.to_owned(),
-        };
         Pause::ServerBusy {
-            said: (!said.is_empty()).then_some(said),
+            said: said(text, SAID_AT_MOST),
         }
     }
+}
+
+/// The most of a reason that is shown where there is room for a sentence or two, in characters.
+pub const REASON_AT_MOST: usize = 200;
+
+/// A server's or an issuer's `text` as one line fit to show, of at most `at_most` characters;
+/// `None` when it says nothing. The words are a stranger's: a leading response code
+/// (`[UNAVAILABLE]`) goes, control and direction characters become spaces, and what is past the
+/// limit is cut.
+pub fn said(text: &str, at_most: usize) -> Option<String> {
+    let words = match text.trim_start().strip_prefix('[') {
+        Some(coded) => coded.split_once(']').map_or(text, |(_, words)| words),
+        None => text,
+    };
+    let plain: String = words
+        .chars()
+        .map(|c| {
+            if c.is_control() || crate::attach::is_format(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = line.trim_end_matches('.');
+    let said = match line.char_indices().nth(at_most) {
+        Some((end, _)) => format!("{}\u{2026}", line[..end].trim_end()),
+        None => line.to_owned(),
+    };
+    (!said.is_empty()).then_some(said)
 }
 
 /// Progress through a step.
@@ -270,6 +279,17 @@ impl Link {
             | Link::NeedsSignIn { first, .. }
             | Link::NeedsAllow { first, .. }
             | Link::Broken { first, .. } => *first,
+        }
+    }
+
+    /// Why the account is stopped until a person does something, in the server's words and fit to
+    /// show; `None` for one that is running or waiting, or was given no reason.
+    pub fn reason(&self) -> Option<String> {
+        match self.resting() {
+            Link::NeedsSignIn { why, .. }
+            | Link::NeedsAllow { why, .. }
+            | Link::Broken { why, .. } => said(why, REASON_AT_MOST),
+            _ => None,
         }
     }
 
