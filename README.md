@@ -17,17 +17,14 @@
   <img src="docs/pictures/demo.webp" width="900" alt="mailo with sample mail: opening an email, replying, dropping a file on the reply, sending it, and switching to the work account.">
 </p>
 
-Gmail, Outlook, iCloud, Yahoo, Fastmail, GMX, and your shop or company address. See them all
-together, or press one to see only its mail. No ads, no AI, and nothing to buy.
+Gmail, Outlook, iCloud, Yahoo, Fastmail, GMX, and your shop or company address. Every
+account in one inbox. Press one to see only its mail. No ads, no AI, and nothing to buy.
 
-## You know that email is in there somewhere
+## Find any email
 
 <img align="right" width="400" src="docs/pictures/search.webp" alt="Searching for cabin: two emails, with the word marked in each.">
 
-Type a word you remember. Your mail is kept on your own computer, so there’s no
-website to wait for.
-
-Our slowest try took 0.2 seconds, looking through 50,000 emails.
+Type a word you remember. 50,000 emails searched in 0.2 seconds.
 
 <br clear="right">
 
@@ -37,8 +34,7 @@ Our slowest try took 0.2 seconds, looking through 50,000 emails.
 
 Put an email away and it comes back on the day you pick.
 
-Sent something too soon? You have five seconds to stop it, or up to 30 if you like. Archiving and
-deleting can be undone too.
+Stop an email up to 30 seconds after you press Send. Undo archiving and deleting too.
 
 <br clear="left">
 
@@ -46,24 +42,22 @@ deleting can be undone too.
 
 <img align="right" width="400" src="docs/pictures/link.webp" alt="A made-up scam email. mailo says: A link goes to example.net, not example.com. You will be asked before it opens.">
 
-A link can say one place and open another. mailo tells you where it really goes before you follow
-it.
+mailo warns you when a link goes somewhere other than it says.
 
-It also keeps out the hidden pictures that tell a sender you opened their email.
+It also blocks the hidden pictures that tell senders you read their email.
 
 <br clear="right">
 
 ## Leave work at work
 
-Keep work and home apart, each with its own color. On Saturday, open Home and the work emails aren’t
-there.
+Work and home, each with its own color. Open Home on Saturday and work is gone.
 
 ## And the small things
 
-- **Works without signal.** Keep reading and replying on a plane. It all goes out when you’re back.
+- **Works without signal.** Read and reply on a plane. Everything goes out when you land.
 - **Your drafts, on your phone too.** Start here, finish in the mail app on your phone.
 - **We can’t see your mail.** It goes straight from Gmail or Outlook to your computer. There’s no
-  mailo account to make, and your passwords stay with you.
+  mailo account. Your passwords never reach us.
 - **Easy to leave.** Delete the app and your mail is still where it was.
 
 ## Get mailo
