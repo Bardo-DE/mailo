@@ -21,7 +21,7 @@ pub(super) fn NoAccountAlert(shell: Signal<Shell>) -> Element {
             buttons: vec![
                 AlertButton::new("Add Account\u{2026}", AlertRole::Normal, EventHandler::new(move |()| {
                     shell.write().no_account = false;
-                    crate::ui::add_account::open();
+                    crate::ui::add_account::open_here();
                 })),
                 AlertButton::new(copy::controls::CANCEL, AlertRole::Cancel, EventHandler::new(move |()| {
                     shell.write().no_account = false;

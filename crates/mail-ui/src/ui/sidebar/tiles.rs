@@ -191,7 +191,7 @@ pub(super) fn AccountTiles(
                         let client = mail_ui_kit::live::client();
                         let all = account_rows(&client).await;
                         match join::plus(&shown, &all) {
-                            Plus::AddNew => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
+                            Plus::AddNew => crate::ui::add_account::add_from(Some(handle.asker()), |offered| {
                                 adding.set(Some(offered))
                             }),
                             Plus::Offer(outside) => joining.set(Some(outside)),
@@ -245,8 +245,8 @@ pub(super) fn AccountTiles(
                 onpick: move |pick: Pick| {
                     joining.set(None);
                     match pick {
-                        Pick::Join(account) => bring_in(handle, account),
-                        Pick::New => crate::ui::add_account::add_from(crate::ui::add_account::Join::OnScreen, |offered| {
+                        Pick::Join(account) => handle.bring_in(account),
+                        Pick::New => crate::ui::add_account::add_from(Some(handle.asker()), |offered| {
                             adding.set(Some(offered))
                         }),
                     }
@@ -258,19 +258,11 @@ pub(super) fn AccountTiles(
             crate::ui::add_account::AddMenu {
                 anchor: plus_at(),
                 rows,
-                join: crate::ui::add_account::Join::OnScreen,
+                asker: Some(handle.asker()),
                 on_close: move |()| adding.set(None),
             }
         }
     }
-}
-
-/// Put `account` in the Space on screen, and write the Spaces.
-fn bring_in(handle: Handle, account: AccountId) {
-    let current = handle.spaces().peek().current().id;
-    handle.apply(current, |space| {
-        space.payload.widen(account);
-    });
 }
 
 #[cfg(test)]

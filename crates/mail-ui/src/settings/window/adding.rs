@@ -2,7 +2,6 @@
 //! [`NoAccounts`], which stands in for a page of an account's while there is none.
 
 use dioxus::prelude::*;
-use mail_ui_kit::add_account::Join;
 use mail_ui_kit::add_account::direct::AddRow;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
@@ -38,7 +37,7 @@ pub fn use_adding() -> Adding {
 impl Adding {
     /// Start adding an account that joins no Space: Settings is every account, in no Space.
     pub fn start(mut self) {
-        mail_ui_kit::add_account::direct::add_from(Join::Nowhere, move |offered| {
+        mail_ui_kit::add_account::direct::add_from(None, move |offered| {
             self.offered.set(Some(offered))
         });
     }
@@ -59,7 +58,7 @@ impl Adding {
             mail_ui_kit::add_account::direct::AddMenu {
                 anchor: (self.anchor)(),
                 rows,
-                join: Join::Nowhere,
+                asker: None,
                 on_close: move |()| self.offered.set(None),
             }
         }

@@ -1,8 +1,13 @@
 //! The controller: the Spaces as a signal, switching, editing, and writing.
 
+use super::asker::Asker;
 use super::open_menu::OpenMenu;
 use crate::space::{Mail, Recall, Space, Spaces};
 use dioxus::prelude::*;
+use mail_domain::AccountId;
+use std::cell::RefCell;
+use std::rc::Rc;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use ui_components::style::space::list::{Refused, Removed, SlideIn, SpaceId, Switched};
 use ui_components::style::space::look::SpaceLook;
 
@@ -21,6 +26,8 @@ pub struct SpacesHandle {
     pub(super) keep: Callback<Spaces>,
     pub(super) here: Callback<(), Recall>,
     pub(super) arrived: Callback<Switched<Recall>>,
+    /// The accounts the Spaces asked for, as they are given ([`Asker`]).
+    given: CopyValue<UnboundedSender<(SpaceId, AccountId)>>,
 }
 
 impl std::fmt::Debug for SpacesHandle {
@@ -49,15 +56,45 @@ pub fn use_spaces(
     mut here: impl FnMut() -> Recall + 'static,
     arrived: impl FnMut(Switched<Recall>) + 'static,
 ) -> SpacesHandle {
+    let spaces = use_signal(init);
+    let keep = use_callback(move |spaces: Spaces| keep(&spaces));
+    let (given, arriving) = use_hook(|| {
+        let (to, arriving) = unbounded_channel();
+        (CopyValue::new(to), Rc::new(RefCell::new(Some(arriving))))
+    });
+    use_future(move || {
+        let arriving = arriving.borrow_mut().take();
+        async move {
+            let Some(mut arriving) = arriving else {
+                return;
+            };
+            while let Some((space, account)) = arriving.recv().await {
+                take_in(spaces, keep, space, account);
+            }
+        }
+    });
     SpacesHandle {
-        spaces: use_signal(init),
+        spaces,
         editing: use_signal(|| None),
         slide: use_signal(|| None),
         menu: use_signal(|| None),
         pending: use_signal(|| None),
-        keep: use_callback(move |spaces: Spaces| keep(&spaces)),
+        keep,
         here: use_callback(move |()| here()),
         arrived: use_callback(arrived),
+        given,
+    }
+}
+
+/// Put `account` in `space` and write the list; nothing when it is there already, or the Space is
+/// gone.
+fn take_in(mut spaces: Signal<Spaces>, keep: Callback<Spaces>, space: SpaceId, account: AccountId) {
+    let mut widened = false;
+    spaces
+        .write()
+        .edit(space, |space| widened = space.payload.widen(account));
+    if widened {
+        keep.call(spaces.peek().clone());
     }
 }
 
@@ -78,6 +115,27 @@ impl SpacesHandle {
     #[must_use]
     pub fn current(&self) -> SpaceId {
         self.spaces.read().current().id
+    }
+
+    /// The Space on screen, asking for an account to be added.
+    #[must_use]
+    pub fn asker(&self) -> Asker {
+        self.asker_of(self.spaces.peek().current().id)
+    }
+
+    /// `space`, asking for an account to be added.
+    #[must_use]
+    pub fn asker_of(&self, space: SpaceId) -> Asker {
+        Asker {
+            space,
+            to: self.given.peek().clone(),
+        }
+    }
+
+    /// Put `account`, which mailo has already, in the Space on screen.
+    pub fn bring_in(&self, account: AccountId) {
+        let current = self.spaces.peek().current().id;
+        take_in(self.spaces, self.keep, current, account);
     }
 
     /// The edge the content slides in from after the last switch, for the app's `data-slide`.

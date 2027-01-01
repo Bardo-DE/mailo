@@ -94,8 +94,8 @@ async fn a_refused_account_is_asked_about_once_and_signs_in_from_the_dialog_or_t
     let ask = crate::ui::add_account::Ask {
         address: Some("me@nowhere.example".to_owned()),
         provider: None,
-        // Signed in again, it stays in the Spaces it was in, and joins no other.
-        join: crate::ui::add_account::Join::Nowhere,
+        // Signed in again, it stays in the Spaces it was in.
+        asker: None,
     };
     let asked_for = |dom: &VirtualDom| {
         dom.in_scope(

@@ -4,13 +4,13 @@
 //!
 //! A job runs in a task of the window, so closing the window ends a browser sign-in that waits.
 //!
-//! What a finished add leaves for the rest of the app is the client's (the account) and the
-//! window's notice: the current Space takes it in when it shows some accounts and not others.
+//! What a finished add leaves for the rest of the app is the account, which the client has, and
+//! which is given to the Space that asked for it ([`Asker`]). This window changes no Space.
 //! Every window draws the new account as the client says the store moved.
 
 use crate::ui::style::css;
 use dioxus::html::input_data::keyboard_types::NamedKey;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use dioxus::core::Task;
 use dioxus::prelude::*;
@@ -20,13 +20,13 @@ use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::providers::ProviderId;
 use mail_domain::{AccountCaps, AccountPlan, Incoming};
 
-use super::Join;
 use super::size;
 use super::steps;
 use crate::ui::style::STYLE;
 use mail_ui_kit::frame::Frame;
 use mail_ui_kit::need::Needing;
 use mail_ui_kit::space::{self, Spaces};
+use mail_ui_kit::spaces::Asker;
 use mail_ui_model::add_account::flow::{Do, Event, Flow, Request, Step};
 use mail_ui_model::add_account::run::{Seams, run};
 
@@ -71,10 +71,10 @@ pub(super) fn AddAccountWindow(
     wiring: Wiring,
     prefill: Option<String>,
     provider: Option<ProviderId>,
-    join: Join,
+    asker: Option<Asker>,
 ) -> Element {
     mail_ui_kit::prefs::use_window_settings();
-    rsx! { AddAccountShell { wiring, prefill, provider, join } }
+    rsx! { AddAccountShell { wiring, prefill, provider, asker } }
 }
 
 /// What a test hands the window as a root context: how it signs in, and who is being signed in
@@ -83,17 +83,17 @@ pub(super) fn AddAccountWindow(
 pub struct Opened {
     wiring: Wiring,
     prefill: Option<String>,
-    join: Join,
+    asker: Option<Asker>,
 }
 
 impl Opened {
     /// The window drawn for `wiring`, with `prefill` in its address when one is being signed in
-    /// again; an account added in it joins the Space on screen.
+    /// again; an account added in it is given to nobody.
     pub fn new(wiring: Wiring, prefill: Option<String>) -> Opened {
         Opened {
             wiring,
             prefill,
-            join: Join::OnScreen,
+            asker: None,
         }
     }
 }
@@ -104,9 +104,9 @@ pub fn add_account_root() -> Element {
     let Opened {
         wiring,
         prefill,
-        join,
+        asker,
     } = consume_context::<Opened>();
-    rsx! { AddAccountShell { wiring, prefill, provider: None, join } }
+    rsx! { AddAccountShell { wiring, prefill, provider: None, asker } }
 }
 
 #[component]
@@ -114,7 +114,7 @@ fn AddAccountShell(
     wiring: Wiring,
     prefill: Option<String>,
     provider: Option<ProviderId>,
-    join: Join,
+    asker: Option<Asker>,
 ) -> Element {
     // The provider icons as the first window read them, fetched here too when any is missing:
     // the list offers every known provider before an account is on one.
@@ -127,8 +127,8 @@ fn AddAccountShell(
     let waiting = mail_ui_kit::ending::use_ending(mail_ui_kit::ending::Rank::Other, |_| true);
     let dirs = try_consume_context::<mail_ui_kit::appearance::WindowDirs>();
     let _ = mail_ui_kit::prefs::use_prefs(dirs.as_ref());
-    // The Spaces as the first window keeps them: this window wears the Space and may add to it.
-    let mut spaces = use_signal({
+    // The Spaces as the first window keeps them: this window wears the one on screen.
+    let spaces = use_signal({
         let dirs = dirs.clone();
         move || {
             dirs.as_ref()
@@ -160,7 +160,7 @@ fn AddAccountShell(
             read_here.call(address);
         }
     });
-    let mut joins = use_signal(|| join);
+    let asking = use_hook(|| Asking::new(asker));
     let mut running = use_hook(|| CopyValue::new(None::<Task>));
     // What a job says, handed on in the order it is said.
     let said = use_hook(|| CopyValue::new(None::<Callback<Event>>));
@@ -177,7 +177,8 @@ fn AddAccountShell(
     let seams = use_hook({
         let seams = wiring.0.seams.clone();
         let needing = needing.clone();
-        move || reporting(seams, mail_ui_kit::live::try_client(), needing)
+        let asking = asking.clone();
+        move || reporting(seams, mail_ui_kit::live::try_client(), needing, asking)
     });
     let send = use_callback(move |event: Event| {
         let now = std::mem::take(&mut *flow.write());
@@ -209,21 +210,10 @@ fn AddAccountShell(
                 )]
                 let _ = (reach.browse)(&page);
             }
-            Some(Do::Keep(address)) => {
-                spawn(async move {
-                    took_in(&mut spaces, &address, *joins.peek()).await;
-                });
-            }
-            Some(Do::Close(added)) => {
-                let handle = handle.clone();
-                spawn(async move {
-                    if let Some(address) = added {
-                        took_in(&mut spaces, &address, *joins.peek()).await;
-                    }
-                    if let Some(handle) = &handle {
-                        handle.close();
-                    }
-                });
+            Some(Do::Close) => {
+                if let Some(handle) = &handle {
+                    handle.close();
+                }
             }
         }
     });
@@ -235,13 +225,13 @@ fn AddAccountShell(
     // A provider picked in another window while this one is open; what is typed here is kept.
     let providers = use_hook(|| Arc::clone(&wiring.0.seams.providers));
     use_future(move || {
-        let providers = Arc::clone(&providers);
+        let (providers, asking) = (Arc::clone(&providers), asking.clone());
         async move {
             let mut asked = super::asked_since();
             while asked.changed().await.is_ok() {
                 let ask = asked.borrow_and_update().clone();
                 if flow.peek().is_free() {
-                    joins.set(ask.join);
+                    asking.set(ask.asker);
                     match ask.address {
                         Some(address) => {
                             flow.set(Flow::new(Arc::clone(&providers), Some(address.clone())));
@@ -291,24 +281,45 @@ fn AddAccountShell(
     }
 }
 
-/// The account at `address` joins the Space `join` names.
-async fn took_in(spaces: &mut Signal<Spaces>, address: &str, join: Join) {
-    let Some(account) = mail_ui_kit::add_account::account_at(address).await else {
-        return;
-    };
-    mail_ui_kit::add_account::into_scope(spaces, account, join);
+/// Who asked for the account being added: the window is opened by one Space and may be raised by
+/// another before anything is sent.
+#[derive(Clone)]
+pub(super) struct Asking(Arc<Mutex<Option<Asker>>>);
+
+impl Asking {
+    pub(super) fn new(asker: Option<Asker>) -> Asking {
+        Asking(Arc::new(Mutex::new(asker)))
+    }
+
+    fn set(&self, asker: Option<Asker>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = asker;
+    }
+
+    fn now(&self) -> Option<Asker> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
-/// `seams`, whose add tells the first window itself that an account's sign-in was kept: it runs
-/// on the client's runtime, so it ends and is heard when this window was closed while it ran.
-pub(super) fn reporting(seams: Seams, client: Option<Client>, needing: Option<Needing>) -> Seams {
-    let (Some(client), Some(needing)) = (client, needing) else {
+/// `seams`, whose add gives the account to whoever `asking` names when it starts, and tells the
+/// first window that its sign-in was kept. It runs on the client's runtime, so it ends and is heard
+/// when this window was closed while it ran.
+pub(super) fn reporting(
+    seams: Seams,
+    client: Option<Client>,
+    needing: Option<Needing>,
+    asking: Asking,
+) -> Seams {
+    let Some(client) = client else {
         return seams;
     };
     let add = Arc::clone(&seams.add);
     Seams {
         add: Arc::new(move |request: Request| {
             let (add, client, needing) = (Arc::clone(&add), client.clone(), needing.clone());
+            let asker = asking.now();
             Box::pin(async move {
                 client
                     .on_runtime(async move |client| {
@@ -320,7 +331,12 @@ pub(super) fn reporting(seams: Seams, client: Option<Client>, needing: Option<Ne
                                 .into_iter()
                                 .find(|row| row.address.eq_ignore_ascii_case(&address))
                         {
-                            needing.signed_in(row.id);
+                            if let Some(asker) = asker {
+                                asker.give(row.id.clone());
+                            }
+                            if let Some(needing) = needing {
+                                needing.signed_in(row.id);
+                            }
                         }
                         answer
                     })

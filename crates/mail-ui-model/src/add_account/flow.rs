@@ -254,11 +254,8 @@ pub enum Do {
     Start(Job),
     /// Open this in the person's browser.
     OpenPage(String),
-    /// Close the window; the address of the account that was added, if one was.
-    Close(Option<String>),
-    /// The account at this address was kept and signed in, and the window stays to say what
-    /// went wrong after that.
-    Keep(String),
+    /// Close the window.
+    Close,
 }
 
 /// Something to wait for.
@@ -397,7 +394,7 @@ impl Flow {
         } = self;
         let (step, todo) = match (step, event) {
             (Step::Closed, _) => (Step::Closed, None),
-            (_, Event::Cancel) => (Step::Closed, Some(Do::Close(None))),
+            (_, Event::Cancel) => (Step::Closed, Some(Do::Close)),
             (Step::Providers { cursor, .. }, Event::Query(query)) => {
                 (Step::Providers { query, cursor }, None)
             }
@@ -616,9 +613,7 @@ impl Flow {
                 },
                 None,
             ),
-            (Step::Adding { address, .. }, Event::Added) => {
-                (Step::Closed, Some(Do::Close(Some(address))))
-            }
+            (Step::Adding { .. }, Event::Added) => (Step::Closed, Some(Do::Close)),
             (
                 Step::Adding {
                     choice, address, ..
@@ -627,14 +622,14 @@ impl Flow {
             ) => (
                 Step::Failed {
                     choice,
-                    address: address.clone(),
+                    address,
                     failure: Failure {
                         fault: Fault::MailRefused,
                         detail: Some(why),
                     },
                     warning: None,
                 },
-                Some(Do::Keep(address)),
+                None,
             ),
             (
                 Step::Adding {
@@ -644,14 +639,14 @@ impl Flow {
             ) => (
                 Step::Failed {
                     choice,
-                    address: address.clone(),
+                    address,
                     failure: Failure {
                         fault: Fault::SendingRefused,
                         detail: Some(why),
                     },
                     warning: None,
                 },
-                Some(Do::Keep(address)),
+                None,
             ),
             (
                 Step::Adding {

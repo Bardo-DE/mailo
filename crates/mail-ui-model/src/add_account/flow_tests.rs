@@ -317,7 +317,7 @@ fn cancel_closes_every_step_with_no_account_and_what_comes_late_changes_nothing(
     ];
     for events in steps {
         let (flow, todo) = after(None, events.into_iter().chain([Event::Cancel]));
-        assert!(matches!(todo, Some(Do::Close(None))), "{todo:?}");
+        assert!(matches!(todo, Some(Do::Close)), "{todo:?}");
         assert!(!flow.waits());
         for late in [Event::Added, Event::Page("x".into()), Event::Cancel] {
             let (flow, todo) = after(None, [Event::Cancel, late]);
@@ -518,19 +518,16 @@ fn a_refused_password_says_why_where_the_provider_is_known_for_it() {
 }
 
 /// An account that was kept and then refused mail access is not said to have worked: the window
-/// stays on the failure, with why, and the account is taken in all the same.
+/// stays on the failure, with why.
 #[test]
-fn mail_refused_after_the_sign_in_is_a_failure_that_keeps_the_account() {
+fn mail_refused_after_the_sign_in_is_a_failure_the_window_stays_to_say() {
     let why = "Consent is required";
     let events = send("generic-imap", "ada@example.test", Some(SECRET))
         .into_iter()
         .chain([Event::Looked(Looked::Ask), Event::Submit])
         .chain([Event::MailRefused(why.to_owned())]);
     let (flow, todo) = after(None, events);
-    assert!(
-        matches!(&todo, Some(Do::Keep(address)) if address == "ada@example.test"),
-        "{todo:?}"
-    );
+    assert!(todo.is_none(), "{todo:?}");
     let Step::Failed { failure, .. } = &flow.step else {
         panic!("{:?}", flow.step)
     };

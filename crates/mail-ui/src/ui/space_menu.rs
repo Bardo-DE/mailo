@@ -7,7 +7,7 @@
 //! of the providers mailo offers, or the window itself where no sign-in can start. Deleting a Space says the mail is not affected, and forgets the Space's
 //! Today.
 
-use crate::ui::add_account::{AddPick, Join, picked};
+use crate::ui::add_account::{AddPick, picked};
 use dioxus::prelude::*;
 use mail_core::client::Logged;
 use mail_core::client::provider::icon::Loaded;
@@ -104,7 +104,7 @@ pub(in crate::ui) fn MailSpaceMenu(handle: Handle, mut today: Signal<Today>) -> 
                         one.payload.accounts = toggled(&one.payload.accounts, account);
                     });
                 }
-                AccountPick::Add(pick) => picked(pick, Join::Into(space)),
+                AccountPick::Add(pick) => picked(pick, Some(handle.asker_of(space))),
             },
             on_edit: move |space: SpaceId| mail_ui_kit::settings_at::open_space(space),
             on_deleted: move |space: SpaceId| {

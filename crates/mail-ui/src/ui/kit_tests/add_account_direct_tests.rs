@@ -17,7 +17,7 @@ use mail_ui_kit::add_account::direct::{
     AddPick, AddRow, DirectSignIns, Entry, Retry, SignInDirectly, SignedIn, Signing, add_menu,
     entry, entry_for_plan, offered, picked, rows, told,
 };
-use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
+use mail_ui_kit::add_account::{AddAccountWindows, Ask, OpenAddAccount};
 use std::sync::{Arc, Mutex};
 use ui_components::prelude::{MenuImage, MenuItem};
 
@@ -231,7 +231,7 @@ fn the_toast_says_how_it_ended_in_plain_words() {
                 Some(Retry::Direct {
                     issuer: google.clone(),
                     mode: again.clone(),
-                    join: Join::OnScreen,
+                    asker: None,
                 }),
             )),
         ),
@@ -253,14 +253,14 @@ fn the_toast_says_how_it_ended_in_plain_words() {
                 Some(Retry::Window(Ask {
                     address: Some("you@example.test".to_owned()),
                     provider: None,
-                    join: Join::Nowhere,
+                    asker: None,
                 })),
             )),
         ),
     ];
     for (name, mode, outcome, want) in cases {
         assert_eq!(
-            told(google.clone(), &mode, Join::OnScreen, &outcome),
+            told(google.clone(), &mode, None, &outcome),
             want.map(|(text, follow)| (text.to_owned(), follow)),
             "{name}"
         );
@@ -354,7 +354,7 @@ fn pick_add(dom: &VirtualDom, name: &str) {
         .find(|(title, _)| title == name)
         .map(|(_, pick)| pick.clone())
         .unwrap_or_else(|| panic!("no Add Account row is named {name:?}: {rows:?}"));
-    dom.in_scope(ScopeId::APP, || picked(pick, Join::OnScreen));
+    dom.in_scope(ScopeId::APP, || picked(pick, None));
 }
 
 #[tokio::test]
@@ -393,7 +393,7 @@ async fn google_from_the_space_menu_signs_in_in_the_browser_with_no_window() {
     // A second pick while it waits (the first page never came back) starts it afresh, and the
     // one it replaced ends without a word.
     dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, Join::OnScreen)
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, None)
     });
     settle_quiet_seen(&mut dom).await;
     assert_eq!(
@@ -460,8 +460,9 @@ async fn closing_the_window_ends_its_sign_in() {
     );
 }
 
-/// The page once a Google account added in the browser, joining the Space `join` names, is told.
-async fn added_joining(join: Join) -> String {
+/// The page once a Google account added in the browser is told: asked for by the Space on screen,
+/// or from outside the Spaces.
+async fn added_by(asked_from: From) -> String {
     dispatching();
     let (store, _dir) = empty().await;
     let fake = Arc::new(Fake::with(mail_core::client::testing::fake_clients_for(&[
@@ -473,8 +474,12 @@ async fn added_joining(join: Join) -> String {
         .with_root_context(AddAccountWindows(Arc::new(Windows::default())));
     let _ = rebuild_settled(&mut dom).await;
     settle_quiet_seen(&mut dom).await;
-    dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, join)
+    dom.in_scope(crate::ui::fixtures::opened(), || {
+        let asker = match asked_from {
+            From::Space => Some(consume_context::<mail_ui_kit::space::Handle>().asker()),
+            From::Outside => None,
+        };
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, asker)
     });
     settle_quiet_seen(&mut dom).await;
     keep_account(&store, "you@example.test").await;
@@ -492,14 +497,20 @@ async fn added_joining(join: Join) -> String {
     page
 }
 
-/// Accounts and Spaces are apart: an account added from a Space joins it, and one added from
-/// Settings joins no Space, though it is added all the same.
+/// Where a sign-in was asked for.
+enum From {
+    Space,
+    Outside,
+}
+
+/// An account goes to the Space that asked for it. One added from outside the Spaces (Settings)
+/// has none to go to, and is added all the same.
 #[tokio::test]
-async fn an_account_added_joins_the_space_it_was_added_from_or_none() {
+async fn an_account_goes_to_the_space_that_asked_for_it_or_none() {
     let tile = "aria-label=\"you@example.test\"";
-    let here = added_joining(Join::OnScreen).await;
+    let here = added_by(From::Space).await;
     assert!(here.contains(tile), "not in the Space on screen: {here}");
-    let nowhere = added_joining(Join::Nowhere).await;
+    let nowhere = added_by(From::Outside).await;
     assert!(!nowhere.contains(tile), "put in a Space: {nowhere}");
 }
 
@@ -531,7 +542,7 @@ async fn a_provider_that_needs_a_form_and_one_without_a_client_open_the_window()
 
     // Microsoft has no client here: no page, the window instead, which says why.
     dom.in_scope(ScopeId::APP, || {
-        mail_ui_kit::add_account::direct::start(OAuthIssuer::Microsoft, Mode::Add, Join::OnScreen);
+        mail_ui_kit::add_account::direct::start(OAuthIssuer::Microsoft, Mode::Add, None);
     });
     settle_quiet_seen(&mut dom).await;
     assert!(fake.asked.lock().unwrap().is_empty(), "a page was opened");
@@ -575,10 +586,10 @@ async fn a_root_without_the_programs_sign_in_offers_no_redirect_and_reaches_noth
             continue;
         }
         // Add Account is the window, with no menu, and so is a sign-in asked for by name.
-        dom.in_scope(ScopeId::APP, || picked(AddPick::List, Join::OnScreen));
+        dom.in_scope(ScopeId::APP, || picked(AddPick::List, None));
         settle_quiet_seen(&mut dom).await;
         dom.in_scope(ScopeId::APP, || {
-            mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, Join::OnScreen);
+            mail_ui_kit::add_account::direct::start(OAuthIssuer::Google, Mode::Add, None);
         });
         settle_quiet_seen(&mut dom).await;
         assert_eq!(

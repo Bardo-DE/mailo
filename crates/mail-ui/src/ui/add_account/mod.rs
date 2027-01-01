@@ -21,8 +21,8 @@ pub(in crate::ui) use mail_ui_kit::add_account::direct::{
     AddMenu, AddPick, DirectSignInWatch, add_from, again, picked,
 };
 pub use mail_ui_kit::add_account::direct::{DirectSignIns, SignInDirectly};
-pub use mail_ui_kit::add_account::{AddAccountWindows, Ask, Join, OpenAddAccount};
-pub(in crate::ui) use mail_ui_kit::add_account::{allow_again, open};
+pub use mail_ui_kit::add_account::{AddAccountWindows, Ask, OpenAddAccount};
+pub(in crate::ui) use mail_ui_kit::add_account::{allow_again, open_here};
 pub use window::{Browse, Opened, Wiring, add_account_root};
 
 use std::cell::RefCell;
@@ -38,8 +38,8 @@ thread_local! {
     /// The window this app has open, kept so that opening it again raises it. Windows share the
     /// event loop's thread, so every window finds the same one.
     static OPEN: RefCell<Option<WindowHandle>> = const { RefCell::new(None) };
-    /// What was asked for since, of the window already open: the provider to show, and the
-    /// Space its account joins.
+    /// What was asked for since, of the window already open: the provider to show, and who
+    /// asked for its account.
     static ASKED: watch::Sender<Ask> = watch::channel(Ask::default()).0;
 }
 
@@ -70,7 +70,7 @@ pub(super) fn open_window(ask: Ask) {
         wiring: window::Wiring::real(client.clone()),
         prefill: ask.address,
         provider: ask.provider,
-        join: ask.join,
+        asker: ask.asker,
     };
     // It opens at the size of the list, its first step, fitted to the screen (`size`).
     let screen = try_consume_context::<ui_blitz::AppHandle>().and_then(|app| app.screen_extent());

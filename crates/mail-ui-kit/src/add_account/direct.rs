@@ -9,8 +9,8 @@
 //!
 //! The sign-in itself is `mail_core::client::account::sign_in_with`. What is here is its one-at-a-time
 //! state ([`Phase`], shared by every window on the event loop's thread) and what the main window
-//! says when it ends ([`DirectSignInWatch`]): a toast, and an account added joining the Space it
-//! was added from (`Join`), as the add-account window does.
+//! says when it ends ([`DirectSignInWatch`]): a toast, and an account added is given to the
+//! Space that asked for it ([`Asker`]), as the add-account window does.
 //!
 //! Nothing is drawn while it waits. mailo cannot see the browser: a page that never comes back (a
 //! tab closed, an organisation's "Need admin approval") would leave a spinner up until [`WAIT`]
@@ -38,12 +38,12 @@ use tokio::sync::watch;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 
-use super::{Ask, Join};
+use super::Ask;
 use crate::fetching::Fetching;
 use crate::motion::{Deed, Follow};
 use crate::need::Needing;
 use crate::provider_chip;
-use crate::space::Spaces;
+use crate::spaces::Asker;
 
 /// Where an add-account entry goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,14 +278,14 @@ pub enum Phase {
         run: u64,
         issuer: OAuthIssuer,
         mode: Mode,
-        join: Join,
+        asker: Option<Asker>,
     },
     /// It ended: what it came to, or why there is nothing.
     Ended {
         run: u64,
         issuer: OAuthIssuer,
         mode: Mode,
-        join: Join,
+        asker: Option<Asker>,
         outcome: Result<SignedIn, SignInError>,
     },
 }
@@ -304,17 +304,17 @@ fn phase_now() -> Phase {
     PHASE.with(|phase| phase.borrow().clone())
 }
 
-/// Sign in with `issuer` in the browser: `mode`'s account added, joining the Space `join` names,
+/// Sign in with `issuer` in the browser: `mode`'s account added, given to `asker`,
 /// or signed in again. Call it from an event handler, in any window.
 ///
 /// One at a time: a pick while one waits replaces it, quietly (its page may never come back), and
 /// opens the page again. With no client for the issuer, or nothing here to run a direct sign-in,
 /// the window opens instead, and says why.
-pub fn start(issuer: OAuthIssuer, mode: Mode, join: Join) {
+pub fn start(issuer: OAuthIssuer, mode: Mode, asker: Option<Asker>) {
     let ready = runner().is_some_and(|runner| runner.0.has_client(&issuer))
         && WATCHED.with(|watched| *watched.borrow() > 0);
     if !ready {
-        super::request(window_ask(&mode, join));
+        super::request(window_ask(&mode, asker));
         return;
     }
     let run = RUNS.with(|runs| {
@@ -327,7 +327,7 @@ pub fn start(issuer: OAuthIssuer, mode: Mode, join: Join) {
             run,
             issuer,
             mode,
-            join,
+            asker,
         });
     });
 }
@@ -341,7 +341,7 @@ fn end_with(run: Option<u64>, outcome: Result<SignedIn, SignInError>) {
                 run: waiting,
                 issuer,
                 mode,
-                join,
+                asker,
                 ..
             } = now
             else {
@@ -354,7 +354,7 @@ fn end_with(run: Option<u64>, outcome: Result<SignedIn, SignInError>) {
                 run: *waiting,
                 issuer: issuer.clone(),
                 mode: mode.clone(),
-                join: *join,
+                asker: asker.clone(),
                 outcome,
             };
             *now = ended;
@@ -363,18 +363,18 @@ fn end_with(run: Option<u64>, outcome: Result<SignedIn, SignInError>) {
     });
 }
 
-/// What the window opens with for `mode`: the Space an account added joins, or the address of
-/// an account being signed in again, which joins none.
-fn window_ask(mode: &Mode, join: Join) -> Ask {
+/// What the window opens with for `mode`: whom an account added is given to, or the address
+/// of an account being signed in again.
+fn window_ask(mode: &Mode, asker: Option<Asker>) -> Ask {
     match mode {
         Mode::Add => Ask {
-            join,
+            asker,
             ..Ask::default()
         },
         Mode::Again { address } => Ask {
             address: Some(address.clone()),
             provider: None,
-            join: Join::Nowhere,
+            asker: None,
         },
     }
 }
@@ -386,7 +386,7 @@ pub enum Retry {
     Direct {
         issuer: OAuthIssuer,
         mode: Mode,
-        join: Join,
+        asker: Option<Asker>,
     },
     /// The add-account window, which says what is missing.
     Window(Ask),
@@ -405,7 +405,11 @@ impl Retry {
 /// Do what a toast's button offered. Call it from an event handler.
 pub fn retry(retry: Retry) {
     match retry {
-        Retry::Direct { issuer, mode, join } => start(issuer, mode, join),
+        Retry::Direct {
+            issuer,
+            mode,
+            asker,
+        } => start(issuer, mode, asker),
         Retry::Window(ask) => super::request(ask),
     }
 }
@@ -415,7 +419,7 @@ pub fn retry(retry: Retry) {
 pub fn told(
     issuer: OAuthIssuer,
     mode: &Mode,
-    join: Join,
+    asker: Option<Asker>,
     outcome: &Result<SignedIn, SignInError>,
 ) -> Option<(String, Option<Retry>)> {
     Some(match outcome {
@@ -431,7 +435,7 @@ pub fn told(
                 mode: Mode::Again {
                     address: address.clone(),
                 },
-                join,
+                asker,
             }),
         ),
         Ok(SignedIn::Working(address)) => {
@@ -443,15 +447,16 @@ pub fn told(
         }
         Err(SignInError::Declined) => ("Sign-in cancelled".to_owned(), None),
         // Nothing to try again here: the window explains what is missing and offers the rest.
-        Err(why @ (SignInError::NoClient(_) | SignInError::NotMail(_))) => {
-            (why.to_string(), Some(Retry::Window(window_ask(mode, join))))
-        }
+        Err(why @ (SignInError::NoClient(_) | SignInError::NotMail(_))) => (
+            why.to_string(),
+            Some(Retry::Window(window_ask(mode, asker))),
+        ),
         Err(why) => (
             why.to_string(),
             Some(Retry::Direct {
                 issuer,
                 mode: mode.clone(),
-                join,
+                asker,
             }),
         ),
     })
@@ -479,7 +484,7 @@ pub fn use_phase() -> Signal<Phase> {
 /// it ended. Mounted once, at the main window's root, for as long as the window is open; draws
 /// nothing.
 #[component]
-pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
+pub fn DirectSignInWatch() -> Element {
     use_hook(|| WATCHED.with(|watched| *watched.borrow_mut() += 1));
     // The sign-in this window runs ends with it. Left waiting, the next window to open would find
     // it and open the browser again.
@@ -522,12 +527,12 @@ pub fn DirectSignInWatch(spaces: Signal<Spaces>) -> Element {
                 run,
                 issuer,
                 mode,
-                join,
+                asker,
                 outcome,
             } if run > *heard.peek() => {
                 let mut heard = heard;
                 heard.set(run);
-                spawn(async move { settle(spaces, issuer, &mode, join, &outcome).await });
+                spawn(async move { settle(issuer, &mode, asker, &outcome).await });
             }
             _ => {}
         }
@@ -559,27 +564,26 @@ async fn left(heard: &mut watch::Receiver<Phase>, run: u64) {
     }
 }
 
-/// Say how sign-in ended, and draw what it added: an account added joins the Space `join` names,
-/// if any, and one signed in, new or here already, is tried with what it signed in with. Every
+/// Say how sign-in ended, and draw what it added: an account added is given to `asker`, if
+/// any, and one signed in, new or here already, is tried with what it signed in with. Every
 /// window reads it as the client says the store moved.
 async fn settle(
-    mut spaces: Signal<Spaces>,
     issuer: OAuthIssuer,
     mode: &Mode,
-    join: Join,
+    asker: Option<Asker>,
     outcome: &Result<SignedIn, SignInError>,
 ) {
     if let Ok(signed) = outcome
         && let Some(account) = super::account_at(signed.address()).await
     {
-        if *mode == Mode::Add {
-            super::into_scope(&mut spaces, account.clone(), join);
+        if let (Mode::Add, Some(asker)) = (mode, &asker) {
+            asker.give(account.clone());
         }
         if let Some(fetching) = try_consume_context::<Fetching>() {
             fetching.signed_in(account);
         }
     }
-    if let Some((text, offer)) = told(issuer, mode, join, outcome) {
+    if let Some((text, offer)) = told(issuer, mode, asker, outcome) {
         let follow = offer.map_or(Follow::Nothing, |again| {
             Follow::Do(Deed::new(again.label(), move |_, _| retry(again.clone())))
         });
@@ -588,12 +592,13 @@ async fn settle(
 }
 
 /// The add menu, hung from `anchor`, the control that was pressed: every provider mailo offers, and
-/// a pick does what it says; an account added joins the Space `join` names.
+/// a pick does what it says; an account added is given to
+/// `asker`.
 #[component]
 pub fn AddMenu(
     anchor: Option<MountedRef>,
     rows: Vec<AddRow>,
-    join: Join,
+    asker: Option<Asker>,
     on_close: EventHandler<()>,
 ) -> Element {
     rsx! {
@@ -602,7 +607,7 @@ pub fn AddMenu(
             anchor: crate::menu::anchor_for(anchor, None),
             items: add_menu(&rows, &provider_chip::current()),
             onpick: move |pick: AddPick| {
-                picked(pick, join);
+                picked(pick, asker.clone());
                 on_close.call(());
             },
             onclose: on_close,
@@ -610,26 +615,26 @@ pub fn AddMenu(
     }
 }
 
-/// Do what a row of the add menu says, the account added joining the Space `join` names. Call
+/// Do what a row of the add menu says, the account added given to `asker`. Call
 /// it from an event handler.
-pub fn picked(pick: AddPick, join: Join) {
+pub fn picked(pick: AddPick, asker: Option<Asker>) {
     match pick {
-        AddPick::Redirect(issuer) => start(issuer, Mode::Add, join),
+        AddPick::Redirect(issuer) => start(issuer, Mode::Add, asker),
         AddPick::Form(provider) => super::request(Ask {
             provider: Some(provider),
-            ..window_ask(&Mode::Add, join)
+            ..window_ask(&Mode::Add, asker)
         }),
-        AddPick::List => super::request(window_ask(&Mode::Add, join)),
+        AddPick::List => super::request(window_ask(&Mode::Add, asker)),
     }
 }
 
 /// The add menu's way in, for a control that adds an account: the menu of providers
-/// (`open_menu` is told its rows), or the window where there is none. An account added joins the
-/// Space `join` names.
-pub fn add_from(join: Join, mut open_menu: impl FnMut(Vec<AddRow>)) {
+/// (`open_menu` is told its rows), or the window where there is none. An account added is
+/// given to `asker`.
+pub fn add_from(asker: Option<Asker>, mut open_menu: impl FnMut(Vec<AddRow>)) {
     let offered = offered();
     if offered.is_empty() {
-        picked(AddPick::List, join);
+        picked(AddPick::List, asker);
     } else {
         open_menu(offered);
     }
@@ -655,7 +660,7 @@ pub fn again(address: String) {
             _ => Entry::Window,
         };
         match entry {
-            Entry::Redirect(issuer) => start(issuer, Mode::Again { address }, Join::Nowhere),
+            Entry::Redirect(issuer) => start(issuer, Mode::Again { address }, None),
             Entry::Window => super::open_for(address),
         }
     });

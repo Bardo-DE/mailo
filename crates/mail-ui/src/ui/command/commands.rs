@@ -750,7 +750,7 @@ impl Command for AddAccount {
     }
 
     fn run(&self, _acts: Acts) {
-        crate::ui::add_account::open();
+        crate::ui::add_account::open_here();
     }
 }
 

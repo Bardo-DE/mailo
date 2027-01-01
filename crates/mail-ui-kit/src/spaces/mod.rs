@@ -3,6 +3,7 @@
 //! swatches of its page. What a Space holds that is mail's, and how the list is stored, is
 //! [`crate::space`]; the list itself is the UI kit's (`style::space::list`).
 
+mod asker;
 mod chord;
 pub mod colour;
 mod controller;
@@ -14,6 +15,7 @@ mod menu;
 mod name;
 mod open_menu;
 
+pub use asker::Asker;
 pub use chord::space_pressed;
 pub use controller::{SpacesHandle, use_spaces};
 pub use foot::SpacesFoot;

@@ -789,7 +789,7 @@ pub fn ThreadList(
         Nothing::NoAccount => Some(rsx! {
             Button {
                 label: copy::controls::ADD_ACCOUNT,
-                onclick: on_primary(mail_ui_kit::add_account::open),
+                onclick: on_primary(mail_ui_kit::add_account::open_here),
             }
         }),
         Nothing::Filtered => Some(rsx! {

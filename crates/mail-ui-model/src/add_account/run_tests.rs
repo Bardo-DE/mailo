@@ -133,10 +133,7 @@ struct Sheet {
     seams: Seams,
     log: Arc<Log>,
     opened: Vec<String>,
-    /// How it closed: the address added, if one was.
-    closed: Option<Option<String>>,
-    /// The address kept though its mail was refused.
-    kept: Option<String>,
+    closed: bool,
 }
 
 impl Sheet {
@@ -147,8 +144,7 @@ impl Sheet {
             seams: seams(script, &log),
             log,
             opened: Vec::new(),
-            closed: None,
-            kept: None,
+            closed: false,
         }
     }
 
@@ -166,8 +162,7 @@ impl Sheet {
                         tokio::spawn(run(job, self.seams.clone(), into(&tell)));
                     }
                     Some(Do::OpenPage(url)) => self.opened.push(url),
-                    Some(Do::Close(added)) => self.closed = Some(added),
-                    Some(Do::Keep(address)) => self.kept = Some(address),
+                    Some(Do::Close) => self.closed = true,
                     None => {}
                 }
                 next = match self.flow.waits() {
@@ -210,7 +205,7 @@ async fn a_password_account_is_looked_up_once_and_added_with_its_password() {
         let mut sheet = Sheet::new(&Script::default());
         sheet.signs_in(id, address, Some(PASSWORD)).await;
         let address = address.to_lowercase();
-        assert_eq!(sheet.closed, Some(Some(address.clone())));
+        assert!(sheet.closed);
         assert_eq!(
             *sheet.log.adds.lock().unwrap(),
             [(address, Some(PASSWORD.to_owned()), false)]
@@ -231,7 +226,7 @@ async fn a_browser_account_opens_its_page_and_is_added_with_the_credential() {
         *sheet.log.adds.lock().unwrap(),
         [("ada@gmail.com".to_owned(), None, true)]
     );
-    assert_eq!(sheet.closed, Some(Some("ada@gmail.com".to_owned())));
+    assert!(sheet.closed);
 }
 
 #[tokio::test]
@@ -360,7 +355,7 @@ async fn a_failed_add_says_the_servers_words_and_adds_nothing() {
             .signs_in("generic-imap", "ada@example.test", Some(PASSWORD))
             .await;
         assert_eq!(sheet.failure(), failure);
-        assert_eq!(sheet.closed, None);
+        assert!(!sheet.closed);
     }
 }
 
