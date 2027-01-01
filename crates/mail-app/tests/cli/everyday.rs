@@ -561,18 +561,3 @@ async fn a_folder_the_server_does_not_list_is_given_no_role() {
         assert!(why.contains(path), "{why}");
     }
 }
-
-/// An account removed is closed to assistants, so that added again it starts as every account does.
-#[tokio::test]
-async fn an_account_removed_is_no_longer_open_to_assistants() {
-    let at = Terminal::open().await;
-    let file = mail_ui_model::settings::SettingsFile::in_dir(at.dir.path());
-    mail_ui_model::settings::change(&file, |settings| {
-        settings.assistants.accounts =
-            vec!["Me@example.test".to_owned(), "b@example.test".to_owned()];
-    })
-    .unwrap();
-    at.says(&format!("account remove {ME} --yes")).await;
-    let left = mail_ui_model::settings::load(&file).assistants.accounts;
-    assert_eq!(left, ["b@example.test"]);
-}

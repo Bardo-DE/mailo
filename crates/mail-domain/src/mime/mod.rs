@@ -13,6 +13,7 @@
 
 mod alone;
 pub mod build;
+mod charset;
 mod draft_headers;
 pub mod error;
 mod flowed;

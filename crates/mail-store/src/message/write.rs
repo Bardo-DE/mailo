@@ -262,10 +262,10 @@ async fn put_one(
 }
 
 /// A row of `message_address`: message, kind, position, name, email.
-type AddressRow = (Vec<u8>, &'static str, i64, Option<String>, String);
+pub(super) type AddressRow = (Vec<u8>, &'static str, i64, Option<String>, String);
 
 /// The address rows of one message, header by header and in order within each.
-fn address_rows((id, record): &(Vec<u8>, &Record)) -> Vec<AddressRow> {
+pub(super) fn address_rows((id, record): &(Vec<u8>, &Record)) -> Vec<AddressRow> {
     [
         (AddressKind::ReplyTo, &record.reply_to),
         (AddressKind::To, &record.to),

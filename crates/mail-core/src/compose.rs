@@ -63,13 +63,6 @@ pub(crate) async fn message_of(
         .ok_or(StoreError::NotFound { what: "message" })
 }
 
-/// [`message_of`] for quoting: one that came with HTML alone has the words of that as its text.
-async fn quotable(reads: &mut impl Reads, id: MessageId) -> Result<Message, StoreError> {
-    crate::message::worded(reads, id)
-        .await?
-        .ok_or(StoreError::NotFound { what: "message" })
-}
-
 /// The draft `id`, or the [`StoreError::NotFound`] that says there is none.
 pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draft, StoreError> {
     crate::read::draft(reads, id)
@@ -204,7 +197,7 @@ pub async fn draft_forward_in(
     zone: &jiff::tz::TimeZone,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let original = quotable(write, message).await?;
+    let original = message_of(write, message).await?;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
     // A forward is signed as a reply is, and above the forwarded block whatever a reply does:

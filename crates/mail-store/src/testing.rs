@@ -234,6 +234,18 @@ pub async fn put_folders(store: &Store, account: &AccountId, folders: &[Folder])
     committed!(store, w => crate::folder::replace_listing(&mut w, account, &listing).await.unwrap());
 }
 
+/// Marks `id` to be read again, as a migration marks what an older reading got wrong, and commits.
+pub async fn mark_reread(store: &Store, id: mail_domain::MessageId) {
+    use crate::transaction::sealed::Sealed;
+    committed!(store, w => {
+        sqlx::query(include_str!("../sql/fixture/reread_mark.sql"))
+            .bind(crate::codec::id_blob(id.as_uuid()))
+            .execute(w.connection())
+            .await
+            .unwrap();
+    });
+}
+
 /// Writes `group` as it is, members the book does not hold included, and commits.
 pub async fn put_group(store: &Store, group: &crate::contact::Group) {
     committed!(store, w => crate::contact::put_group(&mut w, group).await.unwrap());

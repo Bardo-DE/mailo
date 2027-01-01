@@ -32,7 +32,9 @@ pub enum Body {
     /// Headers fetched, body not yet retrieved.
     Absent,
     Present {
-        /// The `text/plain` part, if the message had one. Used for search and for previews.
+        /// What a person reads in the message, as plain text: its `text/plain` part, or the
+        /// words of its HTML where it has no other. `None` when there are no words in it. What
+        /// previews, search, rules, the junk filter and replies go by; the reader goes by `raw`.
         text: Option<String>,
         /// The full raw message, content-addressed on disk. The single source of truth: every
         /// rendering, re-parse and re-sanitize starts here.
@@ -54,7 +56,8 @@ impl Body {
         }
     }
 
-    /// The plain-text part, or `None` when absent or not yet fetched.
+    /// What a person reads in it, as plain text; `None` when there is nothing, or it is not yet
+    /// fetched.
     pub fn text(&self) -> Option<&str> {
         match self {
             Body::Absent => None,

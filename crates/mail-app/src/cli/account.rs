@@ -11,7 +11,6 @@ use mail_domain::presets::PasswordWarning;
 use mail_domain::{AccountPlan, GraphReach, OAuthIssuer, SaslMech};
 use mail_logic::account::{ClientRecord, MicrosoftRoute, Outcome};
 use mail_logic::offline::may_be_only_copy;
-use mail_ui_model::settings::{Assisted, SettingsFile, change, load};
 
 /// Remove the account at `address`, or say what removing it would take.
 pub(super) async fn remove(mail: &Mail, address: &str, consent: Consent) -> Result<String, String> {
@@ -38,14 +37,6 @@ pub(super) async fn remove(mail: &Mail, address: &str, consent: Consent) -> Resu
                 .remove(id.clone())
                 .await
                 .map_err(|e| e.to_string())?;
-            // Added again, it is closed to assistants until opened again.
-            if let Some(file) = mail.config_dir().map(SettingsFile::in_dir)
-                && load(&file).assistants.of(&removed.address) == Assisted::Open
-            {
-                change(&file, |settings| {
-                    settings.assistants.set(&removed.address, Assisted::Closed);
-                })?;
-            }
             Ok(format!("removed {}\n", removed.address))
         }
     }

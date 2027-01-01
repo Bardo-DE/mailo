@@ -14,23 +14,16 @@ use tokio::io::{
     AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream, ReadHalf, WriteHalf,
 };
 
-const OPEN: &str = "me@example.test";
-const CLOSED: &str = "secret@example.test";
+const ME: &str = "me@example.test";
+const WORK: &str = "work@example.test";
 
-/// The person: which accounts they allow, which can change, and the drafts put before them.
+/// The person: the drafts put before them.
 #[derive(Debug, Default, Clone)]
 struct Person {
-    allowed: Arc<Mutex<Vec<String>>>,
     shown: Arc<Mutex<Vec<DraftId>>>,
 }
 
 impl Host for Person {
-    fn allowed(&self, mut addresses: Vec<String>) -> Vec<String> {
-        let allowed = self.allowed.lock().unwrap();
-        addresses.retain(|address| allowed.contains(address));
-        addresses
-    }
-
     fn writing(&self) -> Writing {
         Writing::PLAIN
     }
@@ -41,7 +34,7 @@ impl Host for Person {
     }
 }
 
-/// An assistant connected to a person's mail: one account they allow and one they do not.
+/// An assistant connected to a person's two accounts.
 struct Assistant {
     store: Arc<Store>,
     person: Person,
@@ -54,7 +47,7 @@ struct Assistant {
 impl Assistant {
     async fn connect() -> Assistant {
         let (dir, store) = seed::open().await;
-        for (n, address) in [(1, OPEN), (2, CLOSED)] {
+        for (n, address) in [(1, ME), (2, WORK)] {
             let account = account(n);
             seed::add(&store, &account, address).await;
             seed::add_identity(&store, &account, address, IsDefault::Default).await;
@@ -69,10 +62,9 @@ impl Assistant {
             seed::set_caps(&store, &account, &caps).await;
         }
         letter(&store, 1, "Spring figures", "The total is 40.").await;
-        letter(&store, 2, "Private figures", "The pin is 1234.").await;
+        letter(&store, 2, "Winter plans", "We ski.").await;
         let store = Arc::new(store);
         let person = Person::default();
-        person.allowed.lock().unwrap().push(OPEN.to_owned());
         let mail = Mail::new(store.clone(), tokio::runtime::Handle::current());
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let (input, output) = tokio::io::split(theirs);
@@ -139,7 +131,7 @@ impl Assistant {
         result["content"][0]["text"].as_str().unwrap().to_owned()
     }
 
-    /// The one conversation in the open account, and its message.
+    /// The conversation in the first account, and its message.
     async fn figures(&mut self) -> (Value, Value) {
         let found = self
             .does("search_mail", json!({ "search": "figures" }))
@@ -255,24 +247,27 @@ async fn the_tools_read_and_draft_and_no_more() {
 }
 
 #[tokio::test]
-async fn an_account_allowed_is_searched_and_read_and_left_unread() {
+async fn every_account_is_searched_and_read_and_left_unread() {
     let mut assistant = Assistant::connect().await;
     let accounts = assistant.does("list_accounts", json!({})).await;
-    assert_eq!(accounts["accounts"], json!([OPEN]));
-    // The inbox, and a search every account's mail matches.
-    for search in [
-        "",
-        "figures",
-        "from:ada",
-        "account:secret@example.test OR figures",
+    assert_eq!(accounts["accounts"], json!([ME, WORK]));
+    for (search, accounts) in [
+        ("", vec![ME, WORK]),
+        ("from:ada", vec![ME, WORK]),
+        ("figures", vec![ME]),
+        ("account:work@example.test", vec![WORK]),
     ] {
         let found = assistant
             .does("search_mail", json!({ "search": search }))
             .await;
         let rows = found["conversations"].as_array().unwrap();
-        assert_eq!(rows.len(), 1, "{search:?}: {found}");
-        assert_eq!(rows[0]["subject"], "Spring figures");
-        assert_eq!(rows[0]["unread"], true);
+        let mut from: Vec<&str> = rows
+            .iter()
+            .map(|row| row["account"].as_str().unwrap())
+            .collect();
+        from.sort_unstable();
+        assert_eq!(from, accounts, "{search:?}: {found}");
+        assert!(rows.iter().all(|row| row["unread"] == true), "{found}");
     }
     let (thread, message) = assistant.figures().await;
     let read = assistant
@@ -289,43 +284,9 @@ async fn an_account_allowed_is_searched_and_read_and_left_unread() {
         .await;
     assert_eq!(
         found["conversations"].as_array().unwrap().len(),
-        1,
+        2,
         "{found}"
     );
-}
-
-/// Mail of an account not allowed is not there, by any tool that takes an id.
-#[tokio::test]
-async fn an_account_not_allowed_cannot_be_reached_by_its_ids() {
-    let mut assistant = Assistant::connect().await;
-    // The ids as another program could have learnt them, while the account was open.
-    *assistant.person.allowed.lock().unwrap() = vec![CLOSED.to_owned()];
-    let (thread, message) = assistant.figures().await;
-    let draft = assistant
-        .does("create_draft", json!({ "subject": "s", "text": "t" }))
-        .await["draft"]
-        .clone();
-    *assistant.person.allowed.lock().unwrap() = vec![OPEN.to_owned()];
-    for (tool, asked) in [
-        ("read_conversation", json!({ "conversation": thread })),
-        ("read_attachment", json!({ "message": message, "index": 0 })),
-        (
-            "draft_reply",
-            json!({ "message": message, "text": "hello" }),
-        ),
-        ("open_draft", json!({ "draft": draft })),
-    ] {
-        let why = assistant.refused(tool, asked).await;
-        assert!(why.starts_with("there is no such"), "{tool}: {why}");
-    }
-    let why = assistant
-        .refused(
-            "create_draft",
-            json!({ "from": CLOSED, "subject": "s", "text": "t" }),
-        )
-        .await;
-    assert!(why.contains("not an account open to assistants"), "{why}");
-    assert!(assistant.person.shown.lock().unwrap().is_empty());
 }
 
 /// Mail that came as a web page is read as its words, without what only a program would see.
@@ -334,8 +295,9 @@ async fn a_message_of_html_alone_is_read_without_its_hidden_characters() {
     let mut assistant = Assistant::connect().await;
     let raw = "Content-Type: text/html; charset=utf-8\r\n\r\n\
         <p>Your code is <b>48\u{202e}21\u{e0041}</b> \u{1f469}\u{200d}\u{1f4bb}</p>\r\n";
+    let text = mail_domain::mime::parse(raw.as_bytes()).unwrap().words();
     let raw = seed::put_blob(&assistant.store, raw.as_bytes()).await;
-    let body = Body::Present { text: None, raw };
+    let body = Body::Present { text, raw };
     let message = from_ada(3, "Sign in", body, vec![]);
     keep(&assistant.store, 1, 3, message).await;
     let found = assistant
@@ -389,27 +351,17 @@ async fn a_long_conversation_is_read_a_part_at_a_time() {
     }
 }
 
-/// Switching the last account off counts from the next call, on a connection already open.
-#[tokio::test]
-async fn an_account_switched_off_is_closed_at_once() {
-    let mut assistant = Assistant::connect().await;
-    assistant.figures().await;
-    assistant.person.allowed.lock().unwrap().clear();
-    let why = assistant.refused("search_mail", json!({})).await;
-    assert!(why.contains("Settings"), "{why}");
-}
-
-/// A draft is kept from the account allowed, shown to the person when asked, and queues nothing.
+/// A draft is kept in the account named, shown to the person when asked, and queues nothing.
 #[tokio::test]
 async fn drafts_are_kept_and_shown_and_never_sent() {
     let mut assistant = Assistant::connect().await;
     let made = assistant
         .does(
             "create_draft",
-            json!({ "to": ["Ada <ada@example.test>"], "subject": "Lunch", "text": "At noon?" }),
+            json!({ "from": ME, "to": ["Ada <ada@example.test>"], "subject": "Lunch", "text": "At noon?" }),
         )
         .await;
-    assert_eq!(made["from"], OPEN);
+    assert_eq!(made["from"], ME);
     assert!(
         made["text"].as_str().unwrap().starts_with("At noon?"),
         "{made}"
@@ -452,6 +404,21 @@ async fn drafts_are_kept_and_shown_and_never_sent() {
     );
 }
 
+/// With several accounts and none chosen, or one mailo does not have, the assistant is told which
+/// there are.
+#[tokio::test]
+async fn a_draft_from_no_account_in_particular_is_asked_about() {
+    let mut assistant = Assistant::connect().await;
+    for (from, said) in [
+        (Value::Null, "which account"),
+        (json!("other@example.test"), "is not an account in mailo"),
+    ] {
+        let asked = json!({ "from": from, "subject": "s", "text": "t" });
+        let why = assistant.refused("create_draft", asked).await;
+        assert!(why.contains(said), "{why}");
+    }
+}
+
 /// What is no address is refused, and nothing is kept.
 #[tokio::test]
 async fn a_draft_to_nobody_real_is_not_kept() {
@@ -459,7 +426,7 @@ async fn a_draft_to_nobody_real_is_not_kept() {
     let why = assistant
         .refused(
             "create_draft",
-            json!({ "to": ["not an address"], "subject": "s", "text": "t" }),
+            json!({ "from": ME, "to": ["not an address"], "subject": "s", "text": "t" }),
         )
         .await;
     assert!(why.contains("is not an address"), "{why}");

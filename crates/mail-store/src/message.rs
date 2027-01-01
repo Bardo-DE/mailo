@@ -32,6 +32,7 @@ mod list;
 mod lookup;
 mod mailing_list;
 mod report;
+mod reread;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -44,6 +45,7 @@ pub use lookup::{
 };
 pub use mailing_list::{set_via, via_of, via_unread};
 pub use report::{reported, set_report};
+pub use reread::{reread, reread_done, to_reread};
 pub use write::{
     answer_invite, answer_receipt, change_labels, delete, erase_soon, hold_part, hold_server_sizes,
     mark_contacts_counted, mark_found, put, put_all, rewrite, set_body, set_flag, set_read,

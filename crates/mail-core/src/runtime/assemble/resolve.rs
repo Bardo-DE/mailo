@@ -284,7 +284,7 @@ pub(super) fn messages(
                 mailbox: entry.role,
                 labels: Vec::new(),
                 body: Body::Present {
-                    text: fields.text.clone(),
+                    text: fields.words(),
                     raw: (ids.blob)(digest),
                 },
                 attachments,

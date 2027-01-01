@@ -57,21 +57,11 @@ pub struct Looks {
     reads: [AtomicUsize; READS],
 }
 
-/// The code in `message` as the store holds it: its subject, and its plain text or the text of
-/// its HTML. A message whose body is not here is read by its subject alone; one whose stored
-/// bytes cannot be read, likewise.
-async fn code_of_message(reads: &mut impl Reads, message: &Message) -> Option<String> {
-    let body = match (message.body.text(), message.body.raw()) {
-        (Some(text), _) => Some(text.to_owned()),
-        (None, Some(raw)) => mail_store::blob::get(reads, &raw)
-            .await
-            .or_log("a message's text could not be read for its code")
-            .flatten()
-            .and_then(|bytes| mail_domain::mime::parse::readable_text(&bytes)),
-        (None, None) => None,
-    };
-    // No text here: the subject is read alone.
-    mail_logic::otp::code(&message.subject, body.as_deref().unwrap_or_default())
+/// The code in `message` as the store holds it: in its subject and its words. One whose body is
+/// not here is read by its subject alone.
+fn code_of_message(message: &Message) -> Option<String> {
+    // No words here: the subject is read alone.
+    mail_logic::otp::code(&message.subject, message.body.text().unwrap_or_default())
 }
 
 /// The memory under `lock`, whether or not a thread panicked holding it: what it holds is only
@@ -261,7 +251,7 @@ impl Looks {
         )
         .await
         {
-            Some(stored) => code_of_message(&mut read, &stored).await,
+            Some(stored) => code_of_message(&stored),
             None => None,
         };
         held(&self.codes).put(message, (body, code.clone()));

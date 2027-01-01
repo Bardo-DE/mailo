@@ -64,6 +64,7 @@ impl crate::mail::SyncOps<'_> {
         // one go on running, where a command's run over every account ends with the process.
         crate::attachment_words::read_later(mail);
         crate::list_mail::read_later(mail);
+        crate::reread::read_later(mail);
         Ok(ends)
     }
 }

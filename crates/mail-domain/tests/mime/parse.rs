@@ -542,6 +542,34 @@ Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\naGVsbG
     assert_eq!(names, ["Attachment 1.ics", "Attachment 2.pdf"]);
 }
 
+/// Windows and Java number their charsets; a header, a body and a file's name may each use one.
+#[test]
+fn a_charset_named_by_its_windows_number_is_read() {
+    let raw = b"From: \"=?CP950?B?bW9tb8HKqqu69CA=?=\" <shop@example.test>\r\n\
+        Subject: =?ms950?B?wcqqq7r0?=\r\n\
+        Content-Type: text/plain; charset=cp950\r\n\r\n\xc1\xca\xaa\xab\xba\xf4\r\n";
+    let parsed = parse(raw).unwrap();
+    assert_eq!(parsed.from.unwrap().name.as_deref(), Some("momo購物網"));
+    assert_eq!(parsed.subject, "購物網");
+    assert_eq!(parsed.text.as_deref().map(str::trim), Some("購物網"));
+}
+
+/// The words of HTML stand in for a plain part that is missing or says nothing.
+#[test]
+fn the_words_are_the_plain_parts_or_the_htmls() {
+    let message = |plain: &str| {
+        format!(
+            "From: a@example.test\r\nContent-Type: multipart/alternative; boundary=x\r\n\r\n\
+             --x\r\nContent-Type: text/plain\r\n\r\n{plain}\r\n\
+             --x\r\nContent-Type: text/html\r\n\r\n<p>from <b>HTML</b></p>\r\n--x--\r\n"
+        )
+    };
+    for (plain, words) in [("from plain", "from plain"), (" ", "from HTML")] {
+        let parsed = parse(message(plain).as_bytes()).unwrap();
+        assert_eq!(parsed.words().as_deref().map(str::trim), Some(words));
+    }
+}
+
 mod any_bytes {
     use mail_domain::mime::parse;
     use proptest::prelude::*;

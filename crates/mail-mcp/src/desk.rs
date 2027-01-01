@@ -1,5 +1,4 @@
-//! The one door to the mail an assistant may use: every read and every draft goes through
-//! [`Desk::open`], which says which accounts those are.
+//! What an assistant's tools do: read the mail of the person's accounts, and keep drafts in them.
 
 use crate::Host;
 use crate::shown::{Accounts, Conversation, FileText, Found, Kept, Read, Row};
@@ -22,15 +21,12 @@ pub const MESSAGES_MOST: usize = 20;
 /// Why a tool did not do what it was asked, in words for the assistant and the person it tells.
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
-    #[error(
-        "no account is open to assistants. The person allows one in mailo's Settings, on the account's page"
-    )]
+    #[error("mailo has no account yet. The person adds one in mailo")]
     NoAccount,
-    /// Never says whether what was named exists: that is another account's business.
-    #[error("there is no such {0} in the accounts open to assistants")]
+    #[error("there is no such {0} in mailo")]
     NotHere(&'static str),
-    #[error("{0} is not an account open to assistants; list_accounts names them")]
-    NotAllowed(String),
+    #[error("{0} is not an account in mailo; list_accounts names them")]
+    NoSuchAccount(String),
     #[error("say which account to write from: {}", .0.join(", "))]
     WhichAccount(Vec<String>),
     #[error("{0:?} is not an address")]
@@ -62,11 +58,11 @@ pub struct Letter<'a> {
     pub text: &'a str,
 }
 
-/// The accounts allowed now, by address.
+/// The person's accounts now, by address.
 #[derive(Debug)]
-struct Open(Vec<(String, AccountId)>);
+struct Roster(Vec<(String, AccountId)>);
 
-impl Open {
+impl Roster {
     fn address(&self, account: &AccountId) -> Option<&str> {
         self.0
             .iter()
@@ -90,7 +86,7 @@ impl Open {
     }
 }
 
-/// The mail, and the person's say over it.
+/// The mail, and the program that holds it.
 #[derive(Debug)]
 pub struct Desk<H> {
     mail: Mail,
@@ -111,39 +107,31 @@ impl<H: Host> Desk<H> {
         Desk { mail, host }
     }
 
-    /// The accounts allowed at this moment; an error when there are none. Local folders are never
-    /// one: nothing is written from them, and no switch opens them.
-    async fn open(&self) -> Result<Open, Refused> {
-        let accounts = {
-            let mut read = self.mail.store().read().await?;
-            mail_core::compose::sending_accounts(&mut read).await
-        };
-        let every = accounts.iter().map(|(address, _)| address.clone());
-        let allowed = self.host.allowed(every.collect());
-        let open: Vec<_> = accounts
-            .into_iter()
-            .filter(|(address, _)| allowed.contains(address))
-            .collect();
-        match open.is_empty() {
+    /// The accounts there are at this moment; an error when there are none. Local folders are
+    /// never one: nothing is written from them.
+    async fn roster(&self) -> Result<Roster, Refused> {
+        let mut read = self.mail.store().read().await?;
+        let accounts = mail_core::compose::sending_accounts(&mut read).await;
+        match accounts.is_empty() {
             true => Err(Refused::NoAccount),
-            false => Ok(Open(open)),
+            false => Ok(Roster(accounts)),
         }
     }
 
     pub async fn accounts(&self) -> Result<Accounts, Refused> {
-        let accounts = self.open().await?.addresses();
+        let accounts = self.roster().await?.addresses();
         Ok(Accounts { accounts })
     }
 
     /// The newest matches of `words`, in the search box's own language; the inbox for none.
     pub async fn search(&self, words: &str, limit: u32) -> Result<Found, Refused> {
-        let open = self.open().await?;
+        let roster = self.roster().await?;
         let mut read = self.mail.store().read().await?;
-        let ids: Vec<AccountId> = open.0.iter().map(|(_, id)| id.clone()).collect();
+        let ids: Vec<AccountId> = roster.0.iter().map(|(_, id)| id.clone()).collect();
         let labels = mail_core::query::labels_of(&mut read, &ids).await;
         let known = mail_logic::query::Known {
             labels: &labels,
-            accounts: &open.0,
+            accounts: &roster.0,
         };
         let inbox = words.trim().is_empty();
         let mut source = mail_core::search::StoreSource(&mut read);
@@ -158,7 +146,7 @@ impl<H: Host> Desk<H> {
         if inbox {
             asked.filter = mail_logic::mailbox_filter::for_role(MailboxRole::Inbox);
         }
-        asked.filter = open.within(asked.filter);
+        asked.filter = roster.within(asked.filter);
         let limit = limit.clamp(1, ROWS_MOST);
         // Fifty fits any integer.
         let page = mail_logic::search::first(usize::try_from(limit).unwrap_or(usize::MAX));
@@ -166,7 +154,7 @@ impl<H: Host> Desk<H> {
         Ok(Found {
             conversations: rows
                 .iter()
-                .filter_map(|row| Some(Row::of(row, open.address(&row.account)?)))
+                .filter_map(|row| Some(Row::of(row, roster.address(&row.account)?)))
                 .collect(),
         })
     }
@@ -180,14 +168,14 @@ impl<H: Host> Desk<H> {
         skip: usize,
     ) -> Result<Conversation, Refused> {
         const WHAT: &str = "conversation";
-        let open = self.open().await?;
+        let roster = self.roster().await?;
         let held = {
             let mut read = self.mail.store().read().await?;
             mail_core::read::thread(&mut read, thread)
                 .await?
                 .ok_or(Refused::NotHere(WHAT))?
         };
-        let account = open.holds(&held.summary.account, WHAT)?;
+        let account = roster.holds(&held.summary.account, WHAT)?;
         let end = held.messages.len().saturating_sub(skip);
         let earlier = end.saturating_sub(MESSAGES_MOST);
         let mut messages = Vec::with_capacity(end - earlier);
@@ -213,7 +201,7 @@ impl<H: Host> Desk<H> {
                     }
                 },
             };
-            let message = self.message(&open, id).await?;
+            let message = self.message(&roster, id).await?;
             messages.push(Read::of(&message, missing.as_ref()));
         }
         messages.reverse();
@@ -227,8 +215,8 @@ impl<H: Host> Desk<H> {
         index: usize,
         start: usize,
     ) -> Result<FileText, Refused> {
-        let open = self.open().await?;
-        let message = self.message(&open, message).await?;
+        let roster = self.roster().await?;
+        let message = self.message(&roster, message).await?;
         let file = message
             .attachments
             .get(index)
@@ -252,9 +240,9 @@ impl<H: Host> Desk<H> {
 
     /// Keep a new draft. It goes nowhere until the person sends it.
     pub async fn draft(&self, letter: Letter<'_>) -> Result<Kept, Refused> {
-        let open = self.open().await?;
+        let roster = self.roster().await?;
         let writing = self.host.writing();
-        let from = sender(&open, letter.from, writing.from.as_deref())?;
+        let from = sender(&roster, letter.from, writing.from.as_deref())?;
         let (to, cc, bcc) = (
             addresses(letter.to)?,
             addresses(letter.cc)?,
@@ -287,9 +275,9 @@ impl<H: Host> Desk<H> {
         scope: ReplyScope,
         text: &str,
     ) -> Result<Kept, Refused> {
-        let open = self.open().await?;
-        let answered = self.message(&open, message).await?;
-        let from = open.holds(&answered.account, "message")?;
+        let roster = self.roster().await?;
+        let answered = self.message(&roster, message).await?;
+        let from = roster.holds(&answered.account, "message")?;
         // A reply to one whose body is not here is refused below, and says so.
         if let Err((_, why)) = self.mail.sync().ensure_body(message).await {
             log::warn!("the message could not be downloaded: {why}");
@@ -311,7 +299,7 @@ impl<H: Host> Desk<H> {
     /// Show a draft to the person, in mailo.
     pub async fn show(&self, draft: DraftId) -> Result<(), Refused> {
         const WHAT: &str = "draft";
-        let open = self.open().await?;
+        let roster = self.roster().await?;
         let account = {
             let mut read = self.mail.store().read().await?;
             mail_core::read::draft(&mut read, draft)
@@ -319,17 +307,17 @@ impl<H: Host> Desk<H> {
                 .ok_or(Refused::NotHere(WHAT))?
                 .account
         };
-        open.holds(&account, WHAT)?;
+        roster.holds(&account, WHAT)?;
         self.host.open(draft).await.map_err(Refused::Window)
     }
 
-    async fn message(&self, open: &Open, id: MessageId) -> Result<Message, Refused> {
+    async fn message(&self, roster: &Roster, id: MessageId) -> Result<Message, Refused> {
         const WHAT: &str = "message";
         let mut read = self.mail.store().read().await?;
-        let message = mail_core::message::worded(&mut read, id)
+        let message = mail_core::read::message(&mut read, id)
             .await?
             .ok_or(Refused::NotHere(WHAT))?;
-        open.holds(&message.account, WHAT)?;
+        roster.holds(&message.account, WHAT)?;
         Ok(message)
     }
 }
@@ -337,22 +325,23 @@ impl<H: Host> Desk<H> {
 /// The account a new message leaves from: the one `asked` for, else the only one there is, else
 /// the one the person `chose` in Settings. With several and no choice, the assistant is asked.
 fn sender<'a>(
-    open: &'a Open,
+    roster: &'a Roster,
     asked: Option<&str>,
     chose: Option<&str>,
 ) -> Result<&'a str, Refused> {
     let at = |address: &str| {
-        open.0
+        roster
+            .0
             .iter()
             .map(|(had, _)| had.as_str())
             .find(|had| had.eq_ignore_ascii_case(address.trim()))
     };
-    match (asked, open.0.as_slice()) {
-        (Some(asked), _) => at(asked).ok_or_else(|| Refused::NotAllowed(asked.to_owned())),
+    match (asked, roster.0.as_slice()) {
+        (Some(asked), _) => at(asked).ok_or_else(|| Refused::NoSuchAccount(asked.to_owned())),
         (None, [(only, _)]) => Ok(only),
         (None, _) => chose
             .and_then(at)
-            .ok_or_else(|| Refused::WhichAccount(open.addresses())),
+            .ok_or_else(|| Refused::WhichAccount(roster.addresses())),
     }
 }
 

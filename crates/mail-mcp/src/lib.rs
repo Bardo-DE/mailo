@@ -4,8 +4,8 @@
 //! whoever sent it, and one that tells the assistant what to do must not be able to make mail go
 //! out. The person presses Send, in mailo.
 //!
-//! What it may touch is the accounts the person allowed ([`Host::allowed`]), asked again at every
-//! call, and every tool goes through the one door that says so ([`desk::Desk`]).
+//! Whoever connects one means it to have their mail: it reaches every account mailo has, and the
+//! folders kept on this computer alone are left out, as nothing is written from them.
 //!
 //! [`serve`] speaks over whatever pipe it is given; the program hands it stdin and stdout.
 
@@ -26,9 +26,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 /// What the program says for the person, asked at each call: a choice made in Settings counts from
 /// the next one.
 pub trait Host: Send + Sync + 'static {
-    /// Which of `addresses` an assistant may use: none unless the person chose.
-    fn allowed(&self, addresses: Vec<String>) -> Vec<String>;
-
     /// How the person's messages are started: their copies, their signature.
     fn writing(&self) -> Writing;
 

@@ -129,12 +129,6 @@ async fn remove_asks_then_removes_the_account_and_the_page_is_another_s() {
     let before = account_rows(&crate::ui::fixtures::client(&built.store))
         .await
         .len();
-    let file = mail_ui_model::settings::SettingsFile::in_dir(&built.dirs.config);
-    let open = ["other@example.test".to_owned(), ADDRESS.to_owned()];
-    mail_ui_model::settings::change(&file, |settings| {
-        settings.assistants.accounts = open.to_vec();
-    })
-    .expect("settings");
     let (mut dom, seen) = pushed(&built).await;
     let ask = seen.one("aria-label", &format!("Remove {ADDRESS}"));
     let asked = click(&mut dom, ask).merge(settled(&mut dom).await);
@@ -168,11 +162,6 @@ async fn remove_asks_then_removes_the_account_and_the_page_is_another_s() {
     );
     assert!(!on_account_page(&page), "still on the page: {page}");
     assert!(listed_without, "a tile still has it: {page}");
-    // Added again, it would be closed to assistants.
-    assert_eq!(
-        mail_ui_model::settings::load(&file).assistants.accounts,
-        ["other@example.test"]
-    );
 }
 
 #[tokio::test]
@@ -534,25 +523,4 @@ async fn an_account_s_notices_are_switched_on_its_own_page() {
     assert_eq!(muted(), [ADDRESS]);
     let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
     assert_eq!(muted(), Vec::<String>::new());
-}
-
-/// An account is closed to assistants until its own switch opens it, and the switch closes it again.
-#[tokio::test]
-async fn an_account_is_opened_to_assistants_on_its_own_page() {
-    let built = work().await;
-    let (mut dom, seen) = pushed(&built).await;
-    let open = || {
-        mail_ui_model::settings::load(&mail_ui_model::settings::SettingsFile::in_dir(
-            &built.dirs.config,
-        ))
-        .assistants
-        .accounts
-    };
-    assert_eq!(open(), Vec::<String>::new());
-    let assisted = mail_ui_model::copy::fields::OPEN_TO_ASSISTANTS;
-    let switch = *seen.all("aria-label", assisted).last().expect("the switch");
-    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
-    assert_eq!(open(), [ADDRESS]);
-    let _ = click(&mut dom, switch).merge(settled(&mut dom).await);
-    assert_eq!(open(), Vec::<String>::new());
 }

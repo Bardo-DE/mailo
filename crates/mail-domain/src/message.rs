@@ -11,6 +11,7 @@ use crate::state::{
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// How we recognise the *same* message arriving again under a different [`crate::RemoteRef`].
 ///
@@ -333,8 +334,11 @@ const SNIPPET_CHARS: usize = 140;
 /// first [`SNIPPET_CHARS`] characters (`char`s, never bytes, so the cut cannot split a
 /// multi-byte character). No ellipsis is appended: whether a truncated preview ends in one is
 /// the renderer's decision, and baking it in would make the stored snippet lie about its own
-/// length. A message with no `text/plain` part yields an empty snippet rather than a guess
-/// scraped out of HTML -- extracting text from HTML is `mail_domain::mime`'s job, not the domain's.
+/// length. A message with no words yields an empty snippet.
+///
+/// Character references (`&#847;`) are read, since some senders make their plain text from HTML
+/// and leave them in, and a word of nothing but invisible characters is dropped: a sender pads a
+/// preview with those to keep the rest of the message out of it.
 pub fn snippet_of(text: Option<&str>) -> String {
     let Some(text) = text else {
         return String::new();
@@ -342,7 +346,11 @@ pub fn snippet_of(text: Option<&str>) -> String {
 
     let mut out = String::new();
     let mut taken = 0usize;
-    for word in text.split_whitespace() {
+    let text = characters(text);
+    for word in text
+        .split_whitespace()
+        .filter(|word| !word.chars().all(invisible))
+    {
         if taken == SNIPPET_CHARS {
             break;
         }
@@ -363,6 +371,70 @@ pub fn snippet_of(text: Option<&str>) -> String {
         out.pop();
     }
     out
+}
+
+/// The longest character reference read, without its `&` and `;`.
+const REFERENCE_MOST: usize = 8;
+
+/// `text` with the character references in it read: the numbered ones, and the few names a sender
+/// leaves in plain text. Anything else after an `&` stays as it is, but for a numbered one the
+/// end of `text` cut short, which is dropped.
+fn characters(text: &str) -> Cow<'_, str> {
+    if !text.contains('&') {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('&') {
+        out.push_str(before);
+        let name = after
+            .split_once(';')
+            .map(|(name, _)| name)
+            .filter(|name| name.len() <= REFERENCE_MOST);
+        match name.and_then(|name| Some((name, character(name)?))) {
+            Some((name, character)) => {
+                out.push(character);
+                rest = &after[name.len() + 1..];
+            }
+            None if after.starts_with('#') && after.len() <= REFERENCE_MOST => rest = "",
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
+/// The character a reference names: `#847`, `#x34F`, `nbsp`.
+fn character(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16),
+            None => number.parse(),
+        };
+        return char::from_u32(code.ok()?);
+    }
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{a0}',
+        "shy" => '\u{ad}',
+        "zwnj" => '\u{200c}',
+        "zwj" => '\u{200d}',
+        _ => return None,
+    })
+}
+
+/// Whether nothing is drawn for `c`: the joiners, soft hyphen and zero-width spaces previews are
+/// padded with.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2060}'..='\u{2064}' | '\u{feff}')
 }
 
 /// A conversation and the messages in it, newest last.

@@ -236,6 +236,9 @@ pub async fn execute(
         {
             log::warn!("which mail came through a list could not be read: {why}");
         }
+        if let Err(why) = mail_core::reread::read_again(mail.store(), &Default::default()).await {
+            log::warn!("mail an older reading got wrong could not be read again: {why}");
+        }
         return super::sync::run_outcome(&ends);
     }
     // Saving an attachment may have to download it first — a large IMAP message's attachments

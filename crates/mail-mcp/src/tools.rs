@@ -123,7 +123,7 @@ fn told<T>(done: Result<T, Refused>) -> Result<Json<T>, String> {
 #[tool_router]
 impl<H: Host> Tools<H> {
     #[tool(
-        description = "The email accounts you may use",
+        description = "The email accounts in mailo",
         annotations(
             title = "List accounts",
             read_only_hint = true,

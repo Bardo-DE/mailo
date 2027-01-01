@@ -329,6 +329,30 @@ fn derive_rolls_read_and_star_over_every_message() {
     }
 }
 
+/// What a shop pads its plain text with is not its preview, and a plain `&` is no reference.
+#[test]
+fn a_snippet_reads_character_references_and_drops_invisible_padding() {
+    for (text, snippet) in [
+        (
+            "New in&nbsp;store &#847; &#847; &zwnj; \u{200c} now",
+            "New in store now",
+        ),
+        ("AT&T & R&D; a < b", "AT&T & R&D; a < b"),
+        ("It&#39;s on &#x1F389;", "It's on \u{1f389}"),
+        ("New in &#847; &#8", "New in"),
+        (
+            "\u{1f469}\u{200d}\u{1f4bb} hi",
+            "\u{1f469}\u{200d}\u{1f4bb} hi",
+        ),
+    ] {
+        assert_eq!(
+            mail_domain::message::snippet_of(Some(text)),
+            snippet,
+            "{text}"
+        );
+    }
+}
+
 #[test]
 fn derive_builds_the_snippet_from_the_newest_body() {
     let cases: Vec<(&str, Option<String>, String)> = vec![

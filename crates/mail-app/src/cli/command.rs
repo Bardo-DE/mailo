@@ -436,12 +436,10 @@ pub enum Command {
         #[arg(long)]
         wait: bool,
     },
-    /// Serve the accounts you allow to your own AI assistant, over MCP
+    /// Serve your mail to your own AI assistant, over MCP
     ///
     /// An assistant that speaks the Model Context Protocol starts this itself. It can search and
-    /// read mail and write drafts; it cannot send or delete. It reaches only the accounts you open
-    /// in Settings, on the account's page, or all named together with
-    /// `mailo settings assistants.accounts ADDRESS,ADDRESS`.
+    /// read the mail of every account in mailo and write drafts; it cannot send or delete.
     Mcp,
     /// Every setting of the window; or one, to read or change
     Settings {

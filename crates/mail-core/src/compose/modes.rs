@@ -9,8 +9,8 @@
 
 use super::enclosed::sent_bytes_of;
 use super::{
-    answering, carried, committed, identity_addressed, identity_of, message_of, quotable, quoted,
-    quoting, signed,
+    answering, carried, committed, identity_addressed, identity_of, message_of, quoted, quoting,
+    signed,
 };
 use crate::compose::DraftError;
 use crate::error::{CoreError, Logged};
@@ -81,7 +81,7 @@ pub async fn draft_answer_in(
     zone: &jiff::tz::TimeZone,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let original = quotable(write, message).await?;
+    let original = message_of(write, message).await?;
     if original.body == Body::Absent {
         return Err(CoreError::from(MessageError::NotDownloaded));
     }
@@ -97,7 +97,7 @@ pub(crate) async fn draft_auto_reply(
     body: &str,
     now: Timestamp,
 ) -> Result<Draft, CoreError> {
-    let original = quotable(write, message).await?;
+    let original = message_of(write, message).await?;
     let saying = Saying {
         to: Answer::Scope(ReplyScope::Sender),
         quote: Quote::Whole,
@@ -221,7 +221,7 @@ pub async fn draft_again(
     now: Timestamp,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let original = quotable(write, message).await?;
+    let original = message_of(write, message).await?;
     let account = original.account.clone();
     let reached: Vec<Address> = original.to.iter().chain(&original.cc).cloned().collect();
     let wanted = match identity_addressed(write, account.clone(), original.from.as_slice()).await {

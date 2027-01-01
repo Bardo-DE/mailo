@@ -773,53 +773,6 @@ pub struct RegionSettings {
     pub hours: HourCycle,
 }
 
-/// `assistants.*`: what a person's own AI assistant may use (`mailo mcp`).
-#[derive(
-    Debug, Clone, PartialEq, Default, Serialize, Deserialize, settings_types::SettingsSchema,
-)]
-#[serde(default)]
-#[settings(file = "mailo/settings.toml", domain = "assistants", page = page())]
-pub struct AssistantSettings {
-    /// The accounts an assistant may read and write drafts in: addresses, in lowercase, switched
-    /// on in each account's page. None unless somebody chooses.
-    #[settings(
-        label = "Accounts open to assistants",
-        help = "Accounts your AI assistant may read and write drafts in through mailo mcp, which cannot send.",
-        section = "Assistants"
-    )]
-    pub accounts: Vec<String>,
-}
-
-/// Whether an assistant may use an account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Assisted {
-    Open,
-    Closed,
-}
-
-impl AssistantSettings {
-    /// Whether an assistant may use the account at `address`, however either is capitalised.
-    pub fn of(&self, address: &str) -> Assisted {
-        match self.accounts.iter().any(|one| same(one, address)) {
-            true => Assisted::Open,
-            false => Assisted::Closed,
-        }
-    }
-
-    /// Open the account at `address` to assistants, or close it.
-    pub fn set(&mut self, address: &str, to: Assisted) {
-        self.accounts.retain(|one| !same(one, address));
-        if to == Assisted::Open {
-            self.accounts.push(address.trim().to_lowercase());
-        }
-    }
-}
-
-/// Whether two typed addresses are one.
-fn same(one: &str, other: &str) -> bool {
-    one.trim().eq_ignore_ascii_case(other.trim())
-}
-
 /// `mailo/settings.toml`, whole.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -838,7 +791,6 @@ pub struct MailSettings {
     pub updates: UpdateSettings,
     pub appearance: AppearanceSettings,
     pub region: RegionSettings,
-    pub assistants: AssistantSettings,
 }
 
 /// The one `mailo.settings.toml` the package installs: every table's keys under app `mailo`.
@@ -858,7 +810,6 @@ pub fn schema() -> Schema {
         UpdateSettings::schema(),
         AppearanceSettings::schema(),
         RegionSettings::schema(),
-        AssistantSettings::schema(),
     ]
     .into_iter()
     .flat_map(|schema| schema.key)

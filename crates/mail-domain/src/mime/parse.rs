@@ -1,8 +1,8 @@
 //! RFC 5322 / MIME bytes to domain values.
 
 use crate::bidi::strip_overrides;
-use crate::mime::MimeError;
 use crate::mime::flowed::{Delsp, Flowed};
+use crate::mime::{MimeError, charset};
 use crate::{Address, ContentId, Inline, RfcMessageId, media_type};
 use jiff::Timestamp;
 use mail_parser::{
@@ -80,6 +80,29 @@ pub struct Parsed {
     pub cut_short: bool,
 }
 
+impl Parsed {
+    /// What a person reads in the message, as plain text: its `text/plain` body, or the text of
+    /// its HTML where that has nothing in it, which is how most mail from a service arrives.
+    /// `None` for a message with neither.
+    ///
+    /// ```
+    /// let raw = b"From: a@example.test\r\nContent-Type: text/html\r\n\r\n<p>Your code is <b>4821</b></p>\r\n";
+    /// let words = mail_domain::mime::parse(raw).unwrap().words().unwrap();
+    /// assert!(words.contains("Your code is 4821"), "{words}");
+    /// ```
+    pub fn words(&self) -> Option<String> {
+        let written = |text: &String| !text.trim().is_empty();
+        self.text
+            .clone()
+            .filter(written)
+            .or_else(|| {
+                let html = self.html.as_deref()?;
+                Some(mail_parser::html_to_text(html)).filter(written)
+            })
+            .or_else(|| self.text.clone())
+    }
+}
+
 /// Parse a whole RFC 5322 message.
 ///
 /// Must not fail on mail that is merely malformed — a broken `Date`, a missing `Message-ID`,
@@ -99,23 +122,6 @@ pub struct Parsed {
 /// ```
 pub fn parse(raw: &[u8]) -> Result<Parsed, MimeError> {
     parse_as(raw, Markers::Ignore)
-}
-
-/// What a person reads in a message, as plain text: its `text/plain` body, or the text of its
-/// HTML where it has none, which is how most mail from a service arrives. `None` for bytes that
-/// are not a message, or a message with neither.
-///
-/// ```
-/// let raw = b"From: a@example.test\r\nContent-Type: text/html\r\n\r\n<p>Your code is <b>4821</b></p>\r\n";
-/// let text = mail_domain::mime::parse::readable_text(raw).unwrap();
-/// assert!(text.contains("Your code is 4821"), "{text}");
-/// ```
-pub fn readable_text(raw: &[u8]) -> Option<String> {
-    // Bytes that are not a message have no text to read, which is all this asks.
-    let parsed = parse(raw).ok()?;
-    parsed
-        .text
-        .or_else(|| parsed.html.map(|html| mail_parser::html_to_text(&html)))
 }
 
 /// Parse a message [`crate::mime::reconstruct`] rebuilt, reading which parts it left on the server.
@@ -157,11 +163,13 @@ pub(crate) fn header_limits() -> email_headers::Limits {
     email_headers::Limits::default()
 }
 
-/// `raw`, with the header fields written in some legacy 8-bit charset decoded to UTF-8: a parser
-/// would otherwise turn each of their bytes into U+FFFD. The bytes as they came are the common
-/// case (the headers were already UTF-8 or ASCII).
+/// `raw`, with the header fields written in some legacy 8-bit charset decoded to UTF-8, and each
+/// charset named as the parser knows it ([`charset::relabelled`]): a parser would otherwise turn
+/// their bytes into U+FFFD. The bytes as they came are the common case.
 pub(crate) fn repaired(raw: &[u8]) -> Cow<'_, [u8]> {
-    email_headers::decode_headers(raw, &header_limits()).map_or(Cow::Borrowed(raw), Cow::Owned)
+    charset::relabelled(
+        email_headers::decode_headers(raw, &header_limits()).map_or(Cow::Borrowed(raw), Cow::Owned),
+    )
 }
 
 pub(crate) fn not_a_message() -> MimeError {

@@ -67,7 +67,8 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     // Put back to how version 13 left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(
-        "DROP INDEX message_via_list; DROP INDEX message_via_unread; \
+        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+         DROP INDEX message_via_list; DROP INDEX message_via_unread; \
          ALTER TABLE message DROP COLUMN via_list; \
          ALTER TABLE outbox DROP COLUMN begun; DROP TABLE server_owed; DROP TABLE relisting; \
          DROP INDEX not_done_unreadable; DROP INDEX not_done_automatic; ALTER TABLE not_done DROP COLUMN kind; \
@@ -83,7 +84,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 19);
+    assert_eq!(migrate::MIGRATIONS.len(), 20);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
