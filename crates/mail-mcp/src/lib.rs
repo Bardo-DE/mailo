@@ -1,6 +1,7 @@
 //! A person's mail for their own assistant: the tools of a Model Context Protocol server.
 //!
-//! An assistant finds mail, reads it, and writes drafts. It never sends: a message is written by
+//! An assistant finds mail, reads it, sorts it, and writes drafts. What it sorts can be put back. It
+//! never deletes and never sends: a message is written by
 //! whoever sent it, and one that tells the assistant what to do must not be able to make mail go
 //! out. The person presses Send, in mailo.
 //!

@@ -5,7 +5,8 @@ use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
     AccountId, Attachment, Body, Fetched, Ingest, Inline, IsDefault, MailboxRef, Message,
-    MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse, UidValidity,
+    MessageKey, MoveExt, On, Op, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse,
+    ThreadId, UidValidity,
 };
 use mail_logic::compose::Writing;
 use serde_json::{Value, json};
@@ -204,9 +205,9 @@ async fn keep(store: &Store, n: u128, uid: u32, mut message: Message) {
         .unwrap();
 }
 
-/// No tool sends, files or deletes, and what a tool does is said in its hints.
+/// No tool sends or deletes, and what a tool does is said in its hints.
 #[tokio::test]
-async fn the_tools_read_and_draft_and_no_more() {
+async fn the_tools_read_sort_and_draft_and_no_more() {
     let mut assistant = Assistant::connect().await;
     let listed = assistant.request("tools/list", json!({})).await;
     assert!(!listed.to_string().contains("\"format\""), "{listed}");
@@ -230,6 +231,8 @@ async fn the_tools_read_and_draft_and_no_more() {
             ("read_attachment", true),
             ("read_conversation", true),
             ("search_mail", true),
+            ("snooze_mail", false),
+            ("sort_mail", false),
         ]
     );
 }
@@ -410,4 +413,118 @@ async fn a_draft_to_nobody_real_is_not_kept() {
         .await
         .unwrap();
     assert!(kept.is_empty());
+}
+
+/// Each way of sorting is done here, asked of the server when it has a say, and taken back by its
+/// opposite.
+#[tokio::test]
+async fn mail_is_sorted_and_put_back() {
+    let mut assistant = Assistant::connect().await;
+    let (thread, _) = assistant.figures().await;
+    for (action, search, found, told) in [
+        ("mark_read", "is:unread spring", 0, 1),
+        ("mark_unread", "is:unread spring", 1, 2),
+        ("star", "is:starred spring", 1, 3),
+        ("unstar", "is:starred spring", 0, 4),
+        ("archive", "in:inbox spring", 0, 5),
+        ("move_to_inbox", "in:inbox spring", 1, 6),
+    ] {
+        let asked = json!({ "conversations": [thread], "action": action });
+        for note in [Value::Null, json!("it was so already")] {
+            let sorted = assistant.does("sort_mail", asked.clone()).await;
+            let became = &sorted["conversations"][0];
+            assert_eq!(became["done"], true, "{action}: {sorted}");
+            assert_eq!(became["note"], note, "{action}");
+        }
+        let listed = assistant
+            .does("search_mail", json!({ "search": search }))
+            .await;
+        let rows = listed["conversations"].as_array().unwrap().len();
+        assert_eq!(rows, found, "{action}: {listed}");
+        let queued = seed::outbox_ops(&assistant.store, &account(1)).await;
+        assert!(queued.len() <= told, "{action}: {queued:?}");
+    }
+}
+
+/// A snoozed conversation leaves the inbox until its time, or until it is brought back; a time that
+/// has passed, or is none, puts nothing off.
+#[tokio::test]
+async fn mail_is_snoozed_and_brought_back() {
+    let mut assistant = Assistant::connect().await;
+    let (thread, _) = assistant.figures().await;
+    for until in ["2001-01-01", "when pigs fly"] {
+        let asked = json!({ "conversations": [thread], "until": until });
+        assistant.refused("snooze_mail", asked).await;
+    }
+    let inbox = |listed: &Value| {
+        let rows = listed["conversations"].as_array().unwrap().clone();
+        rows.into_iter().find(|row| row["conversation"] == thread)
+    };
+    let asked = json!({ "conversations": [thread], "until": "+3d" });
+    let snoozed = assistant.does("snooze_mail", asked).await;
+    assert_eq!(snoozed["conversations"][0]["done"], true, "{snoozed}");
+    assert!(snoozed["until"].is_string(), "{snoozed}");
+    let listed = assistant.does("search_mail", json!({})).await;
+    assert_eq!(inbox(&listed), None);
+    let all = assistant
+        .does("search_mail", json!({ "search": "spring" }))
+        .await;
+    assert!(all["conversations"][0]["snoozed"].is_string(), "{all}");
+
+    let asked = json!({ "conversations": [thread], "action": "move_to_inbox" });
+    assistant.does("sort_mail", asked).await;
+    let listed = assistant.does("search_mail", json!({})).await;
+    let back = inbox(&listed).expect("back in the inbox");
+    assert_eq!(back["snoozed"], Value::Null);
+}
+
+/// What is in Spam or Trash stays there, whatever a message talks the assistant into, and one
+/// conversation that cannot be sorted keeps no other from it.
+#[tokio::test]
+async fn what_was_put_aside_stays_and_the_rest_is_sorted() {
+    let mut assistant = Assistant::connect().await;
+    let (thread, _) = assistant.figures().await;
+    let held = ThreadId::from_uuid(thread.as_str().unwrap().parse().unwrap());
+    let now = jiff::Timestamp::now();
+    for (op, place) in [(Op::Spam, "in:spam spring"), (Op::Trash, "in:trash spring")] {
+        let mut write = assistant.store.write().await.unwrap();
+        mail_core::act::perform_in(&mut write, On::Conversation(held), op, now)
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let asked = json!({ "conversations": [thread], "action": "move_to_inbox" });
+        let sorted = assistant.does("sort_mail", asked).await;
+        let became = &sorted["conversations"][0];
+        assert_eq!(became["done"], false, "{place}: {sorted}");
+        assert!(became["note"].as_str().unwrap().contains("Spam or Trash"));
+        let listed = assistant
+            .does("search_mail", json!({ "search": place }))
+            .await;
+        assert_eq!(
+            listed["conversations"][0]["conversation"], thread,
+            "{place}"
+        );
+    }
+
+    let winter = assistant
+        .does("search_mail", json!({ "search": "winter" }))
+        .await;
+    let winter = winter["conversations"][0]["conversation"].clone();
+    let asked = json!({
+        "conversations": ["nothing", uuid::Uuid::nil(), winter],
+        "action": "archive",
+    });
+    let sorted = assistant.does("sort_mail", asked).await;
+    let done: Vec<&Value> = sorted["conversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|became| &became["done"])
+        .collect();
+    assert_eq!(done, [false, false, true], "{sorted}");
+
+    let many = vec![winter; 51];
+    let asked = json!({ "conversations": many, "action": "star" });
+    let why = assistant.refused("sort_mail", asked).await;
+    assert!(why.contains("at most 50"), "{why}");
 }

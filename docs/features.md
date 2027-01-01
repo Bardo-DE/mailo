@@ -69,6 +69,7 @@
 
 ## AI assistants
 
-- `mailo mcp`: an assistant of your own (Claude, or any that speaks MCP) searches and reads
-  your mail and writes drafts. It cannot send, delete or file, and there is no AI in mailo itself.
+- `mailo mcp`: an assistant of your own (Claude, or any that speaks MCP) searches,
+  reads and sorts your mail and writes drafts. It cannot send or delete, and there is no AI in mailo
+  itself.
   [Setting it up](using.md#your-own-ai-assistant).

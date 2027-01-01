@@ -54,7 +54,7 @@ Work and home, each with its own color. Open Home on Saturday and work is gone.
 
 ## MCP built in
 
-Connect Claude, or anything else that speaks MCP. It can search your mail, read it and write drafts.
+Connect Claude, or anything else that speaks MCP. It can search your mail, read it, sort it and write drafts.
 It can’t send.
 
 ```json

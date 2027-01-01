@@ -1,6 +1,8 @@
 //! What a tool answers: mail as plain text, cut where it would flood the assistant.
 
-use mail_domain::{Address, Attachment, Draft, Message, ReadState, ThreadSummary};
+use crate::desk::{Change, Refused, asleep};
+use jiff::Timestamp;
+use mail_domain::{Address, Attachment, Draft, Message, ReadState, Star, ThreadSummary};
 use mail_logic::attach::seen;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
@@ -31,7 +33,7 @@ pub struct Accounts {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = plain)]
 pub struct Row {
-    /// What read_conversation takes
+    /// What read_conversation, sort_mail and snooze_mail take
     pub conversation: String,
     pub account: String,
     pub subject: String,
@@ -40,6 +42,9 @@ pub struct Row {
     pub date: String,
     pub messages: u32,
     pub unread: bool,
+    pub starred: bool,
+    /// When it comes back to the inbox, while it is snoozed
+    pub snoozed: Option<String>,
     pub preview: String,
 }
 
@@ -116,6 +121,24 @@ pub struct Kept {
     pub cut: bool,
 }
 
+/// What became of each conversation.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Sorted {
+    pub conversations: Vec<Outcome>,
+    /// When the snoozed come back
+    pub until: Option<String>,
+}
+
+/// What became of one conversation.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Outcome {
+    pub conversation: String,
+    /// Whether it is now as asked
+    pub done: bool,
+    /// Why not, or that it was so already
+    pub note: Option<String>,
+}
+
 fn person(one: &Address) -> String {
     seen(&one.to_string())
 }
@@ -147,8 +170,22 @@ impl Conversation {
     }
 }
 
+impl Outcome {
+    pub fn of(conversation: &str, became: Result<Change, Refused>) -> Outcome {
+        Outcome {
+            conversation: conversation.to_owned(),
+            done: became.is_ok(),
+            note: match became {
+                Ok(Change::Made) => None,
+                Ok(Change::Already) => Some("it was so already".to_owned()),
+                Err(why) => Some(why.to_string()),
+            },
+        }
+    }
+}
+
 impl Row {
-    pub fn of(summary: &ThreadSummary, account: &str) -> Row {
+    pub fn of(summary: &ThreadSummary, account: &str, now: Timestamp) -> Row {
         Row {
             conversation: summary.id.to_string(),
             account: account.to_owned(),
@@ -157,6 +194,8 @@ impl Row {
             date: summary.last_date.to_string(),
             messages: summary.message_count,
             unread: summary.read == ReadState::Unread,
+            starred: summary.star == Star::Starred,
+            snoozed: asleep(summary, now).map(|at| at.to_string()),
             preview: seen(&summary.snippet),
         }
     }

@@ -79,8 +79,8 @@ that message needs `zenity`.
 
 ## Your own AI assistant
 
-An assistant that speaks MCP (Claude, ChatGPT's desktop app and others) can search and read your
-mail and write drafts for you. mailo has no AI of its own and sends your mail to nobody: the
+An assistant that speaks MCP (Claude, ChatGPT's desktop app and others) can search, read and
+sort your mail and write drafts for you. mailo has no AI of its own and sends your mail to nobody: the
 assistant you chose starts `mailo mcp` on your computer and asks it.
 
 Add mailo to the assistant. In Claude Code: `claude mcp add mailo -- mailo mcp`. In an app with a
@@ -94,8 +94,9 @@ On a Mac the command is `/Applications/mailo.app/Contents/MacOS/mailo`.
 
 It reaches every account in mailo. To keep one apart, put it in another profile: an assistant
 started with `"args": ["--profile", "work", "mcp"]` sees that profile alone. It can search, read conversations and the text of attached
-files, and write new drafts and replies, which wait in Drafts. It cannot send, delete or
-file anything: you press Send. Reading leaves mail unread. A draft it writes is copied to your mail server's Drafts
+files, and write new drafts and replies, which wait in Drafts. It can archive,
+snooze, star and mark mail as read, and put each of those back; what is in Spam or Trash it leaves
+there. It cannot send or delete: you press Send. Reading leaves mail unread. A draft it writes is copied to your mail server's Drafts
 folder wherever your own drafts are.
 
 What an assistant reads goes to whoever runs it, under their terms. Mail can also carry words meant

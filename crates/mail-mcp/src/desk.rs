@@ -1,17 +1,21 @@
-//! What an assistant's tools do: read the mail of the person's accounts, and keep drafts in them.
+//! What an assistant's tools do: read the mail of the person's accounts, sort it, and keep drafts
+//! in them.
 
 use crate::Host;
-use crate::shown::{Accounts, Conversation, FileText, Found, Kept, Read, Row};
+use crate::shown::{Accounts, Conversation, FileText, Found, Kept, Outcome, Read, Row, Sorted};
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use mail_core::compose::NewMessage;
 use mail_core::{CoreError, Mail, StoreError};
 use mail_domain::{
-    AccountId, Address, Filter, MailboxRole, Message, MessageId, ReplyScope, Retry, ThreadId,
+    AccountId, Address, Filter, MailboxRole, Message, MessageId, On, Op, ReplyScope, Retry, Snooze,
+    ThreadId, ThreadSummary,
 };
+use mail_logic::act::Refused as NotDone;
 use mail_logic::attachment_text::{self, Limits};
 use std::sync::Arc;
 
-/// Most conversations a search answers with.
+/// Most conversations a search answers with, and most sorted at once.
 pub const ROWS_MOST: u32 = 50;
 
 /// Most messages of a conversation in one answer.
@@ -34,6 +38,12 @@ pub enum Refused {
     Search(String),
     #[error("that file's text cannot be read: {0}")]
     File(String),
+    #[error("at most {ROWS_MOST} conversations at a time")]
+    TooMany,
+    #[error("it is in Spam or Trash; the person takes it out, in mailo")]
+    PutAside,
+    #[error("{0} has passed")]
+    Passed(jiff::Zoned),
     #[error(transparent)]
     Core(#[from] CoreError),
 }
@@ -53,6 +63,41 @@ pub struct Letter<'a> {
     pub bcc: &'a [String],
     pub subject: &'a str,
     pub text: &'a str,
+}
+
+/// How conversations are sorted. Nothing here deletes, or makes mail spam or not.
+#[derive(Debug)]
+pub enum Sorting {
+    Do(Op),
+    /// Back from Archive, or from being snoozed. What is in Spam or Trash stays: taking mail out
+    /// of Spam teaches the junk filter, and a message could ask for it.
+    ToInbox,
+}
+
+impl Sorting {
+    /// What is done to the conversation `held` is of; nothing when it is so already.
+    fn ops(&self, held: &ThreadSummary, now: Timestamp) -> Result<Vec<Op>, Refused> {
+        let in_any = |roles: &[MailboxRole]| roles.iter().any(|&r| held.mailboxes.contains(r));
+        match self {
+            Sorting::Do(op) => Ok(vec![op.clone()]),
+            Sorting::ToInbox if in_any(&[MailboxRole::Spam, MailboxRole::Trash]) => {
+                Err(Refused::PutAside)
+            }
+            Sorting::ToInbox => {
+                let woken = asleep(held, now).map(|_| Op::SetSnooze(Snooze::Inactive));
+                let back = (!in_any(&[MailboxRole::Inbox])).then_some(Op::Restore);
+                Ok(woken.into_iter().chain(back).collect())
+            }
+        }
+    }
+}
+
+/// When the conversation `held` is of comes back, while it is put off.
+pub fn asleep(held: &ThreadSummary, now: Timestamp) -> Option<Timestamp> {
+    match held.snooze {
+        Snooze::Until(at) => (at > now).then_some(at),
+        Snooze::Inactive => None,
+    }
 }
 
 /// The person's accounts now, by address.
@@ -81,6 +126,14 @@ impl Roster {
         let accounts = self.0.iter().map(|(_, id)| Filter::Account(id.clone()));
         Filter::And(vec![Filter::Or(accounts.collect()), filter])
     }
+}
+
+/// What sorting a conversation did to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Change {
+    Made,
+    /// It was so before.
+    Already,
 }
 
 /// The mail, and the program that holds it.
@@ -147,11 +200,12 @@ impl<H: Host> Desk<H> {
         let limit = limit.clamp(1, ROWS_MOST);
         // Fifty fits any integer.
         let page = mail_logic::search::first(usize::try_from(limit).unwrap_or(usize::MAX));
-        let rows = asked.listed(&mut source, page, self.mail.now()).await;
+        let now = self.mail.now();
+        let rows = asked.listed(&mut source, page, now).await;
         Ok(Found {
             conversations: rows
                 .iter()
-                .filter_map(|row| Some(Row::of(row, roster.address(&row.account)?)))
+                .filter_map(|row| Some(Row::of(row, roster.address(&row.account)?, now)))
                 .collect(),
         })
     }
@@ -291,6 +345,77 @@ impl<H: Host> Desk<H> {
         .await?;
         write.commit().await?;
         Ok(Kept::of(&draft, from))
+    }
+
+    /// Put each of `conversations` off until the time `phrase` names, in the person's own zone.
+    pub async fn snooze(&self, conversations: &[String], phrase: &str) -> Result<Sorted, Refused> {
+        let zone = TimeZone::system();
+        let now = self.mail.now();
+        let at = mail_logic::snooze::snooze_until(phrase, now, &zone).map_err(CoreError::from)?;
+        let until = at.to_zoned(zone);
+        if at <= now {
+            return Err(Refused::Passed(until));
+        }
+        let sorting = Sorting::Do(Op::SetSnooze(Snooze::Until(at)));
+        let sorted = self.sort(conversations, &sorting).await?;
+        Ok(Sorted {
+            until: Some(until.to_string()),
+            ..sorted
+        })
+    }
+
+    /// Sort each of `conversations`, as the window does it. One that cannot be keeps no other from
+    /// it, and the answer says what became of each.
+    pub async fn sort(
+        &self,
+        conversations: &[String],
+        sorting: &Sorting,
+    ) -> Result<Sorted, Refused> {
+        // Fifty fits any integer.
+        if conversations.len() > usize::try_from(ROWS_MOST).unwrap_or(usize::MAX) {
+            return Err(Refused::TooMany);
+        }
+        let roster = self.roster().await?;
+        let mut outcomes = Vec::with_capacity(conversations.len());
+        for named in conversations {
+            let became = self.sort_one(&roster, named, sorting).await;
+            outcomes.push(Outcome::of(named, became));
+        }
+        Ok(Sorted {
+            conversations: outcomes,
+            until: None,
+        })
+    }
+
+    async fn sort_one(
+        &self,
+        roster: &Roster,
+        named: &str,
+        sorting: &Sorting,
+    ) -> Result<Change, Refused> {
+        const WHAT: &str = "conversation";
+        let thread = named
+            .trim()
+            .parse()
+            .map(ThreadId::from_uuid)
+            .map_err(|_| Refused::NotHere(WHAT))?;
+        let now = self.mail.now();
+        let mut write = self.mail.store().write().await?;
+        let held = mail_core::read::summary(&mut write, thread)
+            .await?
+            .ok_or(Refused::NotHere(WHAT))?;
+        roster.holds(&held.account, WHAT)?;
+        let mut change = Change::Already;
+        for op in sorting.ops(&held, now)? {
+            let on = On::Conversation(thread);
+            match mail_core::act::perform_in(&mut write, on, op, now).await {
+                Ok(_) => change = Change::Made,
+                Err(CoreError::Act(NotDone::Already)) => {}
+                Err(why) => return Err(why.into()),
+            }
+        }
+        write.commit().await?;
+        Ok(change)
     }
 
     async fn message(&self, roster: &Roster, id: MessageId) -> Result<Message, Refused> {
