@@ -23,6 +23,7 @@ use mail_ui_kit::data::{AccountRow, account_rows};
 use mail_ui_kit::fetching::Fetching;
 use mail_ui_kit::provider_chip;
 use mail_ui_kit::space::{Handle, Space};
+use mail_ui_kit::spaces::Asker;
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pin_tile::{PinFace, PinStatus};
 use mail_ui_kit::widgets::pin_tiles::{PinAdd, PinItem, PinMenu, PinTiles};
@@ -132,9 +133,9 @@ pub(super) fn AccountTiles(
     rows: Vec<TileRow>,
 ) -> Element {
     // The "+" menu while it is open: the accounts it offers, hung from the "+".
-    let mut joining = use_signal(|| None::<Vec<AccountRow>>);
+    let mut joining = use_signal(|| None::<(Vec<AccountRow>, Asker)>);
     // The add menu while it is open: the providers it offers.
-    let mut adding = use_signal(|| None::<Vec<AddRow>>);
+    let mut adding = use_signal(|| None::<(Vec<AddRow>, Asker)>);
     let mut plus_at = use_signal(|| None::<MountedRef>);
     // A tile's right-click menu while it is open: which tile (`None` for All), and where.
     let mut menu = use_signal(|| None::<(Option<AccountId>, Point)>);
@@ -187,14 +188,16 @@ pub(super) fn AccountTiles(
                 }),
                 onadd: EventHandler::new(move |()| {
                     let shown = shown.clone();
+                    // The Space whose + was pressed, whatever is on screen by the time it is answered.
+                    let asker = handle.asker();
                     spawn(async move {
                         let client = mail_ui_kit::live::client();
                         let all = account_rows(&client).await;
                         match join::plus(&shown, &all) {
-                            Plus::AddNew => crate::ui::add_account::add_from(Some(handle.asker()), |offered| {
-                                adding.set(Some(offered))
+                            Plus::AddNew => crate::ui::add_account::add_from(Some(asker.clone()), |offered| {
+                                adding.set(Some((offered, asker.clone())))
                             }),
-                            Plus::Offer(outside) => joining.set(Some(outside)),
+                            Plus::Offer(outside) => joining.set(Some((outside, asker))),
                         }
                     });
                 }),
@@ -237,7 +240,7 @@ pub(super) fn AccountTiles(
         if let Some((account, at)) = menu() {
             TileMenu { shell, handle, account, at, onclose: move |()| menu.set(None) }
         }
-        if let Some(outside) = joining() {
+        if let Some((outside, asker)) = joining() {
             Menu::<Pick> {
                 placement: MenuPlacement::default(),
                 anchor: mail_ui_kit::menu::anchor_for(plus_at(), None),
@@ -245,20 +248,20 @@ pub(super) fn AccountTiles(
                 onpick: move |pick: Pick| {
                     joining.set(None);
                     match pick {
-                        Pick::Join(account) => handle.bring_in(account),
-                        Pick::New => crate::ui::add_account::add_from(Some(handle.asker()), |offered| {
-                            adding.set(Some(offered))
+                        Pick::Join(account) => asker.give(account),
+                        Pick::New => crate::ui::add_account::add_from(Some(asker.clone()), |offered| {
+                            adding.set(Some((offered, asker.clone())))
                         }),
                     }
                 },
                 onclose: move |()| joining.set(None),
             }
         }
-        if let Some(rows) = adding() {
+        if let Some((rows, asker)) = adding() {
             crate::ui::add_account::AddMenu {
                 anchor: plus_at(),
                 rows,
-                asker: Some(handle.asker()),
+                asker: Some(asker),
                 on_close: move |()| adding.set(None),
             }
         }

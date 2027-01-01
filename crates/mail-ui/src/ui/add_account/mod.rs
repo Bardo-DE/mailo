@@ -57,9 +57,7 @@ fn hand_over(ask: Ask) {
 pub(super) fn open_window(ask: Ask) {
     let existing = OPEN.with(|open| open.borrow().clone());
     if let Some(handle) = existing.filter(|handle| crate::ui::window::raise(Some(handle.life()))) {
-        if ask.provider.is_some() || ask.address.is_some() {
-            hand_over(ask);
-        }
+        hand_over(ask);
         handle.focus();
         return;
     }

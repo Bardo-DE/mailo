@@ -132,12 +132,6 @@ impl SpacesHandle {
         }
     }
 
-    /// Put `account`, which mailo has already, in the Space on screen.
-    pub fn bring_in(&self, account: AccountId) {
-        let current = self.spaces.peek().current().id;
-        take_in(self.spaces, self.keep, current, account);
-    }
-
     /// The edge the content slides in from after the last switch, for the app's `data-slide`.
     #[must_use]
     pub fn slide(&self) -> Option<SlideIn> {

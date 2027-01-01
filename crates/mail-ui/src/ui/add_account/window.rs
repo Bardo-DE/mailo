@@ -20,6 +20,7 @@ use mail_domain::presets::{self, Manual, ManualPop3, Preset};
 use mail_domain::providers::ProviderId;
 use mail_domain::{AccountCaps, AccountPlan, Incoming};
 
+use super::Ask;
 use super::size;
 use super::steps;
 use crate::ui::style::STYLE;
@@ -230,8 +231,8 @@ fn AddAccountShell(
             let mut asked = super::asked_since();
             while asked.changed().await.is_ok() {
                 let ask = asked.borrow_and_update().clone();
+                asking.hear(&flow.peek(), &ask);
                 if flow.peek().is_free() {
-                    asking.set(ask.asker);
                     match ask.address {
                         Some(address) => {
                             flow.set(Flow::new(Arc::clone(&providers), Some(address.clone())));
@@ -291,11 +292,20 @@ impl Asking {
         Asking(Arc::new(Mutex::new(asker)))
     }
 
-    fn set(&self, asker: Option<Asker>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = asker;
+    /// The window showing `flow` is asked `ask`. One raised with nothing picked is now for who
+    /// raised it, a form half typed too; a pick that does not take the place of what is typed
+    /// changes nothing, and what is under way stays with who started it.
+    pub(super) fn hear(&self, flow: &Flow, ask: &Ask) {
+        let raised = ask.address.is_none() && ask.provider.is_none();
+        if flow.is_free() || (raised && !flow.waits()) {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone_from(&ask.asker);
+        }
     }
 
-    fn now(&self) -> Option<Asker> {
+    pub(super) fn now(&self) -> Option<Asker> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
