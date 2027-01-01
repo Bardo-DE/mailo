@@ -4,9 +4,9 @@ use crate::{Host, serve};
 use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
-    AccountId, Attachment, Body, Fetched, Ingest, Inline, IsDefault, MailboxRef, Message,
-    MessageKey, MoveExt, On, Op, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse,
-    ThreadId, UidValidity,
+    AccountId, Attachment, Body, Fetched, Ingest, Inline, IsDefault, MailboxRef, MailboxRole,
+    Message, MessageId, MessageKey, MoveExt, On, Op, PartContent, ProtoOp, RemoteRef, RfcMessageId,
+    SpecialUse, ThreadId, UidValidity,
 };
 use mail_logic::compose::Writing;
 use serde_json::{Value, json};
@@ -476,6 +476,71 @@ async fn mail_is_snoozed_and_brought_back() {
     let listed = assistant.does("search_mail", json!({})).await;
     let back = inbox(&listed).expect("back in the inbox");
     assert_eq!(back["snoozed"], Value::Null);
+}
+
+/// Of a conversation in several places only what is in the inbox is archived, and only that and
+/// what was archived comes back: a reply stays in Sent, and what was put in Spam or Trash there.
+/// Snoozed, it can still be brought back.
+#[tokio::test]
+async fn a_conversation_in_several_places_keeps_the_rest_where_it_is() {
+    use MailboxRole::{Archive, Inbox, Sent, Spam, Trash};
+    for other in [Sent, Spam, Trash] {
+        let mut assistant = Assistant::connect().await;
+        let (thread, _) = assistant.figures().await;
+        let id = ThreadId::from_uuid(thread.as_str().unwrap().parse().unwrap());
+        let raw = seed::put_blob(&assistant.store, b"second").await;
+        let text = Some("Thanks.".to_owned());
+        let mut second = from_ada(
+            21,
+            "Re: Spring figures",
+            Body::Present { text, raw },
+            vec![],
+        );
+        second.thread = id;
+        second.mailbox = other;
+        keep(&assistant.store, 1, 21, second).await;
+        let held = {
+            let mut read = assistant.store.read().await.unwrap();
+            let held = mail_core::read::thread(&mut read, id).await.unwrap();
+            held.unwrap().messages
+        };
+        let mut was = [Inbox, other];
+        was.sort_unstable();
+        assert_eq!(places(&assistant.store, &held).await, was);
+
+        let all = json!([thread]);
+        let snooze = json!({ "conversations": all, "until": "+3d" });
+        let slept = assistant.does("snooze_mail", snooze.clone()).await;
+        assert_eq!(slept["conversations"][0]["done"], true, "{slept}");
+        for (action, first) in [("move_to_inbox", Inbox), ("archive", Archive)] {
+            let asked = json!({ "conversations": all, "action": action });
+            let sorted = assistant.does("sort_mail", asked).await;
+            assert_eq!(
+                sorted["conversations"][0]["done"], true,
+                "{action}: {sorted}"
+            );
+            let mut now = [first, other];
+            now.sort_unstable();
+            assert_eq!(places(&assistant.store, &held).await, now, "{action}");
+        }
+        let asleep = assistant.does("snooze_mail", snooze).await;
+        assert_eq!(asleep["conversations"][0]["done"], false, "{asleep}");
+        let asked = json!({ "conversations": all, "action": "move_to_inbox" });
+        let back = assistant.does("sort_mail", asked).await;
+        assert_eq!(back["conversations"][0]["done"], other == Sent, "{back}");
+    }
+}
+
+/// Where `messages` are, sorted.
+async fn places(store: &Store, messages: &[MessageId]) -> Vec<MailboxRole> {
+    let mut read = store.read().await.unwrap();
+    let mut places = Vec::new();
+    for &id in messages {
+        let message = mail_core::read::message(&mut read, id).await.unwrap();
+        places.push(message.unwrap().mailbox);
+    }
+    places.sort_unstable();
+    places
 }
 
 /// What is in Spam or Trash stays there, whatever a message talks the assistant into, and one

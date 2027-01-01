@@ -260,7 +260,7 @@ impl<H: Host> Tools<H> {
     }
 
     #[tool(
-        description = "Archive, star or mark conversations, or take that back. The mail server \
+        description = "Archive, star or mark conversations, or the opposite. The mail server \
                        hears of it at mailo's next sync",
         annotations(
             title = "Sort mail",
@@ -275,24 +275,24 @@ impl<H: Host> Tools<H> {
         Parameters(asked): Parameters<ToSort>,
     ) -> Result<Json<Sorted>, String> {
         let sorting = match asked.action {
-            Sort::Archive => Sorting::Do(Op::Archive),
+            Sort::Archive => Sorting::Archive,
             Sort::MoveToInbox => Sorting::ToInbox,
-            Sort::Star => Sorting::Do(Op::SetStar(Star::Starred)),
-            Sort::Unstar => Sorting::Do(Op::SetStar(Star::Unstarred)),
-            Sort::MarkRead => Sorting::Do(Op::SetRead(ReadState::Read)),
-            Sort::MarkUnread => Sorting::Do(Op::SetRead(ReadState::Unread)),
+            Sort::Star => Sorting::Mark(Op::SetStar(Star::Starred)),
+            Sort::Unstar => Sorting::Mark(Op::SetStar(Star::Unstarred)),
+            Sort::MarkRead => Sorting::Mark(Op::SetRead(ReadState::Read)),
+            Sort::MarkUnread => Sorting::Mark(Op::SetRead(ReadState::Unread)),
         };
         told(self.desk.sort(&asked.conversations, &sorting).await)
     }
 
     #[tool(
-        description = "Put conversations out of the inbox until a time. sort_mail's move_to_inbox \
+        description = "Put conversations in the inbox out of it until a time. sort_mail's move_to_inbox \
                        brings them back sooner",
         annotations(
             title = "Snooze mail",
             read_only_hint = false,
             destructive_hint = false,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = false
         )
     )]

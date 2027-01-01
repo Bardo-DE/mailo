@@ -564,6 +564,16 @@ fn a_stub_of_plain_text_gives_way_to_the_html() {
     for (plain, html, wanted) in [
         ("EDM HTML", offer.as_str(), "Your statement"),
         ("See you at noon", "See you at noon", "See you at noon"),
+        (
+            "Thanks, will do.\r\n[image: logo]",
+            &format!("Thanks, will do. {offer}"),
+            "Thanks, will do.",
+        ),
+        (
+            "Reset it: https://a.example.test/r",
+            offer.as_str(),
+            "Reset it: https://a.example.test/r",
+        ),
         (long.as_str(), more.as_str(), long.trim_end()),
     ] {
         let raw = format!(

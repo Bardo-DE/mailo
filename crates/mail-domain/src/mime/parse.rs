@@ -117,9 +117,25 @@ pub fn may_be_stub(text: &str) -> bool {
     letters(text).nth(STUB_MOST - 1).is_none()
 }
 
-/// Whether `text` only stands in for `whole`, which says far more.
+/// Whether `text` only stands in for `whole`, the words of the same message's HTML: they say far
+/// more, and no line of it is among them. A short message under a long signature is one of their
+/// lines. One with a link is kept, as the words of HTML have lost where its links go.
 pub fn is_stub(text: &str, whole: &str) -> bool {
-    may_be_stub(text) && letters(whole).count() >= STUB_TIMES * letters(text).count().max(1)
+    if !may_be_stub(text) || text.contains("://") {
+        return false;
+    }
+    if letters(whole).count() < STUB_TIMES * letters(text).count().max(1) {
+        return false;
+    }
+    let plain = |text: &str| -> String {
+        let said = text.chars().filter(|c| c.is_alphanumeric());
+        said.flat_map(char::to_lowercase).collect()
+    };
+    let whole = plain(whole);
+    !text
+        .lines()
+        .map(plain)
+        .any(|line| !line.is_empty() && whole.contains(&line))
 }
 
 fn letters(text: &str) -> impl Iterator<Item = char> {

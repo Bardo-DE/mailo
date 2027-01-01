@@ -42,6 +42,10 @@ pub enum Refused {
     TooMany,
     #[error("it is in Spam or Trash; the person takes it out, in mailo")]
     PutAside,
+    #[error("only mail in the inbox can be archived or snoozed")]
+    NotInInbox,
+    #[error("only mail in Archive can go back to the inbox")]
+    NotArchived,
     #[error("{0} has passed")]
     Passed(jiff::Zoned),
     #[error(transparent)]
@@ -66,27 +70,59 @@ pub struct Letter<'a> {
 }
 
 /// How conversations are sorted. Nothing here deletes, or makes mail spam or not.
+///
+/// A message the person put in Spam or Trash is never moved, whatever else its conversation holds:
+/// taking mail out of Spam teaches the junk filter, and a message could ask for it.
 #[derive(Debug)]
 pub enum Sorting {
-    Do(Op),
-    /// Back from Archive, or from being snoozed. What is in Spam or Trash stays: taking mail out
-    /// of Spam teaches the junk filter, and a message could ask for it.
+    /// What is in the inbox, to Archive. A reply in Sent stays there.
+    Archive,
+    /// Back from Archive, or from being snoozed.
     ToInbox,
+    /// Out of the inbox until then.
+    Snooze(Timestamp),
+    Mark(Op),
 }
 
 impl Sorting {
-    /// What is done to the conversation `held` is of; nothing when it is so already.
-    fn ops(&self, held: &ThreadSummary, now: Timestamp) -> Result<Vec<Op>, Refused> {
-        let in_any = |roles: &[MailboxRole]| roles.iter().any(|&r| held.mailboxes.contains(r));
+    /// What is done to the conversation `held` is of, whose messages are where `placed` says;
+    /// nothing when it is so already.
+    fn steps(
+        &self,
+        held: &ThreadSummary,
+        placed: &[(MessageId, MailboxRole)],
+        now: Timestamp,
+    ) -> Result<Vec<(On, Op)>, Refused> {
+        let all = On::Conversation(held.id);
+        let each = |role, op: Op| -> Vec<(On, Op)> {
+            let there = placed.iter().filter(|(_, place)| *place == role);
+            there
+                .map(|(message, _)| (On::Message(held.id, *message), op.clone()))
+                .collect()
+        };
+        let in_inbox = held.mailboxes.contains(MailboxRole::Inbox);
+        let archived = held.mailboxes.contains(MailboxRole::Archive);
+        let put_aside = held.mailboxes.contains(MailboxRole::Spam)
+            || held.mailboxes.contains(MailboxRole::Trash);
         match self {
-            Sorting::Do(op) => Ok(vec![op.clone()]),
-            Sorting::ToInbox if in_any(&[MailboxRole::Spam, MailboxRole::Trash]) => {
-                Err(Refused::PutAside)
-            }
+            Sorting::Mark(op) => Ok(vec![(all, op.clone())]),
+            Sorting::Archive if in_inbox => Ok(each(MailboxRole::Inbox, Op::Archive)),
+            Sorting::Archive if archived && !put_aside => Ok(Vec::new()),
+            Sorting::Snooze(at) if in_inbox => Ok(vec![(all, Op::SetSnooze(Snooze::Until(*at)))]),
+            Sorting::Archive | Sorting::Snooze(_) => Err(Refused::NotInInbox),
             Sorting::ToInbox => {
-                let woken = asleep(held, now).map(|_| Op::SetSnooze(Snooze::Inactive));
-                let back = (!in_any(&[MailboxRole::Inbox])).then_some(Op::Restore);
-                Ok(woken.into_iter().chain(back).collect())
+                let mut steps = Vec::new();
+                if asleep(held, now).is_some() {
+                    steps.push((all, Op::SetSnooze(Snooze::Inactive)));
+                }
+                if !in_inbox && !put_aside {
+                    steps.extend(each(MailboxRole::Archive, Op::Restore));
+                }
+                match (in_inbox || !steps.is_empty(), put_aside) {
+                    (true, _) => Ok(steps),
+                    (false, true) => Err(Refused::PutAside),
+                    (false, false) => Err(Refused::NotArchived),
+                }
             }
         }
     }
@@ -356,15 +392,14 @@ impl<H: Host> Desk<H> {
         if at <= now {
             return Err(Refused::Passed(until));
         }
-        let sorting = Sorting::Do(Op::SetSnooze(Snooze::Until(at)));
-        let sorted = self.sort(conversations, &sorting).await?;
+        let sorted = self.sort(conversations, &Sorting::Snooze(at)).await?;
         Ok(Sorted {
             until: Some(until.to_string()),
             ..sorted
         })
     }
 
-    /// Sort each of `conversations`, as the window does it. One that cannot be keeps no other from
+    /// Sort each of `conversations`. One that cannot be keeps no other from
     /// it, and the answer says what became of each.
     pub async fn sort(
         &self,
@@ -401,13 +436,17 @@ impl<H: Host> Desk<H> {
             .map_err(|_| Refused::NotHere(WHAT))?;
         let now = self.mail.now();
         let mut write = self.mail.store().write().await?;
-        let held = mail_core::read::summary(&mut write, thread)
+        let held = mail_core::read::thread(&mut write, thread)
             .await?
             .ok_or(Refused::NotHere(WHAT))?;
-        roster.holds(&held.account, WHAT)?;
+        roster.holds(&held.summary.account, WHAT)?;
+        let mut placed = Vec::with_capacity(held.messages.len());
+        for &id in &held.messages {
+            let message = mail_core::read::message(&mut write, id).await?;
+            placed.extend(message.map(|message| (id, message.mailbox)));
+        }
         let mut change = Change::Already;
-        for op in sorting.ops(&held, now)? {
-            let on = On::Conversation(thread);
+        for (on, op) in sorting.steps(&held.summary, &placed, now)? {
             match mail_core::act::perform_in(&mut write, on, op, now).await {
                 Ok(_) => change = Change::Made,
                 Err(CoreError::Act(NotDone::Already)) => {}
