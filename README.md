@@ -18,7 +18,8 @@
 </p>
 
 Gmail, Outlook, iCloud, Yahoo, Fastmail, GMX, and your shop or company address. Every
-account in one inbox. Press one to see only its mail. No ads, no AI, and nothing to buy.
+account in one inbox. Press one to see only its mail. No ads, no AI unless you connect your own,
+and nothing to buy.
 
 ## Find any email
 
@@ -51,6 +52,23 @@ It also blocks the hidden pictures that tell senders you read their email.
 ## Leave work at work
 
 Work and home, each with its own color. Open Home on Saturday and work is gone.
+
+## Bring your own AI
+
+Ask Claude to find the booking email, or to draft the reply. An assistant on your computer can
+search your mail, read it and write drafts through mailo. Sending stays with you: mailo gives it no
+way to.
+
+In Claude Code:
+
+```sh
+claude mcp add --scope user mailo -- mailo mcp
+```
+
+On a Mac, write `/Applications/mailo.app/Contents/MacOS/mailo` in place of the second `mailo`.
+Other assistants that use MCP connect the same way: [how to set one up](docs/using.md#your-own-ai-assistant).
+
+It can read every account in mailo, and what it reads goes to the company that runs it.
 
 ## And the small things
 
