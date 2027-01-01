@@ -97,10 +97,25 @@ impl Parsed {
             .filter(written)
             .or_else(|| {
                 let html = self.html.as_deref()?;
-                Some(mail_parser::html_to_text(html)).filter(written)
+                // A head nobody closed would take the body with it.
+                [html, from_body(html)]
+                    .into_iter()
+                    .map(mail_parser::html_to_text)
+                    .find(written)
             })
             .or_else(|| self.text.clone())
     }
+}
+
+/// `html` from its last `<body`, or all of it when it has none.
+fn from_body(html: &str) -> &str {
+    const BODY: &[u8] = b"<body";
+    let start = html
+        .as_bytes()
+        .windows(BODY.len())
+        .rposition(|tag| tag.eq_ignore_ascii_case(BODY));
+    // A tag is ASCII, so it starts at a character.
+    start.map_or(html, |at| &html[at..])
 }
 
 /// Parse a whole RFC 5322 message.

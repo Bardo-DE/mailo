@@ -351,6 +351,9 @@ fn a_snippet_reads_character_references_and_drops_invisible_padding() {
             "{text}"
         );
     }
+    // Hostile text costs no more than its length.
+    let hostile = "&".repeat(4_000_000);
+    assert_eq!(mail_domain::message::snippet_of(Some(&hostile)).len(), 140);
 }
 
 #[test]

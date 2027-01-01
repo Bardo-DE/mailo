@@ -63,3 +63,62 @@ async fn a_garbled_name_and_missing_words_are_read_again_from_the_bytes() {
     assert_eq!(found().await, 1, "its words are found by a search");
     assert_eq!(read_again(&store, &go).await.unwrap(), 0, "only once");
 }
+
+/// Long text is kept apart from the message around it, and is read all the same; what reads well
+/// enough is never replaced by less.
+#[tokio::test]
+async fn a_long_text_is_read_whole_and_nothing_is_read_worse() {
+    let (_dir, store) = store().await;
+    let long = |kind: &str, words: &str| {
+        let body = base64_lines(words.repeat(600).as_bytes());
+        format!(
+            "From: a@example.test\r\nContent-Type: {kind}; charset=utf-8\r\n\
+             Content-Transfer-Encoding: base64\r\n\r\n{body}"
+        )
+    };
+    let empty = "From: a@example.test\r\n\r\n".to_owned();
+    let mut records = Vec::new();
+    for (n, mail, held) in [
+        (1, long("text/html", "<p>okapi</p> "), None),
+        (
+            2,
+            long("text/plain", "gnu caf\u{e9} "),
+            Some("gnu \u{fffd}"),
+        ),
+        (3, empty, Some("kept \u{fffd}")),
+    ] {
+        let raw = seed::put_blob(&store, mail.as_bytes()).await;
+        let mut record = seed::record(&account(), ThreadId::generate(), n);
+        record.body = Body::Whole {
+            raw,
+            text: held.map(str::to_owned),
+        };
+        records.push(record);
+    }
+    seed::put(&store, &records).await;
+    for record in &records {
+        seed::mark_reread(&store, record.id).await;
+    }
+    read_again(&store, &CancellationToken::new()).await.unwrap();
+    let mut read = store.read().await.unwrap();
+    let mut words = Vec::new();
+    for record in &records {
+        let held = message::get(&mut read, record.id).await.unwrap().unwrap();
+        words.push(held.record.body.text().unwrap().to_owned());
+    }
+    assert_eq!(words[0].matches("okapi").count(), 600);
+    assert_eq!(words[1].matches("gnu caf\u{e9}").count(), 600);
+    assert_eq!(words[2], "kept \u{fffd}");
+}
+
+/// `bytes` in base64, in lines as mail has them.
+fn base64_lines(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let lines: Vec<&str> = text
+        .as_bytes()
+        .chunks(76)
+        .map(|line| std::str::from_utf8(line).unwrap())
+        .collect();
+    lines.join("\r\n") + "\r\n"
+}

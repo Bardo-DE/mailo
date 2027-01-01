@@ -6,14 +6,11 @@ use mail_parser::Charset;
 use std::borrow::Cow;
 
 /// A name mail uses, lower case, and the name the parser knows the same charset by.
-const ALIASES: [(&[u8], &[u8]); 14] = [
+const ALIASES: [(&[u8], &[u8]); 11] = [
     (b"cp950", b"big5"),
     (b"ms950", b"big5"),
     (b"windows-950", b"big5"),
     (b"x-windows-950", b"big5"),
-    (b"cp936", b"gbk"),
-    (b"ms936", b"gbk"),
-    (b"windows-936", b"gbk"),
     (b"x-mswin-936", b"gbk"),
     (b"cp932", b"shift_jis"),
     (b"windows-932", b"shift_jis"),
@@ -47,13 +44,16 @@ fn edits(raw: &[u8]) -> Vec<(usize, usize, &'static [u8])> {
     let mut edits = Vec::new();
     let mut at = 0;
     let mut in_headers = true;
+    // Whether the part these headers are of is a message, whose own headers come next.
+    let mut encloses = false;
     for line in raw.split_inclusive(|b| *b == b'\n') {
         if line.trim_ascii().is_empty() {
-            in_headers = false;
-        } else if line.starts_with(b"--") {
-            // A part begins, and with it its headers.
+            in_headers = std::mem::take(&mut encloses);
+        } else if line.starts_with(b"--") && line.get(2).is_some_and(|b| !b.is_ascii_whitespace()) {
+            // A part begins, and with it its headers. A signature's `-- ` begins none.
             in_headers = true;
         } else if in_headers {
+            encloses |= contains(line, b"message/rfc822");
             edits.extend(
                 names_in(line)
                     .filter_map(|(start, name)| Some((at + start, name.len(), known_as(name)?))),
@@ -62,6 +62,12 @@ fn edits(raw: &[u8]) -> Vec<(usize, usize, &'static [u8])> {
         at += line.len();
     }
     edits
+}
+
+/// Whether `line` has `word` in it, in any case.
+fn contains(line: &[u8], word: &[u8]) -> bool {
+    line.windows(word.len())
+        .any(|part| part.eq_ignore_ascii_case(word))
 }
 
 /// The charset names of a header line, each with where it starts: after the `=?` of an encoded
@@ -108,10 +114,7 @@ mod tests {
     fn every_alias_is_of_a_charset_the_parser_knows() {
         for (alias, known) in ALIASES {
             assert!(Charset::from_label(known).is_some(), "{known:?}");
-            assert!(
-                known_as(alias) == Some(known) || Charset::from_label(alias).is_some(),
-                "{alias:?}"
-            );
+            assert_eq!(known_as(alias), Some(known), "{alias:?} needs no alias");
         }
     }
 
@@ -122,11 +125,14 @@ mod tests {
         let raw = b"From: =?CP950?B?bW9tbw==?= <a@b.test>\r\n\
             Content-Type: multipart/mixed; boundary=x\r\n\r\n\
             --x\r\nContent-Type: text/plain;\r\n charset=\"MS950\"\r\n\r\n\
-            write charset=cp950 or =?cp950?\r\n--x--\r\n";
+            -- \r\nwrite charset=cp950 or =?cp950?\r\n\
+            --x\r\nContent-Type: message/rfc822\r\n\r\n\
+            Subject: =?cp950?B?YQ==?=\r\n\r\nhi\r\n--x--\r\n";
         let out = String::from_utf8(relabelled(Cow::Borrowed(raw)).into_owned()).unwrap();
         assert!(out.contains("=?big5?B?"), "{out}");
         assert!(out.contains("charset=\"big5\""), "{out}");
         assert!(out.contains("write charset=cp950 or =?cp950?"), "{out}");
+        assert!(out.contains("Subject: =?big5?B?"), "{out}");
         let plain = b"Subject: =?utf-8?Q?a?=\r\n\r\nb";
         assert!(matches!(relabelled(Cow::Borrowed(plain)), Cow::Borrowed(_)));
     }

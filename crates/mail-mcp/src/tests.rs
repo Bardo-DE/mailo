@@ -134,7 +134,7 @@ impl Assistant {
     /// The conversation in the first account, and its message.
     async fn figures(&mut self) -> (Value, Value) {
         let found = self
-            .does("search_mail", json!({ "search": "figures" }))
+            .does("search_mail", json!({ "search": "spring" }))
             .await;
         let thread = found["conversations"][0]["conversation"].clone();
         let read = self
@@ -254,7 +254,7 @@ async fn every_account_is_searched_and_read_and_left_unread() {
     for (search, accounts) in [
         ("", vec![ME, WORK]),
         ("from:ada", vec![ME, WORK]),
-        ("figures", vec![ME]),
+        ("spring", vec![ME]),
         ("account:work@example.test", vec![WORK]),
     ] {
         let found = assistant

@@ -115,14 +115,14 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
     // Put back to how the version before `server_owed` left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "DROP TABLE server_owed; \
+        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+         DROP TABLE server_owed; \
          CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
          INSERT INTO vacation_off (account) VALUES ('{}'); \
          INSERT INTO vacation (account, vacation, updated_at) VALUES ('{}', '{{}}', 0); \
-         PRAGMA user_version = {}",
+         PRAGMA user_version = 18",
         ada.as_str(),
         kept.as_str(),
-        migrate::LATEST - 1
     )))
     .execute(write.connection())
     .await
@@ -384,4 +384,63 @@ async fn an_unreadable_account_is_left_out_of_the_list_and_says_why_when_asked_f
         crate::account::get(&mut read, &odd).await,
         Err(StoreError::Unreadable { .. })
     ));
+}
+
+/// The upgrade marks what an older reading got wrong, and nothing else: letters lost in a name, a
+/// subject or the text, and a whole message with no words. One held by its headers has no bytes to
+/// read again.
+#[tokio::test]
+async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("mail.db");
+    let ada = testing::id("ada");
+    let store = Store::open(&path).await.unwrap();
+    testing::add(&store, &ada, "ada@example.test").await;
+    let raw = testing::put_blob(&store, b"bytes").await;
+    let whole = |n: u32, text: Option<&str>| {
+        let mut record = testing::record(&ada, ThreadId::generate(), n);
+        record.body = crate::message::Body::Whole {
+            raw,
+            text: text.map(str::to_owned),
+        };
+        record
+    };
+    let fine = whole(1, Some("words"));
+    let wordless = whole(2, None);
+    let blank = whole(3, Some(" \r\n"));
+    let lost = whole(4, Some("caf\u{fffd}"));
+    let mut sender = whole(5, Some("words"));
+    sender.from.as_mut().unwrap().name = Some("momo\u{fffd}".to_owned());
+    let mut written_to = whole(6, Some("words"));
+    written_to.to[0].name = Some("momo\u{fffd}".to_owned());
+    let mut subject = whole(7, Some("words"));
+    subject.subject = "\u{fffd}".to_owned();
+    let headers = testing::record(&ada, ThreadId::generate(), 8);
+    let wrong = [&wordless, &blank, &lost, &sender, &written_to, &subject];
+    let mut expected: Vec<_> = wrong.iter().map(|record| record.id).collect();
+    expected.sort_unstable();
+    let all: Vec<_> = wrong
+        .into_iter()
+        .chain([&fine, &headers])
+        .cloned()
+        .collect();
+    testing::put(&store, &all).await;
+    let mut write = store.write().await.unwrap();
+    sqlx::raw_sql(
+        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+         PRAGMA user_version = 19",
+    )
+    .execute(write.connection())
+    .await
+    .unwrap();
+    write.commit().await.unwrap();
+    drop(store);
+
+    let store = Store::open(&path).await.unwrap();
+    let mut read = store.read().await.unwrap();
+    let mut marked = crate::message::to_reread(&mut read, None, 100)
+        .await
+        .unwrap();
+    marked.sort_unstable();
+    assert_eq!(marked, expected);
 }

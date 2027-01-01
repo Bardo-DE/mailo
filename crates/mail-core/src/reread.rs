@@ -9,7 +9,7 @@ use std::sync::Arc;
 use mail_domain::mime::Parsed;
 use mail_domain::{Address, MessageId};
 use mail_store::message::{self, Body, Record};
-use mail_store::{Store, StoreError, blob};
+use mail_store::{Reads, Store, StoreError, Write, blob};
 use tokio_util::sync::CancellationToken;
 
 use crate::mail::Mail;
@@ -18,9 +18,6 @@ use crate::runtime::Logged;
 /// How many messages are read between two writes. An open window reads its lists again after
 /// each write, and nobody else writes during one.
 const BATCH: u32 = 256;
-
-/// The most bytes read of one message: its headers and text come before the files cut out of it.
-const MOST: usize = 8 * 1024 * 1024;
 
 /// Reads again what is to be, behind the operation that asked.
 pub(crate) fn read_later(mail: &Mail) {
@@ -41,7 +38,11 @@ pub async fn read_again(store: &Store, stop: &CancellationToken) -> Result<usize
         let (ids, better) = {
             let mut read = store.read().await?;
             let ids = message::to_reread(&mut read, after, BATCH).await?;
-            (ids.clone(), better_read(&mut read, &ids).await?)
+            let mut better = Vec::new();
+            for held in message::get_many(&mut read, &ids).await? {
+                better.extend(better_read(&mut read, &held.record).await?);
+            }
+            (ids, better)
         };
         let Some(last) = ids.last() else { break };
         after = Some(*last);
@@ -54,40 +55,62 @@ pub async fn read_again(store: &Store, stop: &CancellationToken) -> Result<usize
     Ok(dealt)
 }
 
-/// Those of `ids` that their bytes say more of than is kept, as they should be kept.
-async fn better_read(
-    read: &mut mail_store::Read,
-    ids: &[MessageId],
-) -> Result<Vec<Record>, StoreError> {
-    let mut better = Vec::new();
-    for stored in message::get_many(read, ids).await? {
-        let Some(raw) = stored.record.body.raw() else {
-            continue;
-        };
-        let bytes = blob::before_cuts(read, &raw, MOST)
-            .await
-            .or_log("a message's bytes could not be read")
-            .flatten();
-        // What was a message when it was fetched is one still.
-        let parsed = bytes.and_then(|bytes| mail_domain::mime::parse(&bytes).ok());
-        better.extend(parsed.and_then(|parsed| mended(&stored.record, &parsed)));
+/// Reads `id` again at once if an older reading got it wrong, for a caller about to use its words:
+/// [`read_again`] may not have come to it yet.
+pub(crate) async fn read_first(write: &mut Write, id: MessageId) -> Result<(), StoreError> {
+    let Some(held) = message::get(write, id).await? else {
+        return Ok(());
+    };
+    match better_read(write, &held.record).await? {
+        Some(better) => message::reread(write, &[better]).await,
+        None => Ok(()),
     }
-    Ok(better)
+}
+
+/// `held` as its bytes say it should be kept; `None` when it is right already, or they are gone.
+async fn better_read(reads: &mut impl Reads, held: &Record) -> Result<Option<Record>, StoreError> {
+    let Some(raw) = held.body.raw().filter(|_| is_wrong(held)) else {
+        return Ok(None);
+    };
+    // Whole: a long text is kept apart from the message around it, as a file is.
+    let Some(bytes) = blob::readable(reads, &raw).await? else {
+        return Ok(None);
+    };
+    // What was a message when it was fetched is one still.
+    let parsed = mail_domain::mime::parse(&bytes).ok();
+    Ok(parsed.and_then(|parsed| mended(held, &parsed)))
+}
+
+/// Whether anything kept of `held` is missing or garbled.
+fn is_wrong(held: &Record) -> bool {
+    let people = [&held.reply_to, &held.to, &held.cc, &held.bcc];
+    let mut names = held
+        .from
+        .iter()
+        .chain(people.into_iter().flatten())
+        .filter_map(|address| address.name.as_deref());
+    lost(&held.subject) > 0
+        || held
+            .body
+            .text()
+            .is_none_or(|text| blank(text) || lost(text) > 0)
+        || names.any(|name| lost(name) > 0)
 }
 
 /// `held` with what is missing or garbled in it as `parsed` has it; `None` when that is nothing.
 /// What reads well stays: it may have been opened from under a seal, which these bytes are not.
 fn mended(held: &Record, parsed: &Parsed) -> Option<Record> {
     let mut record = held.clone();
-    if garbled(&held.subject) {
+    if reads_better(&parsed.subject, &held.subject) {
         record.subject.clone_from(&parsed.subject);
     }
     if let Body::Whole { text, .. } = &mut record.body
+        && let Some(words) = parsed.words()
         && text
             .as_deref()
-            .is_none_or(|text| text.trim().is_empty() || garbled(text))
+            .is_none_or(|text| reads_better(&words, text))
     {
-        *text = parsed.words().or_else(|| text.take());
+        *text = Some(words);
     }
     for (held, parsed) in [
         (&mut record.reply_to, &parsed.reply_to),
@@ -107,14 +130,25 @@ fn mended(held: &Record, parsed: &Parsed) -> Option<Record> {
 
 /// Gives `address` the name `parsed` has for it, where the one it has is garbled.
 fn name_again(address: &mut Address, parsed: &[Address]) {
-    if address.name.as_deref().is_some_and(garbled)
-        && let Some(read) = parsed.iter().find(|read| read.email == address.email)
+    let read = parsed.iter().find(|read| read.email == address.email);
+    if let (Some(held), Some(name)) = (&address.name, read.and_then(|read| read.name.as_ref()))
+        && reads_better(name, held)
     {
-        address.name.clone_from(&read.name);
+        address.name = Some(name.clone());
     }
 }
 
-/// Whether `text` has lost letters to a charset its reader did not know.
-fn garbled(text: &str) -> bool {
-    text.contains(char::REPLACEMENT_CHARACTER)
+/// Whether `new` is to stand for `held`: it says something where that says nothing, or has lost
+/// fewer letters.
+fn reads_better(new: &str, held: &str) -> bool {
+    !blank(new) && (blank(held) || lost(new) < lost(held))
+}
+
+fn blank(text: &str) -> bool {
+    text.trim().is_empty()
+}
+
+/// How many letters of `text` were lost to a charset its reader did not know.
+fn lost(text: &str) -> usize {
+    text.matches(char::REPLACEMENT_CHARACTER).count()
 }

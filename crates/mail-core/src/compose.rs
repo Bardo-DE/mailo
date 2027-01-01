@@ -63,6 +63,12 @@ pub(crate) async fn message_of(
         .ok_or(StoreError::NotFound { what: "message" })
 }
 
+/// [`message_of`] for quoting: one an older reading found no words in is read again first.
+async fn quotable(write: &mut Write, id: MessageId) -> Result<Message, StoreError> {
+    crate::reread::read_first(write, id).await?;
+    message_of(write, id).await
+}
+
 /// The draft `id`, or the [`StoreError::NotFound`] that says there is none.
 pub(crate) async fn draft_of(reads: &mut impl Reads, id: DraftId) -> Result<Draft, StoreError> {
     crate::read::draft(reads, id)
@@ -197,7 +203,7 @@ pub async fn draft_forward_in(
     zone: &jiff::tz::TimeZone,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let original = message_of(write, message).await?;
+    let original = quotable(write, message).await?;
     let answered = answering(write, &original).await;
     let identity = identity_of(write, original.account.clone(), answered).await?;
     // A forward is signed as a reply is, and above the forwarded block whatever a reply does:

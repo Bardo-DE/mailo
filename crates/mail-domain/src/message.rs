@@ -388,9 +388,10 @@ fn characters(text: &str) -> Cow<'_, str> {
     while let Some((before, after)) = rest.split_once('&') {
         out.push_str(before);
         let name = after
-            .split_once(';')
-            .map(|(name, _)| name)
-            .filter(|name| name.len() <= REFERENCE_MOST);
+            .bytes()
+            .take(REFERENCE_MOST + 1)
+            .position(|b| b == b';')
+            .map(|end| &after[..end]);
         match name.and_then(|name| Some((name, character(name)?))) {
             Some((name, character)) => {
                 out.push(character);

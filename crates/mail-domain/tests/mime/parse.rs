@@ -554,6 +554,15 @@ fn a_charset_named_by_its_windows_number_is_read() {
     assert_eq!(parsed.text.as_deref().map(str::trim), Some("購物網"));
 }
 
+/// HTML may leave its head open; its words are still found.
+#[test]
+fn the_words_of_html_with_an_open_head_are_found() {
+    let raw = b"From: a@example.test\r\nContent-Type: text/html\r\n\r\n\
+        <html><head><title>t</title><body><p>Your code is 4821</p></body></html>";
+    let words = parse(raw).unwrap().words().unwrap();
+    assert!(words.contains("Your code is 4821"), "{words:?}");
+}
+
 /// The words of HTML stand in for a plain part that is missing or says nothing.
 #[test]
 fn the_words_are_the_plain_parts_or_the_htmls() {
