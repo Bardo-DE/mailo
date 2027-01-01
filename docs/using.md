@@ -94,7 +94,7 @@ On a Mac the command is `/Applications/mailo.app/Contents/MacOS/mailo`.
 
 It reaches every account in mailo. To keep one apart, put it in another profile: an assistant
 started with `"args": ["--profile", "work", "mcp"]` sees that profile alone. It can search, read conversations and the text of attached
-files, write new drafts and replies, and open a draft in mailo for you. It cannot send, delete or
+files, and write new drafts and replies, which wait in Drafts. It cannot send, delete or
 file anything: you press Send. Reading leaves mail unread. A draft it writes is copied to your mail server's Drafts
 folder wherever your own drafts are.
 

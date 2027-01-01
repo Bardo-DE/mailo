@@ -86,6 +86,7 @@ async fn a_long_text_is_read_whole_and_nothing_is_read_worse() {
             Some("gnu \u{fffd}"),
         ),
         (3, empty, Some("kept \u{fffd}")),
+        (4, long("text/html", "<p>heron</p> "), Some("EDM HTML")),
     ] {
         let raw = seed::put_blob(&store, mail.as_bytes()).await;
         let mut record = seed::record(&account(), ThreadId::generate(), n);
@@ -109,6 +110,7 @@ async fn a_long_text_is_read_whole_and_nothing_is_read_worse() {
     assert_eq!(words[0].matches("okapi").count(), 600);
     assert_eq!(words[1].matches("gnu caf\u{e9}").count(), 600);
     assert_eq!(words[2], "kept \u{fffd}");
+    assert_eq!(words[3].matches("heron").count(), 600);
 }
 
 /// `bytes` in base64, in lines as mail has them.

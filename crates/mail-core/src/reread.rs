@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use mail_domain::mime::Parsed;
+use mail_domain::mime::{Parsed, is_stub, may_be_stub};
 use mail_domain::{Address, MessageId};
 use mail_store::message::{self, Body, Record};
 use mail_store::{Reads, Store, StoreError, Write, blob};
@@ -93,7 +93,7 @@ fn is_wrong(held: &Record) -> bool {
         || held
             .body
             .text()
-            .is_none_or(|text| blank(text) || lost(text) > 0)
+            .is_none_or(|text| may_be_stub(text) || lost(text) > 0)
         || names.any(|name| lost(name) > 0)
 }
 
@@ -108,7 +108,7 @@ fn mended(held: &Record, parsed: &Parsed) -> Option<Record> {
         && let Some(words) = parsed.words()
         && text
             .as_deref()
-            .is_none_or(|text| reads_better(&words, text))
+            .is_none_or(|text| is_stub(text, &words) || reads_better(&words, text))
     {
         *text = Some(words);
     }

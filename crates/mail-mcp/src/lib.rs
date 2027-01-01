@@ -17,7 +17,6 @@ mod tools;
 mod tests;
 
 use mail_core::Mail;
-use mail_domain::DraftId;
 use mail_logic::compose::Writing;
 use rmcp::ServiceExt as _;
 use std::sync::Arc;
@@ -28,9 +27,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 pub trait Host: Send + Sync + 'static {
     /// How the person's messages are started: their copies, their signature.
     fn writing(&self) -> Writing;
-
-    /// Open `draft` in mailo's window, for the person to read and send.
-    fn open(&self, draft: DraftId) -> impl Future<Output = Result<(), String>> + Send;
 }
 
 /// Why the server stopped before its client was done.

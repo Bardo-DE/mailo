@@ -37,6 +37,6 @@ pub use graph::{GraphBody, GraphDraft, GraphImportance, graph_draft};
 pub use imip::{CalendarPart, CalendarReply, calendar_part, calendar_reply};
 pub use inline::{EmbeddedImage, INLINE_BUDGET, drawn_from, embed_inline, embed_inline_listed};
 pub use mdn::{Human, OriginalHeaders, Reporting, Words, receipt};
-pub use parse::{Parsed, ParsedPart, RemotePart, parse, parse_reconstructed};
+pub use parse::{Parsed, ParsedPart, RemotePart, is_stub, may_be_stub, parse, parse_reconstructed};
 pub use reconstruct::{left_on_server, reconstruct, sections_for};
 pub use stamp::with_blind;

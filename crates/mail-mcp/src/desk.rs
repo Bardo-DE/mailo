@@ -6,8 +6,7 @@ use jiff::tz::TimeZone;
 use mail_core::compose::NewMessage;
 use mail_core::{CoreError, Mail, StoreError};
 use mail_domain::{
-    AccountId, Address, DraftId, Filter, MailboxRole, Message, MessageId, ReplyScope, Retry,
-    ThreadId,
+    AccountId, Address, Filter, MailboxRole, Message, MessageId, ReplyScope, Retry, ThreadId,
 };
 use mail_logic::attachment_text::{self, Limits};
 use std::sync::Arc;
@@ -35,8 +34,6 @@ pub enum Refused {
     Search(String),
     #[error("that file's text cannot be read: {0}")]
     File(String),
-    #[error("the draft is kept in mailo, but its window did not open: {0}")]
-    Window(String),
     #[error(transparent)]
     Core(#[from] CoreError),
 }
@@ -294,21 +291,6 @@ impl<H: Host> Desk<H> {
         .await?;
         write.commit().await?;
         Ok(Kept::of(&draft, from))
-    }
-
-    /// Show a draft to the person, in mailo.
-    pub async fn show(&self, draft: DraftId) -> Result<(), Refused> {
-        const WHAT: &str = "draft";
-        let roster = self.roster().await?;
-        let account = {
-            let mut read = self.mail.store().read().await?;
-            mail_core::read::draft(&mut read, draft)
-                .await?
-                .ok_or(Refused::NotHere(WHAT))?
-                .account
-        };
-        roster.holds(&account, WHAT)?;
-        self.host.open(draft).await.map_err(Refused::Window)
     }
 
     async fn message(&self, roster: &Roster, id: MessageId) -> Result<Message, Refused> {

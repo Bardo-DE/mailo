@@ -27,6 +27,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0018_said.sql"),
     include_str!("../migrations/0019_server_owed.sql"),
     include_str!("../migrations/0020_reread.sql"),
+    include_str!("../migrations/0021_stubs.sql"),
 ];
 
 /// The schema version this build writes.

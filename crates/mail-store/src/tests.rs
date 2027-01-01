@@ -84,7 +84,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 20);
+    assert_eq!(migrate::MIGRATIONS.len(), 21);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -387,7 +387,8 @@ async fn an_unreadable_account_is_left_out_of_the_list_and_says_why_when_asked_f
 }
 
 /// The upgrade marks what an older reading got wrong, and nothing else: letters lost in a name, a
-/// subject or the text, and a whole message with no words. One held by its headers has no bytes to
+/// subject or the text, and a whole message with no words, or so few that they may only stand in for
+/// its HTML. One held by its headers has no bytes to
 /// read again.
 #[tokio::test]
 async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
@@ -397,6 +398,7 @@ async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
     let store = Store::open(&path).await.unwrap();
     testing::add(&store, &ada, "ada@example.test").await;
     let raw = testing::put_blob(&store, b"bytes").await;
+    let words = "words ".repeat(100);
     let whole = |n: u32, text: Option<&str>| {
         let mut record = testing::record(&ada, ThreadId::generate(), n);
         record.body = crate::message::Body::Whole {
@@ -405,18 +407,27 @@ async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
         };
         record
     };
-    let fine = whole(1, Some("words"));
+    let fine = whole(1, Some(&words));
     let wordless = whole(2, None);
     let blank = whole(3, Some(" \r\n"));
+    let stub = whole(9, Some("EDM HTML"));
     let lost = whole(4, Some("caf\u{fffd}"));
-    let mut sender = whole(5, Some("words"));
+    let mut sender = whole(5, Some(&words));
     sender.from.as_mut().unwrap().name = Some("momo\u{fffd}".to_owned());
-    let mut written_to = whole(6, Some("words"));
+    let mut written_to = whole(6, Some(&words));
     written_to.to[0].name = Some("momo\u{fffd}".to_owned());
-    let mut subject = whole(7, Some("words"));
+    let mut subject = whole(7, Some(&words));
     subject.subject = "\u{fffd}".to_owned();
     let headers = testing::record(&ada, ThreadId::generate(), 8);
-    let wrong = [&wordless, &blank, &lost, &sender, &written_to, &subject];
+    let wrong = [
+        &wordless,
+        &blank,
+        &stub,
+        &lost,
+        &sender,
+        &written_to,
+        &subject,
+    ];
     let mut expected: Vec<_> = wrong.iter().map(|record| record.id).collect();
     expected.sort_unstable();
     let all: Vec<_> = wrong

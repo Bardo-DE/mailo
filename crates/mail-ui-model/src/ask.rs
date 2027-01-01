@@ -1,8 +1,8 @@
 //! What the window is asked to open: one conversation, one account's inbox, a reply, an archive,
-//! a draft, a `mailto:` link, or the window itself.
+//! a `mailto:` link, or the window itself.
 //!
 //! Each ask is one type that says how it is written as a URI and as a command line, which
-//! Space it arrives in, what it shows and what it does there ([`Ask`]). The same seven answer
+//! Space it arrives in, what it shows and what it does there ([`Ask`]). The same six answer
 //! everywhere an ask comes from: the command line (`mailo open <thread>`, [`parse_args`]), a
 //! second process or a notification server over the bus (a URI, [`parse_uri`]),
 //! and the window's own launch. A click's activation token goes with the ask once, in
@@ -46,14 +46,13 @@ pub trait Ask: Send + Sync + std::fmt::Debug {
     fn kind(&self) -> Kind<'_>;
 }
 
-/// The seven asks, as a window tells them apart.
+/// The six asks, as a window tells them apart.
 #[derive(Debug, Clone, Copy)]
 pub enum Kind<'a> {
     Thread(ThreadId),
     Reply(ThreadId),
     Archive(ThreadId),
     Inbox(&'a AccountId),
-    Draft(DraftId),
     Mailto(&'a Mailto),
     Raise,
 }
@@ -102,7 +101,6 @@ pub fn parse_uri(uri: &str) -> Option<Arc<dyn Ask>> {
         .or_else(|| Reply::from_uri(uri).map(shared))
         .or_else(|| Archive::from_uri(uri).map(shared))
         .or_else(|| Inbox::from_uri(uri).map(shared))
-        .or_else(|| Draft::from_uri(uri).map(shared))
         .or_else(|| Mailto::parse(uri).map(shared))
         .or_else(|| Raise::from_uri(uri).map(shared))
 }
@@ -131,10 +129,6 @@ pub fn parse_args(args: &[String]) -> Option<Result<Arc<dyn Ask>, String>> {
             [archive, thread] if archive == "--archive" => {
                 thread_arg(thread).map(|thread| shared(Archive(thread)))
             }
-            [flag, draft] if flag == "--draft" => draft
-                .parse()
-                .map(|draft| shared(Draft(DraftId::from_uuid(draft))))
-                .map_err(|_| errors::not_a_draft_id(draft)),
             [link] if let Some(link) = Mailto::parse(link) => Ok(shared(link)),
             [thread] => thread_arg(thread).map(|thread| shared(Thread(thread))),
             [] => Err(errors::OPEN_NEEDS_THREAD.to_owned()),
@@ -304,44 +298,6 @@ impl Ask for Inbox {
 
     fn kind(&self) -> Kind<'_> {
         Kind::Inbox(&self.0)
-    }
-}
-
-/// A draft kept already, opened in the composer: one an assistant wrote (`mailo mcp`).
-#[derive(Debug, Clone, Copy)]
-pub struct Draft(pub DraftId);
-
-impl Draft {
-    /// The scheme and path of a draft's URI: `mailo:draft/<id>`.
-    pub const PREFIX: &'static str = "mailo:draft/";
-
-    /// The draft `uri` names, or `None` for one that is not a draft of ours.
-    pub fn from_uri(uri: &str) -> Option<Draft> {
-        let id = uri.strip_prefix(Self::PREFIX)?;
-        // What is no id names no draft.
-        id.parse().ok().map(DraftId::from_uuid).map(Draft)
-    }
-}
-
-impl Ask for Draft {
-    fn uri(&self) -> String {
-        format!("{}{}", Self::PREFIX, self.0)
-    }
-
-    fn args(&self) -> Vec<String> {
-        vec!["open".to_owned(), "--draft".to_owned(), self.0.to_string()]
-    }
-
-    fn account<'a>(&'a self, client: &'a Client) -> Answer<'a, Option<AccountId>> {
-        Box::pin(async move {
-            // One that cannot be read has no account to arrive in; opening it says why.
-            let draft = client.stored().draft(self.0).await.ok()?;
-            Some(draft.account)
-        })
-    }
-
-    fn kind(&self) -> Kind<'_> {
-        Kind::Draft(self.0)
     }
 }
 

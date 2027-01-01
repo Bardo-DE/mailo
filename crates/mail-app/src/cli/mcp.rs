@@ -2,9 +2,7 @@
 //! Nothing else may be printed on stdout while it runs.
 
 use mail_core::Mail;
-use mail_domain::DraftId;
 use mail_logic::compose::Writing;
-use mail_ui_model::ask::{Ask as _, Draft};
 use mail_ui_model::settings::{SettingsFile, load};
 use std::path::Path;
 
@@ -18,15 +16,6 @@ impl mail_mcp::Host for Person {
     fn writing(&self) -> Writing {
         let settings = self.settings.as_ref().map(load);
         settings.unwrap_or_default().compose.writing() // no settings are the defaults
-    }
-
-    async fn open(&self, draft: DraftId) -> Result<(), String> {
-        let ask = Draft(draft);
-        let profile = mail_os::process::profile();
-        if mail_os::handoff::deliver(profile.id(), &ask.uri(), None).await {
-            return Ok(());
-        }
-        mail_os::profile_window::open_on(profile.id(), &ask.args()).map_err(|why| why.to_string())
     }
 }
 

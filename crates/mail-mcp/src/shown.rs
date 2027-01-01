@@ -103,7 +103,6 @@ pub struct FileText {
 /// A draft kept in mailo.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Kept {
-    /// What open_draft takes
     pub draft: String,
     pub from: String,
     pub to: Vec<String>,
@@ -115,12 +114,6 @@ pub struct Kept {
     pub text: String,
     /// Whether the text is longer than shown; the draft has all of it
     pub cut: bool,
-}
-
-/// Something was done.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct Opened {
-    pub opened: bool,
 }
 
 fn person(one: &Address) -> String {

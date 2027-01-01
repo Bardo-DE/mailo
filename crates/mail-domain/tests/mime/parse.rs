@@ -554,6 +554,33 @@ fn a_charset_named_by_its_windows_number_is_read() {
     assert_eq!(parsed.text.as_deref().map(str::trim), Some("購物網"));
 }
 
+/// Plain text that only stands in for the HTML gives way to it; text that says what the HTML says
+/// is kept, however short.
+#[test]
+fn a_stub_of_plain_text_gives_way_to_the_html() {
+    let offer = "Your statement for December is ready to read. ".repeat(4);
+    let long = "A letter of some length, with all of it here. ".repeat(8);
+    let more = long.repeat(6);
+    for (plain, html, wanted) in [
+        ("EDM HTML", offer.as_str(), "Your statement"),
+        ("See you at noon", "See you at noon", "See you at noon"),
+        (long.as_str(), more.as_str(), long.trim_end()),
+    ] {
+        let raw = format!(
+            "From: a@example.test\r\nContent-Type: multipart/alternative; boundary=x\r\n\r\n\
+             --x\r\nContent-Type: text/plain\r\n\r\n{plain}\r\n\
+             --x\r\nContent-Type: text/html\r\n\r\n<p>{html}</p>\r\n--x--\r\n"
+        );
+        let words = parse(raw.as_bytes()).unwrap().words().unwrap();
+        assert!(words.starts_with(wanted), "{plain:?}: {words:?}");
+        assert!(
+            words.len() <= wanted.len().max(html.len()) + 4,
+            "{plain:?}: {words:?}"
+        );
+        assert!(plain != long || words.trim_end() == wanted, "{words:?}");
+    }
+}
+
 /// HTML may leave its head open; its words are still found.
 #[test]
 fn the_words_of_html_with_an_open_head_are_found() {

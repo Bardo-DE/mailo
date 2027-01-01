@@ -85,8 +85,8 @@ pub struct Cli {
 pub enum Command {
     /// Open the window: on a conversation, on an account's inbox, or writing to a mailto: link
     Open {
-        /// `<thread-id>`, `--reply <thread-id>`, `--archive <thread-id>`, `--inbox <account-id>`,
-        /// `--draft <draft-id>` or `mailto:…`
+        /// `<thread-id>`, `--reply <thread-id>`, `--archive <thread-id>`, `--inbox <account-id>`
+        /// or `mailto:…`
         // Read by `mail_ui_model::ask::parse_args`, as a banner's click and a second `mailo` are.
         #[arg(
             value_name = "WHAT",

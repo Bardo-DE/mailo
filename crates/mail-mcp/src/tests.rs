@@ -4,12 +4,12 @@ use crate::{Host, serve};
 use mail_core::fixtures::seed;
 use mail_core::{Mail, Store};
 use mail_domain::{
-    AccountId, Attachment, Body, DraftId, Fetched, Ingest, Inline, IsDefault, MailboxRef, Message,
+    AccountId, Attachment, Body, Fetched, Ingest, Inline, IsDefault, MailboxRef, Message,
     MessageKey, MoveExt, PartContent, ProtoOp, RemoteRef, RfcMessageId, SpecialUse, UidValidity,
 };
 use mail_logic::compose::Writing;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tokio::io::{
     AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream, ReadHalf, WriteHalf,
 };
@@ -17,27 +17,18 @@ use tokio::io::{
 const ME: &str = "me@example.test";
 const WORK: &str = "work@example.test";
 
-/// The person: the drafts put before them.
-#[derive(Debug, Default, Clone)]
-struct Person {
-    shown: Arc<Mutex<Vec<DraftId>>>,
-}
+/// The person, who signs nothing.
+struct Person;
 
 impl Host for Person {
     fn writing(&self) -> Writing {
         Writing::PLAIN
-    }
-
-    async fn open(&self, draft: DraftId) -> Result<(), String> {
-        self.shown.lock().unwrap().push(draft);
-        Ok(())
     }
 }
 
 /// An assistant connected to a person's two accounts.
 struct Assistant {
     store: Arc<Store>,
-    person: Person,
     to: WriteHalf<DuplexStream>,
     from: tokio::io::Lines<BufReader<ReadHalf<DuplexStream>>>,
     asked: u32,
@@ -64,15 +55,13 @@ impl Assistant {
         letter(&store, 1, "Spring figures", "The total is 40.").await;
         letter(&store, 2, "Winter plans", "We ski.").await;
         let store = Arc::new(store);
-        let person = Person::default();
         let mail = Mail::new(store.clone(), tokio::runtime::Handle::current());
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let (input, output) = tokio::io::split(theirs);
-        tokio::spawn(serve(mail, person.clone(), input, output));
+        tokio::spawn(serve(mail, Person, input, output));
         let (from, to) = tokio::io::split(ours);
         let mut assistant = Assistant {
             store,
-            person,
             to,
             from: BufReader::new(from).lines(),
             asked: 0,
@@ -238,7 +227,6 @@ async fn the_tools_read_and_draft_and_no_more() {
             ("create_draft", false),
             ("draft_reply", false),
             ("list_accounts", true),
-            ("open_draft", false),
             ("read_attachment", true),
             ("read_conversation", true),
             ("search_mail", true),
@@ -351,9 +339,9 @@ async fn a_long_conversation_is_read_a_part_at_a_time() {
     }
 }
 
-/// A draft is kept in the account named, shown to the person when asked, and queues nothing.
+/// A draft is kept in the account named, waits in Drafts, and queues nothing.
 #[tokio::test]
-async fn drafts_are_kept_and_shown_and_never_sent() {
+async fn drafts_are_kept_and_never_sent() {
     let mut assistant = Assistant::connect().await;
     let made = assistant
         .does(
@@ -374,19 +362,6 @@ async fn drafts_are_kept_and_shown_and_never_sent() {
         )
         .await;
     assert_eq!(reply["to"], json!(["ada@example.test"]));
-    let shown = assistant
-        .does("open_draft", json!({ "draft": reply["draft"] }))
-        .await;
-    assert_eq!(shown["opened"], true);
-    let asked: Vec<String> = assistant
-        .person
-        .shown
-        .lock()
-        .unwrap()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    assert_eq!(json!(asked), json!([reply["draft"]]));
     let mut read = assistant.store.read().await.unwrap();
     let kept = mail_core::read::drafts(&mut read, &account(1))
         .await

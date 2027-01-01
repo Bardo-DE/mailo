@@ -82,7 +82,8 @@ pub struct Parsed {
 
 impl Parsed {
     /// What a person reads in the message, as plain text: its `text/plain` body, or the text of
-    /// its HTML where that has nothing in it, which is how most mail from a service arrives.
+    /// its HTML where that has nothing in it, or only stands in for it ([`is_stub`]), which is how
+    /// most mail from a service arrives.
     /// `None` for a message with neither.
     ///
     /// ```
@@ -91,20 +92,47 @@ impl Parsed {
     /// assert!(words.contains("Your code is 4821"), "{words}");
     /// ```
     pub fn words(&self) -> Option<String> {
-        let written = |text: &String| !text.trim().is_empty();
-        self.text
-            .clone()
-            .filter(written)
-            .or_else(|| {
-                let html = self.html.as_deref()?;
-                // A head nobody closed would take the body with it.
-                [html, from_body(html)]
-                    .into_iter()
-                    .map(mail_parser::html_to_text)
-                    .find(written)
-            })
-            .or_else(|| self.text.clone())
+        let plain = self.text.as_ref().filter(|text| !text.trim().is_empty());
+        if let Some(text) = plain.filter(|text| !may_be_stub(text)) {
+            return Some(text.clone());
+        }
+        let html = self.html.as_deref().and_then(words_of);
+        match (plain, html) {
+            (Some(text), Some(html)) if !is_stub(text, &html) => Some(text.clone()),
+            (_, Some(html)) => Some(html),
+            (_, None) => self.text.clone(),
+        }
     }
+}
+
+/// Fewer letters than this may only stand in for a message that is written in HTML.
+const STUB_MOST: usize = 200;
+
+/// How many times the letters of a stub its message has.
+const STUB_TIMES: usize = 4;
+
+/// Whether `text` is short enough to be a stub: the plain text some senders give mail that is
+/// really HTML, a word or two or a line asking for another reader.
+pub fn may_be_stub(text: &str) -> bool {
+    letters(text).nth(STUB_MOST - 1).is_none()
+}
+
+/// Whether `text` only stands in for `whole`, which says far more.
+pub fn is_stub(text: &str, whole: &str) -> bool {
+    may_be_stub(text) && letters(whole).count() >= STUB_TIMES * letters(text).count().max(1)
+}
+
+fn letters(text: &str) -> impl Iterator<Item = char> {
+    text.chars().filter(|c| !c.is_whitespace())
+}
+
+/// The words of `html`; `None` when it has none.
+fn words_of(html: &str) -> Option<String> {
+    // A head nobody closed would take the body with it.
+    [html, from_body(html)]
+        .into_iter()
+        .map(mail_parser::html_to_text)
+        .find(|text| !text.trim().is_empty())
 }
 
 /// `html` from its last `<body`, or all of it when it has none.
