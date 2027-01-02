@@ -29,9 +29,12 @@ mod source;
 mod tests;
 mod vip;
 
-pub use book::{AddressBook, book, book_for_new, books, put_book, remove_book, set_book_token};
+pub use book::{
+    AddressBook, advance_book_token, book, book_for_new, books, put_book, remove_book,
+    set_book_token,
+};
 pub use card::{Card, CardId, card, card_of, cards, cards_in_book, put_card, remove_card};
-pub use gone::{Gone, gone, put_gone, remove_gone};
+pub use gone::{Gone, drop_into, gone, gone_into, put_gone, remove_gone, settle_into};
 pub use group::{Group, GroupId, group, groups, put_group, remove_group};
 pub use mail_logic::contact::{Contact, Kind, Origin, Tally};
 pub use source::{

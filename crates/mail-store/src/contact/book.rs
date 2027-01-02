@@ -14,6 +14,7 @@ const LIST: &str = include_str!("../../sql/contact/book_list.sql");
 const UPSERT: &str = include_str!("../../sql/contact/book_upsert.sql");
 const REMOVE: &str = include_str!("../../sql/contact/book_remove.sql");
 const SET_TOKEN: &str = include_str!("../../sql/contact/book_set_token.sql");
+const ADVANCE_TOKEN: &str = include_str!("../../sql/contact/book_advance_token.sql");
 const FOR_NEW: &str = include_str!("../../sql/contact/book_for_new.sql");
 
 /// One CardDAV address book, and where the last sync of it left off.
@@ -94,6 +95,26 @@ pub async fn set_book_token(
         .await?;
     account::changed(done, "address book")?;
     write.touch(Areas::CONTACTS);
+    Ok(())
+}
+
+/// [`set_book_token`] for a sync that listed from `from`: recorded only while the book is still
+/// at it, so a token dropped meanwhile, to have the book listed whole again, stays dropped.
+pub async fn advance_book_token(
+    write: &mut Write,
+    url: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<(), StoreError> {
+    let done = sqlx::query(ADVANCE_TOKEN)
+        .bind(to)
+        .bind(url)
+        .bind(from)
+        .execute(write.connection())
+        .await?;
+    if done.rows_affected() > 0 {
+        write.touch(Areas::CONTACTS);
+    }
     Ok(())
 }
 

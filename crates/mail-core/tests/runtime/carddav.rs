@@ -11,12 +11,12 @@ use mail_auth::{Credential, Held, SecretText};
 use mail_backends::carddav::{CardDavFailure, Dav};
 use mail_backends::{Books, How, Login};
 use mail_core::Store;
-use mail_core::contacts::{merge, people};
+use mail_core::contacts::{merge, people, sources};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::RuntimeError;
 use mail_core::runtime::books;
 use mail_domain::id::account_id_from_uuid;
-use mail_domain::pim::vcard::Details;
+use mail_domain::pim::vcard::{Details, details_of, parse};
 use mail_domain::{HttpAuth, Retry, Retryable};
 use mail_net::testing::tls::{header, read_request, reply, root, serve_tls};
 use mail_store::contact::{
@@ -63,6 +63,8 @@ struct Server {
     truncate_first: bool,
     /// Answer every `PUT` `403`, as a read-only book does.
     read_only: bool,
+    /// The book says it takes vCard 4.0.
+    takes_v4: bool,
     /// Card paths whose row in a sync report is `403`, as a member the server cannot report on.
     unreadable: Vec<String>,
 }
@@ -122,6 +124,25 @@ impl Server {
                     "<d:resourcetype><d:collection/><x:calendar xmlns:x=\"urn:x\"/></d:resourcetype>"
                 ),
             )),
+            ("PROPFIND", BOOK) if body.contains("supported-address-data") => {
+                let kind = |version| {
+                    format!(
+                        "<c:address-data-type content-type=\"text/vcard\" version=\"{version}\"/>"
+                    )
+                };
+                let newer = if self.takes_v4 {
+                    kind("4.0")
+                } else {
+                    String::new()
+                };
+                multistatus(&response(
+                    BOOK,
+                    &format!(
+                        "<c:supported-address-data>{}{newer}</c:supported-address-data>",
+                        kind("3.0")
+                    ),
+                ))
+            }
             ("PROPFIND", BOOK) => {
                 let mut all = response(
                     BOOK,
@@ -1553,10 +1574,178 @@ async fn undoing_a_merge_keeps_what_the_server_changed_since() {
     assert_eq!(sync.unwritten.len(), 0);
     let server = server.lock().unwrap();
     let (_, first) = &server.cards[&format!("{BOOK}a.vcf")];
-    for said in ["TEL:9", "NICKNAME:Countess"] {
-        assert!(first.contains(said), "{said:?} was undone too: {first}");
-    }
-    for brought in ["TEL:2", "https://example.test", "X-MAILO"] {
+    let shown = details_of(&parse(first).remove(0));
+    assert_eq!(
+        shown.phones,
+        ["9"],
+        "the server's number, and not the merged one"
+    );
+    assert!(
+        first.contains("NICKNAME:Countess"),
+        "what no sync had brought in was undone too: {first}"
+    );
+    for brought in ["https://example.test", "X-MAILO"] {
         assert!(!first.contains(brought), "{brought:?} left in {first}");
+    }
+}
+
+/// Two people's cards that are one, `a` and `b`, on a server each, both books synced.
+async fn two_books() -> (Shared, Shared, SocketAddr, SocketAddr, TempDir, Store) {
+    let one: Shared = Arc::default();
+    let other: Shared = Arc::default();
+    one.lock()
+        .unwrap()
+        .put("a", &card("Ada", &["ada@example.test"]));
+    other
+        .lock()
+        .unwrap()
+        .put("b", &card("Ada K", &["ada@example.test", "ada@home.test"]));
+    let (at_one, at_other) = (serve(one.clone()).await, serve(other.clone()).await);
+    let (dir, store) = seed::open().await;
+    set_up(&store, at_one).await;
+    set_up(&store, at_other).await;
+    synced(&dav(at_one, ada()), &store, at_one).await;
+    synced(&dav(at_other, ada()), &store, at_other).await;
+    (one, other, at_one, at_other, dir, store)
+}
+
+fn at(addr: SocketAddr, name: &str) -> CardId {
+    CardId(base(addr, &format!("{BOOK}{name}.vcf")).to_string())
+}
+
+/// `b` merged into `a`, and not yet sent.
+async fn merged_into_a(store: &Store, at_one: SocketAddr, at_other: SocketAddr) {
+    let ids = [at(at_one, "a"), at(at_other, "b")];
+    in_write!(store, |write| merge::merge(&mut write, &ids).await.unwrap());
+}
+
+/// `b` is still on its server and, here, a card again.
+async fn assert_b_is_back(other: &Shared, store: &Store, at_other: SocketAddr) {
+    synced(&dav(at_other, ada()), store, at_other).await;
+    let server = other.lock().unwrap();
+    assert!(server.deletes.is_empty(), "{:?}", server.deletes);
+    assert!(server.cards.contains_key(&format!("{BOOK}b.vcf")));
+    let id = at(at_other, "b");
+    let held = in_read!(store, |read| contact::card(&mut read, &id).await.unwrap());
+    assert!(held.is_some(), "the card did not come back");
+}
+
+#[tokio::test]
+async fn a_merge_whose_card_another_device_deleted_deletes_nothing_else() {
+    let server: Shared = Arc::default();
+    {
+        let mut server = server.lock().unwrap();
+        server.put("a", &card("Ada", &["ada@example.test"]));
+        server.put("b", &card("Ada K", &["ada@example.test"]));
+    }
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    synced(&dav, &store, addr).await;
+    merged_into_a(&store, addr, addr).await;
+    server.lock().unwrap().remove("a");
+
+    synced(&dav, &store, addr).await;
+    assert_b_is_back(&server, &store, addr).await;
+}
+
+#[tokio::test]
+async fn a_merge_whose_book_is_removed_before_it_was_sent_deletes_nothing_else() {
+    let (_one, other, at_one, at_other, _dir, store) = two_books().await;
+    merged_into_a(&store, at_one, at_other).await;
+    sources::remove(
+        &store,
+        &mail_auth::Vault::in_memory(),
+        &sources::Target::Book(base(at_one, BOOK).to_string()),
+        sources::OnRemove::Remove,
+    )
+    .await
+    .unwrap();
+
+    assert_b_is_back(&other, &store, at_other).await;
+}
+
+#[tokio::test]
+async fn a_merge_the_server_refused_deletes_nothing_once_its_card_changes_there() {
+    let (one, other, at_one, at_other, _dir, store) = two_books().await;
+    merged_into_a(&store, at_one, at_other).await;
+    one.lock().unwrap().read_only = true;
+    let refused = synced(&dav(at_one, ada()), &store, at_one).await;
+    assert_eq!(refused.unwritten.len(), 2, "{:?}", refused.unwritten);
+    {
+        let mut one = one.lock().unwrap();
+        one.read_only = false;
+        one.put("a", &card("Ada L", &["ada@example.test"]));
+    }
+    synced(&dav(at_one, ada()), &store, at_one).await;
+
+    assert_b_is_back(&other, &store, at_other).await;
+}
+
+#[tokio::test]
+async fn deleting_a_merged_card_deletes_what_was_merged_into_it() {
+    let (one, other, at_one, at_other, _dir, store) = two_books().await;
+    merged_into_a(&store, at_one, at_other).await;
+    let id = at(at_one, "a");
+    in_write!(store, |write| people::forget(&mut write, &id)
+        .await
+        .unwrap());
+
+    synced(&dav(at_one, ada()), &store, at_one).await;
+    synced(&dav(at_other, ada()), &store, at_other).await;
+    assert!(one.lock().unwrap().cards.is_empty());
+    assert!(other.lock().unwrap().cards.is_empty());
+}
+
+#[tokio::test]
+async fn a_card_is_sent_as_4_0_only_to_a_book_that_takes_it() {
+    for (takes_v4, version) in [(false, "3.0"), (true, "4.0")] {
+        let server: Shared = Arc::default();
+        server.lock().unwrap().takes_v4 = takes_v4;
+        let addr = serve(server.clone()).await;
+        let (_dir, store) = seed::open().await;
+        set_up(&store, addr).await;
+        let dav = dav(addr, ada());
+        let card = made(&store, "New", "new@example.test").await;
+        synced(&dav, &store, addr).await;
+        let body = server.lock().unwrap().puts[0].2.clone();
+        assert!(
+            body.contains(&format!("\r\nVERSION:{version}\r\n")),
+            "{body}"
+        );
+        let shown = details_of(&parse(&body).remove(0));
+        assert_eq!(shown, people::details(&card), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn an_edit_keeps_the_version_of_the_card_on_the_server() {
+    for version in ["3.0", "4.0"] {
+        let server: Shared = Arc::default();
+        server.lock().unwrap().put(
+            "a",
+            &format!(
+                "BEGIN:VCARD\r\nVERSION:{version}\r\nUID:a\r\nFN:Ada\r\nN:;Ada;;;\r\n\
+                 EMAIL:ada@example.test\r\nEND:VCARD\r\n"
+            ),
+        );
+        let addr = serve(server.clone()).await;
+        let (_dir, store) = seed::open().await;
+        set_up(&store, addr).await;
+        let dav = dav(addr, ada());
+        synced(&dav, &store, addr).await;
+        let id = at(addr, "a");
+        let details = Details::of("Ada L", "ada@example.test");
+        in_write!(store, |write| people::save(&mut write, &id, &details)
+            .await
+            .unwrap());
+        synced(&dav, &store, addr).await;
+        let body = server.lock().unwrap().puts[0].2.clone();
+        assert!(
+            body.contains(&format!("\r\nVERSION:{version}\r\n")),
+            "{body}"
+        );
+        assert!(body.contains("\r\nFN:Ada L\r\n"), "{body}");
     }
 }

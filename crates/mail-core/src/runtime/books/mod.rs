@@ -26,7 +26,7 @@ pub use write_back::Unwritten;
 use crate::runtime::RuntimeError;
 use group::put_group;
 use mail_backends::{Books, CardCopy, How};
-use mail_store::contact::{self, AddressBook, Card, CardId, GroupId, Home, Origin};
+use mail_store::contact::{self, AddressBook, Card, CardId, Gone, GroupId, Home, Origin};
 use mail_store::{Store, Write};
 use person::put_person;
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,7 +114,8 @@ pub async fn sync(
     // A token past an unreadable member would never ask about it again.
     if listing.unreadable.is_empty() {
         let mut write = store.write().await?;
-        contact::set_book_token(&mut write, &book.url, listing.token.as_deref()).await?;
+        let (from, to) = (book.token.as_deref(), listing.token.as_deref());
+        contact::advance_book_token(&mut write, &book.url, from, to).await?;
         write.commit().await?;
     }
     // A book only read is never written to. Deletions go last, after what a merge put into
@@ -173,6 +174,8 @@ pub(crate) async fn drop_cards(
         let listed = contact::card(write, &id).await?.map(|card| card.addresses);
         let group = contact::remove_group(write, &GroupId(href.clone())).await?;
         let person = contact::remove_card(write, &id).await?;
+        // What was merged into it and not yet taken by the server went with it.
+        contact::drop_into(write, &id).await?;
         if group || person {
             gone += 1;
         }
@@ -269,12 +272,14 @@ async fn put_card(
 }
 
 /// `card` of the book at `url`, made a card made here: no longer the book's, its addresses the
-/// person's own entries. A card made here under the same `UID` is left as it is.
+/// person's own entries. A card made here under the same `UID` is left as it is. The cards
+/// merged into it whose deletion its server was still to be told of come back to theirs
+/// ([`contact::drop_into`]); those are returned.
 pub(crate) async fn make_local(
     write: &mut Write,
     url: &str,
     card: Card,
-) -> Result<(), RuntimeError> {
+) -> Result<Vec<Gone>, RuntimeError> {
     let from = Origin::Book(format!("carddav:{url}"));
     let uid = card
         .uid
@@ -284,6 +289,7 @@ pub(crate) async fn make_local(
         Some(_) => CardId::local(&format!("urn:uuid:{}", uuid::Uuid::new_v4())),
         None => CardId::local(&uid),
     };
+    let back = contact::drop_into(write, &card.id).await?;
     contact::remove_card(write, &card.id).await?;
     for address in &card.addresses {
         let held = contact::get(write, address).await?;
@@ -302,7 +308,7 @@ pub(crate) async fn make_local(
         },
     )
     .await?;
-    Ok(())
+    Ok(back)
 }
 
 /// Let go of `lost`, which cards of this book no longer list: unless another card of the book

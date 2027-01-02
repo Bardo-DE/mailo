@@ -152,7 +152,8 @@ async fn answer(
         Placement::AboveQuote => quote_under(&signed(body, signature.as_ref())),
         Placement::BelowQuote => signed(&quote_under(body), signature.as_ref()),
     });
-    super::show_pictures(&mut draft, signature.as_ref(), writing.signature);
+    let format = super::reply_format(write, original.id, writing).await;
+    super::show_pictures(&mut draft, signature.as_ref(), writing.signature, format);
     super::start(write, draft, &identity, body, writing).await
 }
 

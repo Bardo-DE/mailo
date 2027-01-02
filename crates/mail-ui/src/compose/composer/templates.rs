@@ -22,7 +22,7 @@ use mail_domain::{Draft, TemplateId};
 use super::desk::{self, Desk};
 use super::float::{commit, query, slash_items};
 use super::life;
-use super::page::{Float, Keeps, Listing, Notice, Page, PageKind, Phase, address};
+use super::page::{Brought, Float, Keeps, Listing, Notice, Page, PageKind, Phase, address};
 use mail_domain::Template;
 use mail_logic::compose::Myself;
 use mail_logic::compose::doc::doc_of;
@@ -96,14 +96,13 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
     items
 }
 
-/// Whether the person has written nothing of their own on this new message: at most who it goes
-/// to, and what mailo put there (their signature as it is kept, their own copy), beside the `/`
+/// Whether the person has written nothing of their own in this new message's body: at most who it
+/// goes to and its subject, which starting from a template keeps, and what mailo put there (their signature as it is kept, their own copy), beside the `/`
 /// being typed.
 fn nothing_written(page: &Page, typed: &str) -> bool {
     let own = |list: Myself| usize::from(page.copied == Some(list));
     if page.kind != PageKind::New
         || page.original.is_some()
-        || !page.subject.trim().is_empty()
         || !page.attached.is_empty()
         || page.cc.len() > own(Myself::Cc)
         || page.bcc.len() > own(Myself::Bcc)
@@ -196,8 +195,9 @@ pub async fn save_named(
 }
 
 /// Start a message from `template` in place of this empty page: the new draft goes to whoever
-/// the page is addressed to, or the template's own `To` when it is addressed to nobody, and the
-/// empty draft it replaces is discarded so Today keeps no blank one.
+/// the page is addressed to, or the template's own `To` when it is addressed to nobody, under the
+/// page's subject where it has one, and the empty draft it replaces is discarded so Today keeps
+/// no blank one.
 pub(crate) async fn start_from(
     client: &Client,
     page: &Page,
@@ -213,6 +213,20 @@ pub(crate) async fn start_from(
         calls.start(template, &to, now).await
     }
     .map_err(mail_ui_kit::remedy::told)?;
+    let started = if page.subject.trim().is_empty() {
+        started
+    } else {
+        let subject = page.subject.clone();
+        client
+            .compose()
+            .rewrite(started.id, None, move |base| Draft {
+                subject,
+                ..base.clone()
+            })
+            .await
+            .map_err(mail_ui_kit::remedy::told)?
+            .ok_or_else(|| copy::empty::DRAFT_GONE.to_owned())?
+    };
     super::life::discard(client, page.draft)
         .await
         .map_err(mail_ui_kit::remedy::told)?;
@@ -254,7 +268,7 @@ async fn insert(
     now: Timestamp,
 ) -> Result<(), String> {
     let draft = page.peek().draft;
-    life::save_shown(client, page, now).await?;
+    let had = life::save_shown(client, page, now).await?;
     let with = client
         .template()
         .add_to(template.id, draft, now)
@@ -264,19 +278,42 @@ async fn insert(
     let attached = client.compose().attached_to(&with).await;
     let piece = template.draft(now);
     let piece = doc_of(&piece, &client.compose().inline_parts(&piece).await);
+    // What the template added to the draft: what Undo takes off again with its words.
+    let parts = with
+        .attachments
+        .iter()
+        .filter(|part| !had.attachments.contains(part))
+        .cloned()
+        .collect();
     let mut page = page.write();
     for part in &shown {
         if let mail_domain::Inline::Embedded { cid } = &part.inline {
             page.images.insert(cid, &part.mime, &part.bytes);
         }
     }
-    page.attached = attached;
-    let (ops, caret) = insertion(&page.session.doc, page.session.caret.pos, &piece.nodes);
-    if !ops.is_empty() {
-        commit(&mut page, ops, caret);
+    let mut listed = attached;
+    for file in &page.attached {
+        if let Some(at) = listed.iter().position(|had| had == file) {
+            listed.remove(at);
+        }
     }
-    page.recheck_warning();
+    let (ops, caret) = insertion(&page.session.doc, page.session.caret.pos, &piece.nodes);
+    put_in(&mut page, Brought { listed, parts }, ops, caret);
     Ok(())
+}
+
+/// One undo step: `ops`, and the files `brought` with them.
+pub(crate) fn put_in(page: &mut Page, brought: Brought, ops: Vec<Op>, caret: Caret) {
+    let nothing = brought.listed.is_empty() && brought.parts.is_empty();
+    // A template of files alone has no words to put in, and still a step to undo.
+    if (ops.is_empty() && nothing) || !commit(page, ops, caret) {
+        return;
+    }
+    if !nothing {
+        page.session.log.tag_last(page.brought.len());
+        page.brought.push(brought);
+        page.follow_history();
+    }
 }
 
 /// Picked from the page's list to insert.

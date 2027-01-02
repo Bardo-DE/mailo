@@ -23,6 +23,9 @@ pub struct Merged {
     pub cards: Vec<Card>,
     /// The groups that named one of the others, as they were.
     pub groups: Vec<Group>,
+    /// Deletions that were waiting on one of the others, from an earlier merge into it, as they
+    /// were: they wait on the card that stayed.
+    pub waiting: Vec<Gone>,
 }
 
 /// Why cards were not merged.
@@ -116,7 +119,22 @@ pub async fn merge(write: &mut Write, ids: &[CardId]) -> Result<Merged, MergeErr
         )
     };
     contact::put_card(write, &stays).await?;
+    let mut waiting = Vec::new();
     for card in rest {
+        // What was merged into this one is now in the card that stays, whose server has to take
+        // it before those are deleted.
+        for gone in contact::gone_into(write, &card.id).await? {
+            let into = Some(stays.id.clone());
+            contact::put_gone(
+                write,
+                &Gone {
+                    into,
+                    ..gone.clone()
+                },
+            )
+            .await?;
+            waiting.push(gone);
+        }
         if let Home::Book { url, href, .. } = &card.home
             && !card.home.is_unsent()
         {
@@ -137,6 +155,7 @@ pub async fn merge(write: &mut Write, ids: &[CardId]) -> Result<Merged, MergeErr
         card: stays,
         cards,
         groups,
+        waiting,
     })
 }
 
@@ -186,6 +205,14 @@ async fn rename_members(
 /// again. Undoing is an edit like any other: what its server changed since the merge stays, in
 /// the fields the editor shows when a sync has brought it in, and in everything else always.
 pub async fn unmerge(write: &mut Write, done: &Merged) -> Result<(), CoreError> {
+    // Those still owed wait on the card they waited on before; one deleted since is not owed
+    // again.
+    for gone in &done.waiting {
+        let owed = contact::gone(write, &gone.book).await?;
+        if owed.iter().any(|held| held.href == gone.href) {
+            contact::put_gone(write, gone).await?;
+        }
+    }
     // The card that stayed goes last, so an address the cards share is named as it names it.
     for (at, card) in done.cards.iter().enumerate().rev() {
         let owed = contact::remove_gone(write, &card.id.0).await?;

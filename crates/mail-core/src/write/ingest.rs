@@ -593,12 +593,18 @@ async fn label_names(
         return Ok(());
     }
     let mut keyed = keyed_labels(write, account).await?;
+    let keeps = match &keyed {
+        Some(_) => ServerLabels::Keywords,
+        None => ServerLabels::Supported,
+    };
+    let queued = outbox::queued_labels(write, account).await?;
     for (address, names) in &chunk.label_names {
         let Some(stored) = held.get(address) else {
             continue;
         };
         let mut wanted = Vec::new();
-        for name in names {
+        let queued = queued.get(&stored.record.id).map_or(&[][..], Vec::as_slice);
+        for name in decide::staying(names, queued, keeps) {
             wanted.extend(match keyed.as_mut() {
                 Some(keyed) => keyword_label(write, account, keyed, name).await?,
                 None => Some(label_named(write, account, name, LabelOrigin::Provider).await?),
@@ -738,6 +744,20 @@ pub(super) async fn relayer(
                 .await?
                 .into_iter()
                 .flat_map(|pending| pending.changes),
+        );
+    }
+    // A label deleted since its change was queued is not there to be put back on.
+    if layered
+        .iter()
+        .any(|change| matches!(change, Change::MessageLabel(..)))
+    {
+        let labels: HashSet<LabelId> = label::list(write, account)
+            .await?
+            .into_iter()
+            .map(|label| label.id)
+            .collect();
+        layered.retain(
+            |change| !matches!(change, Change::MessageLabel(_, id, _) if !labels.contains(id)),
         );
     }
     if layered.is_empty() {

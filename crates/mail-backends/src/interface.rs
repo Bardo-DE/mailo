@@ -608,6 +608,10 @@ pub trait Books: Send + Sync {
         since: Option<&'a str>,
     ) -> Answer<'a, Result<BookChanges, Error>>;
 
+    /// Whether `book` says it takes vCard 4.0 (`supported-address-data`, RFC 6352 §6.2.2). One
+    /// that does not say takes 3.0, which every server must.
+    fn takes_v4<'a>(&'a self, book: &'a str) -> Answer<'a, Result<bool, Error>>;
+
     /// The cards of `book` at `wanted`.
     fn cards<'a>(
         &'a self,

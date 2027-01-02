@@ -826,8 +826,9 @@ fn a_message_is_started_from_a_template_picked_in_the_list() {
         assert_eq!(outline(&window.harness), ["p"]);
 
         window.type_text("/template\n");
+        // Two rows: the template, which is lit, and the one that turns to editing under it.
         window.until("the template is listed", |h| {
-            h.focus_of(FIELD) && h.count(".ds-pick-list .ds-row") == 1
+            h.focus_of(FIELD) && h.count(".ds-pick-list .ds-row") == 2
         });
         window.press(&[], Key::Enter, 1);
         window.until("the template is the page", |h| {

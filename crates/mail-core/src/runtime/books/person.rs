@@ -28,12 +28,15 @@ pub(super) async fn put_person(
         // A card not held listed nobody.
         .unwrap_or_default();
     let Some(card) = card.filter(|c| !c.is_group()) else {
+        contact::drop_into(write, &id).await?;
         contact::remove_card(write, &id).await?;
         return Ok(before);
     };
     if held.is_some_and(|held| held.home.is_edited()) {
         return Ok(before);
     }
+    // The server's card takes the place of one it never took the merge of.
+    contact::drop_into(write, &id).await?;
     contact::put_card(
         write,
         &Card {

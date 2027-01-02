@@ -79,6 +79,8 @@ fn apply(page: &mut Page, event: &InputEvent, at_ms: u64) {
         page.notice = Some(Notice::Failed(copy::toasts::EDIT_REFUSED.to_owned()));
         return;
     }
+    // Undo and redo take a template's files with its words.
+    page.follow_history();
     if !keeps_selection {
         page.selection = None;
     }

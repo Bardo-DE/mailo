@@ -140,6 +140,15 @@ impl SettingsAsked {
         self.0.send_replace(at);
     }
 
+    /// Make `at` where a window opening starts, turning none that is open: where the person got
+    /// to from what was asked.
+    pub fn remember(&self, at: SettingsAt) {
+        self.0.send_if_modified(|held| {
+            *held = at;
+            false
+        });
+    }
+
     /// What a Settings window hears each ask through.
     pub fn heard(&self) -> watch::Receiver<SettingsAt> {
         self.0.subscribe()

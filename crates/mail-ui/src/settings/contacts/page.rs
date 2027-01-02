@@ -50,6 +50,7 @@ use mail_ui_kit::key_list::KeyList;
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_kit::press::on_primary;
+use mail_ui_kit::settings_at::{SettingsAsked, SettingsAt};
 use mail_ui_kit::view::{ContactsPage, Shell};
 use mail_ui_kit::widgets::pull_down_button::PullDownButton;
 use mail_ui_model::copy;
@@ -876,7 +877,9 @@ fn filled(details: &Details) -> Details {
 }
 
 /// Keep the draft as `id`'s card, or as a new one, and say only a failure; `kept` holds it from
-/// then. A new card's page goes back to the list, which shows it.
+/// then. A new card's page goes back to the list, which shows it; one that was asked for filled
+/// in is from then on that card's page, so that Settings opened again does not offer to make the
+/// same person twice.
 fn keep(
     shell: Signal<Shell>,
     mut edits: Signal<u64>,
@@ -885,9 +888,16 @@ fn keep(
     draft: &Details,
 ) {
     let (id, draft) = (id.cloned(), draft.clone());
+    let asked = try_consume_context::<SettingsAsked>();
     spawn(async move {
         match book::keep_card(&client(), id.as_ref(), &draft).await {
-            Ok(_) => {
+            Ok(card) => {
+                if id.is_none()
+                    && let Some(asked) = asked
+                    && matches!(asked.at(), SettingsAt::NewCard(_))
+                {
+                    asked.remember(SettingsAt::Card(card.id));
+                }
                 edits += 1;
                 kept.set(draft);
                 if id.is_none() {

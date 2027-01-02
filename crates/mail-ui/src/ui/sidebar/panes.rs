@@ -427,7 +427,7 @@ fn PlaceRow(
                     .with_image(MenuImage::Icon(Icon::Trash)),
             ]
         });
-        let labelled = label.as_ref().map(|label| label.id);
+        let labelled = label.as_ref().map(|label| (label.id, label.name.clone()));
         let clear = history.then(|| {
             MenuItem::new(RowPick::ClearHistory, copy::menus::CLEAR_HISTORY)
                 .with_image(MenuImage::Icon(Icon::Trash))
@@ -468,12 +468,17 @@ fn PlaceRow(
                         RowPick::EditLabel => editing.set(true),
                         RowPick::RenameLabel => renaming.set(true),
                         RowPick::DeleteLabel => {
-                            if let Some(id) = labelled {
+                            if let Some((id, named)) = labelled.clone() {
                                 let client = mail_ui_kit::live::client();
+                                let motion = mail_ui_kit::motion::motion();
                                 spawn(async move {
                                     match client.label().carried(id).await {
                                         Ok(carried) => deleting.set(Some(carried)),
-                                        Err(why) => log::warn!("the label could not be counted: {why:?}"),
+                                        // A label that is a folder is refused before the question.
+                                        Err(why) => mail_ui_kit::motion::tell_through(
+                                            motion,
+                                            super::label_editor::refused(&why, &named),
+                                        ),
                                     }
                                 });
                             }

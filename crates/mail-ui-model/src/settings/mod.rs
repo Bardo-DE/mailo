@@ -560,7 +560,7 @@ pub struct MailboxSettings {
 impl ComposeSettings {
     /// What these settings say of a message as it is started.
     pub fn writing(&self) -> mail_core::client::compose::Writing {
-        use mail_core::client::compose::{Forwards, Myself, Writing};
+        use mail_core::client::compose::{Forwards, Myself, Replies, Writing, Written};
         Writing {
             from: Some(self.send_from.trim())
                 .filter(|address| !address.is_empty())
@@ -575,6 +575,14 @@ impl ComposeSettings {
             forwards: match self.format {
                 MessageFormat::Rich => Forwards::AsItWas,
                 MessageFormat::Plain => Forwards::AsText,
+            },
+            format: match self.format {
+                MessageFormat::Rich => Written::Rich,
+                MessageFormat::Plain => Written::Plain,
+            },
+            replies: match self.reply_same_format {
+                ReplySameFormat::On => Replies::AsOriginal,
+                ReplySameFormat::Off => Replies::AsChosen,
             },
         }
     }

@@ -48,6 +48,7 @@ const STALE_UPLOADS: &str = include_str!("../sql/outbox/stale_uploads.sql");
 const UPLOAD_WAITS: &str = include_str!("../sql/outbox/upload_waits.sql");
 const HASTEN_UPLOADS: &str = include_str!("../sql/outbox/hasten_uploads.sql");
 const HASTEN_SEND: &str = include_str!("../sql/outbox/hasten_send.sql");
+const QUEUED_LABELS: &str = include_str!("../sql/outbox/queued_labels.sql");
 const UNPARK: &str = include_str!("../sql/outbox/unpark.sql");
 const SUPERSEDE: &str = include_str!("../sql/outbox/supersede.sql");
 const THREADS: &str = include_str!("../sql/outbox/threads.sql");
@@ -618,6 +619,25 @@ async fn entry_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Entry, Stor
             false => Waits::Retry,
         },
     })
+}
+
+/// The label changes `account` has queued, by message, each message's in queue order: names as
+/// the server knows them, which a rename or a delete has already forgotten here.
+pub async fn queued_labels(
+    reads: &mut impl Reads,
+    account: &AccountId,
+) -> Result<HashMap<MessageId, Vec<ProtoOp>>, StoreError> {
+    let rows = sqlx::query(QUEUED_LABELS)
+        .bind(account.as_str())
+        .fetch_all(reads.connection())
+        .await?;
+    let mut queued: HashMap<MessageId, Vec<ProtoOp>> = HashMap::new();
+    for row in &rows {
+        let message = message::message_id(&row.try_get::<Vec<u8>, _>("message")?)?;
+        let op = from_json("outbox operation", &row.try_get::<String, _>("op")?)?;
+        queued.entry(message).or_default().push(op);
+    }
+    Ok(queued)
 }
 
 async fn messages_of(reads: &mut impl Reads, id: OutboxId) -> Result<Vec<MessageId>, StoreError> {

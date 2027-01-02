@@ -43,7 +43,9 @@ mod weight;
 pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
 pub use error::DraftError;
 pub use format::written_as;
-use mail_logic::compose::{Answer, Forwards, Leaves, Myself, Quote, Writing, media_type_of};
+use mail_logic::compose::{
+    Answer, Forwards, Leaves, Myself, Quote, Replies, Writing, Written, media_type_of,
+};
 pub(crate) use modes::draft_auto_reply;
 pub use modes::{
     Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
@@ -227,7 +229,13 @@ pub async fn draft_forward_in(
         None => forwarded(&written, &original, zone),
     });
     draft.original = passed;
-    show_pictures(&mut draft, signature.as_ref(), Placement::AboveQuote);
+    // A forward answers nothing: the setting alone says what it is written as.
+    show_pictures(
+        &mut draft,
+        signature.as_ref(),
+        Placement::AboveQuote,
+        writing.format,
+    );
     start(write, draft, &identity, body, writing).await
 }
 
@@ -490,7 +498,7 @@ async fn begun(
     words: &str,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let (text, html) = signed_new(write, identity, body).await?;
+    let (text, html) = signed_new(write, identity, body, writing.format).await?;
     draft.text = plain_to_flowed(&text);
     draft.html = html;
     start(write, draft, identity, words, writing).await
@@ -1268,10 +1276,15 @@ pub async fn abandoned(reads: &mut impl Reads, draft: DraftId) -> Result<bool, C
 
 /// Give `draft`, its text just signed with `signature`, HTML that shows the signature's pictures.
 /// A signature with none leaves the draft as it is.
-fn show_pictures(draft: &mut Draft, signature: Option<&Signature>, placement: Placement) {
-    let Some(signature) =
-        signature.filter(|signature| !pictures_of_signature(signature).is_empty())
-    else {
+fn show_pictures(
+    draft: &mut Draft,
+    signature: Option<&Signature>,
+    placement: Placement,
+    format: Written,
+) {
+    let Some(signature) = signature.filter(|signature| {
+        format == Written::Rich && !pictures_of_signature(signature).is_empty()
+    }) else {
         return;
     };
     let mut doc = doc_of(draft, &[]);
@@ -1282,6 +1295,16 @@ fn show_pictures(draft: &mut Draft, signature: Option<&Signature>, placement: Pl
     if apply(&mut doc, op).is_ok() {
         draft.html = Some(to_html(&doc));
     }
+}
+
+/// What a reply to `answered` is written as: as that message was, where `writing` says so and
+/// it can be read, else as every message is.
+async fn reply_format(reads: &mut impl Reads, answered: MessageId, writing: &Writing) -> Written {
+    let theirs = match writing.replies {
+        Replies::AsOriginal => written_as(reads, answered).await,
+        Replies::AsChosen => None,
+    };
+    theirs.unwrap_or(writing.format) // `None` is nothing to follow
 }
 
 /// `draft` carrying each signature picture its HTML names: the signature keeps the bytes, and a
@@ -1514,17 +1537,20 @@ async fn drafts_on_server(reads: &mut impl Reads, account: &AccountId) -> Option
 /// HTML only when the signature was written in the composer and so has some: the document is
 /// the body's paragraphs, the separator and the signature's own, as the composer would write it,
 /// so the formatting goes out in the HTML part. A signature that is only text leaves the draft
-/// text only, as it always was.
+/// text only, and so does one with pictures on a message written as plain text.
 async fn signed_new(
     reads: &mut impl Reads,
     identity: &Identity,
     body: &str,
+    format: Written,
 ) -> Result<(String, Option<String>), CoreError> {
     let signature = signature::default_for(reads, identity.id, SignatureUse::NewMail).await?;
     let text = signed(body, signature.as_ref());
     let html = signature
         .as_ref()
         .filter(|signature| signature.html.is_some())
+        // Pictures go in HTML alone, which a message written as plain text has none of.
+        .filter(|signature| format == Written::Rich || pictures_of_signature(signature).is_empty())
         .map(|signature| {
             let mut nodes = mail_logic::editor::nodes_from_plain(body.trim());
             if nodes.is_empty() {

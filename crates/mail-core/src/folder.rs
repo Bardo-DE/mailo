@@ -16,10 +16,10 @@ use mail_domain::folder::Refusal;
 use mail_domain::folder::{FolderContents, FolderCtx, plan};
 use mail_domain::{
     Applied, Change, ChangeId, Folder, FolderWork, Holds, Incoming, Label, LabelId, LabelOrigin,
-    MailboxRef, MailboxRole, Patch,
+    MailboxRef, MailboxRole, Patch, ServerLabels,
 };
 use mail_logic::accounts::Accounts;
-use mail_store::{Reads, Store, StoreError, Write, folder, label, remote};
+use mail_store::{Reads, Store, StoreError, Write, account, folder, label, remote};
 
 /// Make the folder at `path` the one that plays `role` on `account`, or leave that to its server
 /// with `None`. Only a folder the server lists, and never the inbox: another would be given the
@@ -160,8 +160,11 @@ async fn contents(
     mailbox: &MailboxRef,
 ) -> Result<FolderContents, StoreError> {
     let mapped = remote::messages_in(reads, mailbox).await?;
+    let mailboxes = account::caps(reads, &mailbox.account)
+        .await?
+        .is_some_and(|caps| caps.labels == ServerLabels::Supported);
     let labelled = match label::by_name(reads, &mailbox.account, &mailbox.path).await? {
-        Some(named) if named.origin == LabelOrigin::Provider => {
+        Some(named) if mailboxes || named.origin == LabelOrigin::Provider => {
             label::messages(reads, named.id).await?
         }
         _ => Vec::new(),

@@ -231,6 +231,11 @@ impl Books for GraphContacts {
         })
     }
 
+    // Nothing is written to it, so no card is ever asked of it in a version.
+    fn takes_v4<'a>(&'a self, _: &'a str) -> Answer<'a, Result<bool, Error>> {
+        Box::pin(async { Ok(false) })
+    }
+
     fn cards<'a>(
         &'a self,
         _: &'a str,

@@ -1,9 +1,12 @@
 //! How a batch of what a server said is split to be written: in runs small enough that a write
 //! queued behind it does not wait for the mailbox.
 
+use std::collections::HashSet;
+
 use mail_domain::{
-    Change, FolderRoles, Hue, Ingest, LabelId, MailboxRole, Membership, MessageId, ReadState,
-    ReplyMark, ReplyMarks, Star, THUNDERBIRD_TAGS, UidValidity, label_keyword,
+    Change, FolderRoles, Hue, Ingest, LabelId, MailboxRole, Membership, MessageId, ProtoOp,
+    ReadState, ReplyMark, ReplyMarks, ServerLabels, Star, THUNDERBIRD_TAGS, UidValidity,
+    label_keyword,
 };
 
 /// How many entries of an [`Ingest`] one transaction writes: messages, flags, label lists and
@@ -251,6 +254,33 @@ pub fn after_expunge(
     }
     crate::filing::after_leaving(held, left, remaining, roles)
         .map_or(Expunged::Keep, Expunged::Refile)
+}
+
+/// Of the label `names` the server lists on a message, those that `queued`, its label changes
+/// the server has not had yet, are not taking off it. A name a rename or a delete is removing
+/// would otherwise be made into a label again, and stay, empty, once the server drops it.
+///
+/// `keeps` says how the server spells a label: as the keyword it makes, or as its name.
+pub fn staying<'a>(names: &'a [String], queued: &[ProtoOp], keeps: ServerLabels) -> Vec<&'a str> {
+    let spelled = |name: &str| match keeps {
+        ServerLabels::Keywords => label_keyword(name).map(|keyword| keyword.to_lowercase()),
+        ServerLabels::Supported | ServerLabels::LocalOnly => Some(name.to_lowercase()),
+    };
+    let mut leaving = HashSet::new();
+    for op in queued {
+        if let ProtoOp::SetLabels { add, remove, .. } = op {
+            leaving.extend(remove.iter().filter_map(|name| spelled(name)));
+            // Put back since.
+            for name in add.iter().filter_map(|name| spelled(name)) {
+                leaving.remove(&name);
+            }
+        }
+    }
+    names
+        .iter()
+        .filter(|name| spelled(name).is_none_or(|name| !leaving.contains(&name)))
+        .map(String::as_str)
+        .collect()
 }
 
 #[cfg(test)]

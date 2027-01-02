@@ -73,6 +73,7 @@ pub async fn draft_forward_attached(
         &mut draft,
         signature.as_ref(),
         mail_logic::signature::Placement::BelowQuote,
+        writing.format,
     );
     draft.attachments.push(PendingAttachment {
         name: eml_name(&original.subject),

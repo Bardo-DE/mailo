@@ -21,11 +21,11 @@ pub use member::{Member, uid_key};
 pub use postal::Postal;
 
 pub use read::{parse, parse_bytes};
-pub use write::{write, write_all};
+pub use write::{write, write_all, write_as};
 
 use crate::pim::line::ContentLine;
 
-/// The version a card was read as. Every card is written as 4.0.
+/// The version a card was read as, or is written in ([`write_as`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {
     V2_1,

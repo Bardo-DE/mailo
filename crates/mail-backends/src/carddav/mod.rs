@@ -12,7 +12,7 @@ mod changes;
 mod discover;
 
 use super::{Answer, BookChanges, Books, CardCopy, CardDelete, CardPut, Error, FoundBook, Login};
-use dav_proto::{ETag, Multistatus, WriteResponse, WriteStatus};
+use dav_proto::{ETag, Multistatus, PropertyName, Propfind, WriteResponse, WriteStatus, ns};
 use mail_domain::{Retry, Retryable};
 use mail_net::NetError;
 use mail_net::clients::Redirects;
@@ -191,6 +191,27 @@ impl Dav {
         Ok((reply.url, parsed))
     }
 
+    /// Whether the book at `url` lists vCard 4.0 among what it takes. A server that refuses the
+    /// question does not.
+    async fn supports_v4(&self, url: &Url) -> Result<bool, Error> {
+        let data = PropertyName::new(ns::CARDDAV, "supported-address-data");
+        let request = Propfind::new(url.as_str()).property(data.clone()).build();
+        let reply = match self
+            .multistatus(request, url, "supported-address-data")
+            .await
+        {
+            Ok((_, reply)) => reply,
+            Err(Error::CardDav(CardDavFailure::Refused { .. })) => return Ok(false),
+            Err(other) => return Err(other),
+        };
+        Ok(reply
+            .responses()
+            .iter()
+            .filter_map(|response| response.property(&data))
+            .flat_map(|property| &property.children)
+            .any(|kind| kind.attribute("version") == Some("4.0")))
+    }
+
     /// `PUT` the vCard `text` at `url` if the card there still has `etag` (RFC 6352 §6.3.2).
     async fn write(&self, url: &Url, etag: Option<&str>, text: String) -> Result<CardPut, Error> {
         let request = dav_proto::Put::card(url.as_str(), text)
@@ -246,6 +267,10 @@ impl Books for Dav {
         since: Option<&'a str>,
     ) -> Answer<'a, Result<BookChanges, Error>> {
         Box::pin(async move { self.listing(&parse(book)?, since).await })
+    }
+
+    fn takes_v4<'a>(&'a self, book: &'a str) -> Answer<'a, Result<bool, Error>> {
+        Box::pin(async move { self.supports_v4(&parse(book)?).await })
     }
 
     fn cards<'a>(

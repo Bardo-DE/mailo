@@ -11,6 +11,7 @@ use mail_core::client::Client;
 use mail_core::client::signature::{self, Placement};
 use mail_domain::{Draft, IdentityId, Signature, SignatureId};
 use mail_logic::editor::{Caret, Doc, apply};
+use mail_ui_model::settings::MessageFormat;
 
 use super::float::commit;
 use super::page::{Float, Page};
@@ -40,9 +41,21 @@ fn placement() -> Placement {
         .placement()
 }
 
+/// `signature` as a page written as `format` shows it: on a plain one its words, with no picture,
+/// which would not go.
+fn as_written(signature: &Signature, format: MessageFormat) -> Signature {
+    match format {
+        MessageFormat::Plain if !signature::pictures_of(signature).is_empty() => Signature {
+            html: None,
+            ..signature.clone()
+        },
+        MessageFormat::Plain | MessageFormat::Rich => signature.clone(),
+    }
+}
+
 /// `page`, just opened on `draft`, knowing which of its identity's signatures it has, with that
-/// signature's own formatting in place of its words.
-pub async fn adopt(client: &Client, page: &mut Page) {
+/// signature's own formatting in place of its words. `page.format` is already `draft`'s.
+pub async fn adopt(client: &Client, page: &mut Page, draft: &Draft) {
     let known = signatures(client, page.identity).await;
     page.signable = !known.is_empty();
     let Some((id, at)) = signature::recognise(&page.session.doc, &known) else {
@@ -52,14 +65,36 @@ pub async fn adopt(client: &Client, page: &mut Page) {
     let Some(rich) = known.iter().find(|signature| signature.id == id) else {
         return;
     };
+    let rich = as_written(rich, page.format);
     let mut nodes = vec![mail_logic::editor::Node::Object(
         mail_logic::editor::Object::Signature,
     )];
-    nodes.extend(signature::nodes_of(rich));
-    show(page, rich);
+    nodes.extend(signature::nodes_of(&rich));
+    // A draft with HTML said what it shows: a picture taken out of it is not put back.
+    let had = &page.session.doc.nodes[at.clone()];
+    if draft.html.is_some()
+        && nodes
+            .iter()
+            .filter_map(picture_of)
+            .any(|cid| had.iter().filter_map(picture_of).all(|held| held != cid))
+    {
+        page.signed_as = had.to_vec();
+        return;
+    }
+    show(page, &rich);
     page.signed_as.clone_from(&nodes);
     // Not an edit: the draft says this already, so nothing is to be saved and nothing undone.
     page.session.doc.nodes.splice(at, nodes);
+}
+
+/// The picture `node` shows, when it is one.
+fn picture_of(node: &mail_logic::editor::Node) -> Option<mail_domain::ContentId> {
+    match node {
+        mail_logic::editor::Node::Object(mail_logic::editor::Object::Image { src, .. }) => {
+            src.cid()
+        }
+        mail_logic::editor::Node::Object(_) | mail_logic::editor::Node::Para { .. } => None,
+    }
 }
 
 /// Have the page draw `signature`'s pictures; the draft takes them when it is saved.
@@ -73,6 +108,8 @@ fn show(page: &mut Page, signature: &Signature) {
 /// Make the page's signature `next`, or take it off with `None`, as one edit Undo takes back.
 fn put(page: &mut Page, known: &[Signature], next: Option<&Signature>) {
     page.float = Float::Closed;
+    let shown = next.map(|next| as_written(next, page.format));
+    let next = shown.as_ref();
     if let Some(next) = next {
         show(page, next);
     }

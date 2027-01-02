@@ -215,8 +215,8 @@ fn named(name: &str) -> String {
 /// signatures it may have now, which are its identity's, and `inline` the pictures its body shows
 /// (`crate::compose::inline_parts`), which the document written again keeps.
 ///
-/// A draft with no HTML is plain text, and stays so: only one that had HTML has it written
-/// again, or one given a signature with a picture, which only HTML can show.
+/// A draft with no HTML stays with none: only one that had HTML has it written again. A page
+/// written richly puts a signature's pictures on as it is opened.
 pub fn resigned(
     draft: &Draft,
     known: &[Signature],
@@ -233,8 +233,7 @@ pub fn resigned(
     }
     Draft {
         text: to_flowed(&doc),
-        html: (draft.html.is_some() || next.is_some_and(|next| !pictures_of(next).is_empty()))
-            .then(|| to_html(&doc)),
+        html: draft.html.is_some().then(|| to_html(&doc)),
         ..draft.clone()
     }
 }

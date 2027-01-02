@@ -1,10 +1,10 @@
 //! Templates from the composer: saved from Send ▾, listed, started from `/` on an empty page, deleted.
 
 use super::*;
-use crate::compose::composer::page::Float;
+use crate::compose::composer::page::{Brought, Float};
 use crate::compose::composer::templates::{
-    EMOJI_KEY, INSERT_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, save_named,
-    template_rows,
+    EMOJI_KEY, INSERT_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, put_in,
+    save_named, start_from, template_rows,
 };
 use crate::ui::fixtures::{acct_account, chord, seeded};
 use dioxus::html::input_data::keyboard_types::Modifiers;
@@ -231,4 +231,75 @@ async fn saved_listed_started_from_and_deleted() {
         .map(|(_, template)| template)
         .find(|template| template.id == kept.id);
     assert_eq!(back, Some(kept));
+}
+
+/// A template's file comes and goes with its words: Undo takes it off the draft, Redo puts it
+/// back.
+#[test]
+fn undoing_an_inserted_template_takes_its_files_off_the_draft() {
+    let mut page = page_of("");
+    let bytes = b"%PDF-1.4";
+    let blob = mail_domain::BlobHash::of(bytes);
+    let part = mail_domain::PendingAttachment {
+        name: "prices.pdf".to_owned(),
+        mime: mail_domain::media_type::parse("application/pdf"),
+        blob,
+        cid: None,
+    };
+    let file = mail_core::client::compose::Carried {
+        blob,
+        name: part.name.clone(),
+        size: "8 B".to_owned(),
+    };
+    // The draft as the client left it once it had added the file.
+    let stored = Draft {
+        attachments: vec![part.clone()],
+        ..draft_of("")
+    };
+    let caret = page.session.caret;
+    put_in(
+        &mut page,
+        Brought {
+            listed: vec![file.clone()],
+            parts: vec![part.clone()],
+        },
+        // A template of a file alone: the step has no words.
+        Vec::new(),
+        caret,
+    );
+    let carried = |page: &Page| page.apply_to(&stored, at(5)).attachments;
+    assert_eq!(page.attached, std::slice::from_ref(&file));
+    assert_eq!(carried(&page), std::slice::from_ref(&part));
+
+    let mut k = page.wire.seq;
+    let mut history = |page: &mut Page, what: &str| {
+        k += 1;
+        feed(page, &message(k, what, None, &[], None), k * 1000);
+    };
+    history(&mut page, "historyUndo");
+    assert!(page.attached.is_empty(), "{:?}", page.attached);
+    assert!(carried(&page).is_empty(), "it would have been sent");
+    history(&mut page, "historyRedo");
+    assert_eq!(page.attached, std::slice::from_ref(&file));
+    assert_eq!(carried(&page), [part]);
+}
+
+/// Starting from a template keeps the subject the person typed.
+#[tokio::test]
+async fn starting_from_a_template_keeps_a_typed_subject() {
+    let (store, _dir) = seeded().await;
+    let client = crate::ui::fixtures::client(&store);
+    let kept = fresh_draft(&store).await;
+    let template = client
+        .template()
+        .save(kept.id, "Weekly", jiff::Timestamp::now())
+        .await
+        .unwrap_or_else(|why| panic!("not kept: {why}"));
+    let blank = fresh_draft(&store).await;
+    let mut page = Page::of(&blank, Vec::new(), Vec::new());
+    page.subject = "Mine".to_owned();
+    let started = start_from(&client, &page, template.id, jiff::Timestamp::now())
+        .await
+        .unwrap_or_else(|why| panic!("not started: {why}"));
+    assert_eq!(started.subject, "Mine");
 }

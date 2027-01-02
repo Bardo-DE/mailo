@@ -455,9 +455,9 @@ fn refused(why: &mail_core::label::Refusal, name: &str) -> String {
         Refusal::Unknown => format!("there is no label {name:?}"),
         Refusal::Blank => "a label needs a name".to_owned(),
         Refusal::Taken(other) => format!("the account already has a label {other:?}"),
-        Refusal::IsFolder(path) => {
-            format!("{path:?} is a folder; `mailo folder delete` deletes it, with the mail in it")
-        }
+        Refusal::IsFolder(path) => format!(
+            "{path:?} is also a folder on the server; delete it in your webmail, which keeps the mail"
+        ),
         Refusal::Folder(why) => format!("the folder could not be renamed: {why}"),
         Refusal::Store(why) => format!("nothing was changed: {why}"),
     }

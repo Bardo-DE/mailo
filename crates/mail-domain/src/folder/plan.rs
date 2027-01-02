@@ -219,12 +219,10 @@ fn labels_are_mailboxes(ctx: &FolderCtx<'_>) -> bool {
     ctx.caps.labels == ServerLabels::Supported
 }
 
-/// The server's label called `name`. A label the user made here is theirs, not the server's,
-/// and is left alone.
+/// The label called `name`. Asked only where labels are mailboxes, where a label of a
+/// mailbox's name is that mailbox, whoever made it.
 fn label_named<'a>(ctx: &FolderCtx<'a>, name: &str) -> Option<&'a Label> {
-    ctx.labels
-        .iter()
-        .find(|l| l.name == name && l.origin == LabelOrigin::Provider)
+    ctx.labels.iter().find(|l| l.name == name)
 }
 
 fn mailbox(ctx: &FolderCtx<'_>, path: &str) -> MailboxRef {

@@ -103,7 +103,7 @@ pub(super) fn LabelEditor(
 }
 
 /// A refusal to rename or delete the label `name`, in the window's words.
-fn refused(why: &Refusal, name: &str) -> String {
+pub(super) fn refused(why: &Refusal, name: &str) -> String {
     match why {
         Refusal::Unknown => copy::errors::LABEL_GONE.to_owned(),
         Refusal::Blank => copy::errors::TYPE_A_NAME.to_owned(),

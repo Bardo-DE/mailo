@@ -227,7 +227,7 @@ pub fn region(doc: &Doc) -> Option<Range<usize>> {
 
 /// Which of `known` the signature in `doc` is, the longest that fits, and the nodes that
 /// are it: the separator and the fewest nodes after it that say what the signature says and
-/// show its pictures. `None` when there is no signature, or it has been changed from every one
+/// show its pictures, or show none of them, as plain text does. `None` when there is no signature, or it has been changed from every one
 /// of them.
 pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<usize>)> {
     let found = region(doc)?;
@@ -240,7 +240,9 @@ pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<u
             let pictures = shown(&nodes_of(signature));
             (after..=found.end)
                 .find(|&end| words(&plain_of(&doc.nodes[after..end])) == wanted)
-                .and_then(|end| with_pictures(&doc.nodes[..found.end], after, end, &pictures))
+                .and_then(|end| {
+                    with_pictures(&doc.nodes[..found.end], after, end, &pictures, &wanted)
+                })
                 .map(|end| (signature.id, found.start..end))
         })
         // One signature may be another's first line.
@@ -248,12 +250,14 @@ pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<u
 }
 
 /// Where the signature that starts at `after` and says its words by `end` ends once the
-/// `pictures` under those words are its too. `None` when one of them is not there.
+/// `pictures` under those words are its too. `None` when only some of them are there. A document
+/// with none of them, a plain one, has the signature by its words, if it has any.
 fn with_pictures(
     nodes: &[Node],
     after: usize,
     end: usize,
     pictures: &[ContentId],
+    words: &str,
 ) -> Option<usize> {
     let mut last = end;
     for (index, node) in nodes.iter().enumerate().skip(end) {
@@ -267,6 +271,9 @@ fn with_pictures(
         }
     }
     let held = shown(&nodes[after..last]);
+    if held.is_empty() && !words.is_empty() {
+        return Some(end);
+    }
     pictures
         .iter()
         .all(|cid| held.contains(cid))
@@ -429,6 +436,23 @@ mod picture_tests {
             nodes.push(Node::plain(ParaKind::Paragraph, ""));
             let found = recognise(&Doc { nodes }, std::slice::from_ref(&signature));
             assert_eq!(found, Some((signature.id, 1..whole)), "{words:?}");
+        }
+    }
+
+    /// A plain message has the words and no picture; one of pictures alone has nothing to go by.
+    #[test]
+    fn a_plain_message_has_a_pictured_signature_by_its_words() {
+        for (words, found) in [("Ada", Some(1..3)), ("", None)] {
+            let (signature, _) = pictured(words);
+            let doc = Doc {
+                nodes: vec![
+                    Node::plain(ParaKind::Paragraph, "Hi"),
+                    Node::Object(Object::Signature),
+                    Node::plain(ParaKind::Paragraph, words),
+                ],
+            };
+            let got = recognise(&doc, std::slice::from_ref(&signature));
+            assert_eq!(got.map(|(_, at)| at), found, "{words:?}");
         }
     }
 }

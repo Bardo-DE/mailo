@@ -38,6 +38,20 @@ pub struct Writing {
     pub signature: crate::signature::Placement,
     /// How a forwarded message that has formatting is passed on.
     pub forwards: Forwards,
+    /// What a message is written as, by the person's setting. It decides whether a message
+    /// started with a signature that holds pictures has the HTML to show them in.
+    pub format: Written,
+    /// Whether a reply is written as the message it answers was, whatever `format` says.
+    pub replies: Replies,
+}
+
+/// What a reply's format follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replies {
+    /// The message it answers, where that can be read; else [`Writing::format`].
+    AsOriginal,
+    /// [`Writing::format`], as any other message.
+    AsChosen,
 }
 
 /// How a forward passes on a message that was sent with HTML. One of plain text alone goes as
@@ -57,6 +71,8 @@ impl Writing {
         copy_myself: None,
         signature: crate::signature::Placement::BelowQuote,
         forwards: Forwards::AsItWas,
+        format: Written::Rich,
+        replies: Replies::AsChosen,
     };
 }
 

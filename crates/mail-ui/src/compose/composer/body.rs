@@ -345,8 +345,11 @@ pub fn format(mut page: Signal<Page>, input_type: &str) -> bool {
     let ranges: Vec<Range> = write.selection.into_iter().collect();
     let event = InputEvent::new(input_type, None, ranges, false);
     let before = write.session.doc.clone();
-    if write.session.handle(&event, now_ms()).is_ok() && write.session.doc != before {
-        write.touch();
+    if write.session.handle(&event, now_ms()).is_ok() {
+        if write.session.doc != before {
+            write.touch();
+        }
+        write.follow_history();
     }
     true
 }

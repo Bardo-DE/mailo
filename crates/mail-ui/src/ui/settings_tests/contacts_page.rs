@@ -300,14 +300,18 @@ async fn add_address_book_says_which_field_is_empty() {
 
 /// The Settings window asked onto a new card's page for `name` at `address`, as Edit Contact…
 /// asks, with all it has drawn.
-async fn asked_for_new(built: &Work, name: &str, address: &str) -> (VirtualDom, Seen) {
+async fn asked_for_new(
+    built: &Work,
+    name: &str,
+    address: &str,
+) -> (VirtualDom, Seen, SettingsAsked) {
     dispatching();
     let asked = SettingsAsked::default();
     asked.ask(SettingsAt::NewCard(Details::of(name, address)));
     let mut dom = VirtualDom::new(settings_root)
         .with_root_context(crate::ui::fixtures::client(&built.store))
         .with_root_context(built.dirs.clone())
-        .with_root_context(asked);
+        .with_root_context(asked.clone());
     let mut seen = rebuild_into(&mut dom);
     let filled = format!("value=\"{name}\"");
     crate::ui::fixtures::settle_until(
@@ -319,7 +323,7 @@ async fn asked_for_new(built: &Work, name: &str, address: &str) -> (VirtualDom, 
     )
     .await;
     let seen = seen.merge(settled(&mut dom).await);
-    (dom, seen)
+    (dom, seen, asked)
 }
 
 #[tokio::test]
@@ -329,21 +333,26 @@ async fn a_new_card_filled_in_for_a_sender_is_made_only_when_saved() {
     let client = crate::ui::fixtures::client(&built.store);
 
     // Left as it opened: no question, and nothing kept.
-    let (mut dom, seen) = asked_for_new(&built, name, address).await;
+    let (mut dom, seen, _) = asked_for_new(&built, name, address).await;
     let page = dioxus_ssr::render(&dom);
     assert!(page.contains(&format!("value=\"{address}\"")), "{page}");
-    let back = click(&mut dom, seen.one("id", "contacts-pane-back-detail"));
-    let seen = seen.merge(back).merge(settled(&mut dom).await);
-    assert!(
-        !dioxus_ssr::render(&dom).contains("id=\"contacts-pane-back-detail\""),
-        "leaving an unchanged page was held up"
-    );
-    drop(seen);
+    // The window opened on the page, which is then in the stack's first slot.
+    let back = click(&mut dom, seen.one("id", "contacts-pane-back-root"));
+    let mut seen = seen.merge(back);
+    // The list is drawn only once the page is left, which a question would have held up.
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains("id=\"contacts-pane-new\""),
+    )
+    .await;
     assert_eq!(client.stored().card_of(address).await.unwrap(), None);
     assert_eq!(client.stored().contact(address).await.unwrap(), None);
 
     // Saved: the card has the name and the address.
-    let (mut dom, seen) = asked_for_new(&built, name, address).await;
+    let (mut dom, seen, asked) = asked_for_new(&built, name, address).await;
     assert_eq!(client.stored().card_of(address).await.unwrap(), None);
     let mut seen = click(&mut dom, seen.one("id", "contact-save")).onto(seen);
     until(&mut dom, &mut seen, async || {
@@ -358,4 +367,7 @@ async fn a_new_card_filled_in_for_a_sender_is_made_only_when_saved() {
         .expect("Add Contact kept the card");
     assert_eq!(card.name, name);
     assert_eq!(card.addresses, [address]);
+    // Settings opened again is on the card, not on a page that would make it a second time.
+    let _ = settled(&mut dom).await;
+    assert_eq!(asked.at(), SettingsAt::Card(card.id));
 }

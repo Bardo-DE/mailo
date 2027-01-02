@@ -8,7 +8,7 @@ use sqlx::{Row, SqliteConnection};
 use super::signature;
 use crate::codec::{self, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Reads, StoreError, Write};
+use crate::{Reads, StoreError, Write, blocked};
 
 const GET: &str = include_str!("../../sql/account/identity_get.sql");
 const LIST: &str = include_str!("../../sql/account/identities.sql");
@@ -85,11 +85,13 @@ pub async fn insert_identity(write: &mut Write, identity: &Identity) -> Result<(
         None,
     )
     .await?;
+    let before = blocked::footing(write).await?;
     if !insert_stored(write.connection(), &identity.account, identity).await? {
         return Err(StoreError::Conflict {
             why: format!("identity {} is already stored", identity.id),
         });
     }
+    blocked::moved(write, before).await?;
     write.touch_account(identity.account.clone());
     Ok(())
 }
@@ -106,6 +108,7 @@ pub async fn update_identity(
 ) -> Result<(), StoreError> {
     let (account, _) = owner(write, id).await?;
     refuse_taken(write.connection(), &account, from.email.as_str(), Some(id)).await?;
+    let before = blocked::footing(write).await?;
     sqlx::query(UPDATE)
         .bind(&from.name)
         .bind(from.email.as_str())
@@ -114,6 +117,7 @@ pub async fn update_identity(
         .bind(codec::id_blob(id.as_uuid()))
         .execute(write.connection())
         .await?;
+    blocked::moved(write, before).await?;
     write.touch_account(account);
     Ok(())
 }
@@ -167,10 +171,12 @@ pub async fn remove_identity(write: &mut Write, id: IdentityId) -> Result<(), St
             write.touch(crate::Areas::DRAFTS);
         }
     }
+    let before = blocked::footing(write).await?;
     sqlx::query(REMOVE)
         .bind(&blob)
         .execute(write.connection())
         .await?;
+    blocked::moved(write, before).await?;
     write.touch_account(account);
     Ok(())
 }

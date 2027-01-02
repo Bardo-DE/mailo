@@ -34,6 +34,8 @@ struct Group {
     undo_ops: Vec<Op>,
     /// Forwards, in the order they were applied.
     redo_ops: Vec<Op>,
+    /// The caller's name for what came with this step from outside the document ([`Log::tag_last`]).
+    tag: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +98,7 @@ impl Log {
         self.groups.push(Group {
             undo_ops,
             redo_ops: redo,
+            tag: None,
         });
     }
 
@@ -126,6 +129,19 @@ impl Log {
         Ok(())
     }
 
+    /// Name the structural edit just recorded, for what came with it that the document does not
+    /// hold, such as files: [`Log::holds`] says whether the edit stands.
+    pub fn tag_last(&mut self, tag: usize) {
+        if let Some(group) = self.groups.last_mut() {
+            group.tag = Some(tag);
+        }
+    }
+
+    /// Whether the edit named `tag` stands: made, and not undone.
+    pub fn holds(&self, tag: usize) -> bool {
+        self.groups.iter().any(|group| group.tag == Some(tag))
+    }
+
     /// Closed groups plus the burst still being typed.
     #[cfg(test)]
     pub fn group_count(&self) -> usize {
@@ -142,6 +158,7 @@ impl Log {
         self.groups.push(Group {
             undo_ops: open.undo_ops,
             redo_ops: open.redo_ops,
+            tag: None,
         });
     }
 }

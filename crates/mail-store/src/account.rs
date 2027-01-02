@@ -15,7 +15,7 @@ use sqlx::sqlite::{SqliteQueryResult, SqliteRow};
 
 use crate::codec::{self, from_json, to_json, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Areas, Reads, StoreError, Write, folder};
+use crate::{Areas, Reads, StoreError, Write, blocked, folder};
 
 mod graph_push;
 mod identity;
@@ -193,6 +193,7 @@ pub async fn put(write: &mut Write, new: &NewAccount<'_>) -> Result<(), StoreErr
         .caps
         .map(|caps| to_json("account caps", &observed(caps)))
         .transpose()?;
+    let before = blocked::footing(write).await?;
     sqlx::query(UPSERT)
         .bind(new.id.as_str())
         .bind(&plan.address)
@@ -207,6 +208,7 @@ pub async fn put(write: &mut Write, new: &NewAccount<'_>) -> Result<(), StoreErr
     for each in &plan.identities {
         identity::insert_stored(write.connection(), new.id, each).await?;
     }
+    blocked::moved(write, before).await?;
     write.touch_account(new.id.clone());
     Ok(())
 }
@@ -217,6 +219,7 @@ pub async fn update_plan(
     id: &AccountId,
     plan: &AccountPlan,
 ) -> Result<(), StoreError> {
+    let before = blocked::footing(write).await?;
     let done = sqlx::query(UPDATE_PLAN)
         .bind(&plan.address)
         .bind(to_json("account incoming", &plan.incoming)?)
@@ -226,6 +229,7 @@ pub async fn update_plan(
         .execute(write.connection())
         .await?;
     changed(done, "account")?;
+    blocked::moved(write, before).await?;
     write.touch_account(id.clone());
     Ok(())
 }
@@ -235,6 +239,7 @@ pub async fn update_plan(
 pub async fn remove(write: &mut Write, id: &AccountId) -> Result<bool, StoreError> {
     // The search index is keyed by the messages' row ids, which go with them.
     crate::search::forget_account(write, id).await?;
+    let before = blocked::footing(write).await?;
     let done = sqlx::query(REMOVE)
         .bind(id.as_str())
         .execute(write.connection())
@@ -242,6 +247,7 @@ pub async fn remove(write: &mut Write, id: &AccountId) -> Result<bool, StoreErro
     if done.rows_affected() == 0 {
         return Ok(false);
     }
+    blocked::moved(write, before).await?;
     write.touch_account(id.clone());
     write.touch_every_thread();
     write.touch(Areas::all());

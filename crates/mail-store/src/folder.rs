@@ -5,14 +5,16 @@
 //! names a folder names its row id, so a rename here renames nothing elsewhere.
 
 use mail_domain::folder::renamed;
-use mail_domain::{AccountId, Folder, FolderRoles, MailboxRole, SpecialUse};
+use mail_domain::{
+    AccountId, Folder, FolderRoles, LabelOrigin, MailboxRole, ServerLabels, SpecialUse,
+};
 use mail_logic::follow::{actions_renamed, filter_moved};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, Word, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Areas, Reads, StoreError, Write, rule, view};
+use crate::{Areas, Reads, StoreError, Write, account, rule, view};
 
 #[cfg(test)]
 mod tests;
@@ -37,8 +39,6 @@ const PICKS: &str = include_str!("../sql/folder/picks.sql");
 const YIELD_ROLE: &str = include_str!("../sql/folder/yield_role.sql");
 const RENAME: &str = include_str!("../sql/folder/rename.sql");
 const REMOVE: &str = include_str!("../sql/folder/remove.sql");
-const PROVIDER_LABELS: &str = include_str!("../sql/folder/provider_labels.sql");
-const RENAME_LABEL: &str = include_str!("../sql/folder/rename_label.sql");
 
 /// A folder as stored: what the listing says of it, and what the store keeps beside that.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,28 +311,23 @@ pub async fn rename(
                 .await?;
         }
     }
-    // Where mailboxes are labels, the server's labels carry the same names. Only the server's: a
-    // label the user made that shares a name is theirs, and stays.
-    let labels = sqlx::query(PROVIDER_LABELS)
-        .bind(account.as_str())
-        .fetch_all(write.connection())
-        .await?;
+    // Where mailboxes are labels, a label named as a mailbox is that mailbox, whoever made it.
+    // Elsewhere only the server's carry the same names: a label the user made that shares one is
+    // theirs, and stays.
+    let mailboxes = account::caps(write, account)
+        .await?
+        .is_some_and(|caps| caps.labels == ServerLabels::Supported);
     let mut relabelled: Vec<(String, String)> = Vec::new();
-    for label in &labels {
-        let name: String = label.try_get("name")?;
-        if let Some(new) = renamed(&name, from, to, delimiter) {
-            sqlx::query(RENAME_LABEL)
-                .bind(&new)
-                .bind(label.try_get::<Vec<u8>, _>("id")?)
-                .execute(write.connection())
-                .await?;
-            relabelled.push((name, new));
+    for held in crate::label::list(write, account).await? {
+        if !mailboxes && held.origin != LabelOrigin::Provider {
+            continue;
+        }
+        if let Some(new) = renamed(&held.name, from, to, delimiter) {
+            crate::label::rename(write, held.id, &new).await?;
+            relabelled.push((held.name, new));
         }
     }
     write.touch(Areas::FOLDERS);
-    if !relabelled.is_empty() {
-        write.touch(Areas::LABELS);
-    }
     follow(write, account, from, to, delimiter, &relabelled).await
 }
 

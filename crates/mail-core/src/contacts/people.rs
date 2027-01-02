@@ -251,6 +251,8 @@ pub async fn forget(write: &mut Write, id: &CardId) -> Result<(), PersonError> {
             }
         }
     }
+    // What was merged into it goes with it, as the person asked.
+    contact::settle_into(write, id).await?;
     contact::remove_card(write, id).await?;
     for address in &held.addresses {
         let_go(write, address).await?;

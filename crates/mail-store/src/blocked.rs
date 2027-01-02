@@ -1,5 +1,7 @@
 //! The blocked senders: the table `blocked_sender`, one list for every account. A change here owes
-//! each account's server its rules ([`crate::owed`]), whose script carries the list.
+//! each account's server its rules ([`crate::owed`]), whose script carries the list. So does a
+//! change to the accounts or their identities while anyone is blocked ([`moved`]): which entries
+//! act depends on the person's own addresses, and an account's script on its being here.
 
 use jiff::Timestamp;
 use mail_domain::SenderPattern;
@@ -16,6 +18,7 @@ mod tests;
 const LIST: &str = include_str!("../sql/blocked/list.sql");
 const ADD: &str = include_str!("../sql/blocked/add.sql");
 const REMOVE: &str = include_str!("../sql/blocked/remove.sql");
+const FOOTING: &str = include_str!("../sql/blocked/footing.sql");
 
 /// What [`add`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +69,29 @@ pub async fn remove(write: &mut Write, pattern: &SenderPattern) -> Result<(), St
         .execute(write.connection())
         .await?;
     if done.rows_affected() > 0 {
+        changed(write).await?;
+    }
+    Ok(())
+}
+
+/// What the accounts' scripts stand on: every account with its address and incoming server, and
+/// every identity's address. Empty while nobody is blocked.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Footing(Vec<(String, String)>);
+
+/// The [`Footing`] as it is, read before a write to the accounts or identities.
+pub(crate) async fn footing(write: &mut Write) -> Result<Footing, StoreError> {
+    let rows = sqlx::query(FOOTING).fetch_all(write.connection()).await?;
+    let mut footing = Vec::with_capacity(rows.len());
+    for row in &rows {
+        footing.push((row.try_get("account")?, row.try_get("part")?));
+    }
+    Ok(Footing(footing))
+}
+
+/// Owes every account its rules when a write has moved the [`Footing`] from `before`.
+pub(crate) async fn moved(write: &mut Write, before: Footing) -> Result<(), StoreError> {
+    if footing(write).await? != before {
         changed(write).await?;
     }
     Ok(())

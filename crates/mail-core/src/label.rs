@@ -8,13 +8,13 @@
 use jiff::Timestamp;
 use mail_domain::folder::Refusal as FolderRefusal;
 use mail_domain::{
-    AccountId, Change, ChangeId, FolderWork, Label, LabelId, LabelOrigin, Membership, Patch,
-    ProtoOp, RemoteIntent, RuleAction, ServerLabels, ThreadId, label_keyword,
+    AccountId, Change, ChangeId, FolderWork, Label, LabelId, Membership, Patch, ProtoOp,
+    RemoteIntent, RuleAction, ServerLabels, ThreadId, label_keyword,
 };
 use mail_logic::accounts::Accounts;
 use mail_logic::follow::actions_renamed;
 use mail_store::outbox::{self, Queued};
-use mail_store::{Store, StoreError, Write, account, folder, label, rule};
+use mail_store::{Reads, Store, StoreError, Write, account, folder, label, rule};
 
 /// Why a label was not renamed or deleted. Nothing has changed.
 #[derive(Debug)]
@@ -25,7 +25,8 @@ pub enum Refusal {
     Blank,
     /// The account has this other label, which the new name would be taken for.
     Taken(String),
-    /// The label is a folder, which is deleted as one: deleting it here would take its mail.
+    /// The label is a folder on the server. Deleting that folder would take from this computer
+    /// the mail held nowhere else that is fetched, so it is not done from here.
     IsFolder(String),
     /// The folder the label is could not be renamed.
     Folder(FolderRefusal),
@@ -50,17 +51,19 @@ pub struct Carried {
 pub async fn carried(store: &Store, id: LabelId) -> Result<Carried, Refusal> {
     let mut read = store.read().await?;
     let had = label::get(&mut read, id).await?.ok_or(Refusal::Unknown)?;
+    // Refused before the question, not after it.
+    let server = labels_on_server(&mut read, &had.account).await?;
+    if is_folder(&mut read, &had, server).await? {
+        return Err(Refusal::IsFolder(had.name));
+    }
     let conversations: Vec<ThreadId> = label::threads(&mut read, id).await?;
     let rules = rule::list(&mut read, &had.account)
         .await?
         .iter()
         .filter(|rule| {
-            rule.actions.iter().any(|action| {
-                matches!(
-                    action,
-                    RuleAction::Label(name) | RuleAction::File(name) if *name == had.name
-                )
-            })
+            rule.actions
+                .iter()
+                .any(|action| matches!(action, RuleAction::Label(name) if *name == had.name))
         })
         .count();
     Ok(Carried {
@@ -87,17 +90,6 @@ pub async fn rename(
         return Ok(());
     }
     let server = labels_on_server(&mut write, &had.account).await?;
-    if is_folder(&mut write, &had, server).await? {
-        drop(write);
-        let work = FolderWork::Rename {
-            from: had.name,
-            to: name.to_owned(),
-        };
-        return crate::folder::change(store, accounts, had.account, work, now)
-            .await
-            .map(|_| ())
-            .map_err(Refusal::Folder);
-    }
     let taken = label::list(&mut write, &had.account)
         .await?
         .into_iter()
@@ -108,6 +100,17 @@ pub async fn rename(
         });
     if let Some(other) = taken {
         return Err(Refusal::Taken(other.name));
+    }
+    if is_folder(&mut write, &had, server).await? {
+        drop(write);
+        let work = FolderWork::Rename {
+            from: had.name,
+            to: name.to_owned(),
+        };
+        return crate::folder::change(store, accounts, had.account, work, now)
+            .await
+            .map(|_| ())
+            .map_err(Refusal::Folder);
     }
     label::rename(&mut write, id, name).await?;
     rewrite_rules(&mut write, &had.account, &had.name, name).await?;
@@ -162,25 +165,26 @@ fn patch(changes: Vec<Change>) -> Patch {
 }
 
 async fn labels_on_server(
-    write: &mut Write,
+    reads: &mut impl Reads,
     account: &AccountId,
 ) -> Result<ServerLabels, StoreError> {
-    Ok(account::caps(write, account)
+    Ok(account::caps(reads, account)
         .await?
         // Nothing is known before the first connection, and nothing is assumed.
         .map_or(ServerLabels::LocalOnly, |caps| caps.labels))
 }
 
-/// Whether the label is a mailbox seen as a label, as Gmail's are.
+/// Whether the label is a mailbox seen as a label, as Gmail's are: the server lists a folder of
+/// its name, whoever made the label.
 async fn is_folder(
-    write: &mut Write,
+    reads: &mut impl Reads,
     had: &Label,
     server: ServerLabels,
 ) -> Result<bool, StoreError> {
-    if server != ServerLabels::Supported || had.origin != LabelOrigin::Provider {
+    if server != ServerLabels::Supported {
         return Ok(false);
     }
-    Ok(folder::list(write, &had.account)
+    Ok(folder::list(reads, &had.account)
         .await?
         .iter()
         .any(|stored| stored.folder.path == had.name))
@@ -193,7 +197,8 @@ fn same_keyword(a: &str, b: &str) -> bool {
     }
 }
 
-/// The rules that put the label `from` on mail, naming it `to`.
+/// The rules that put the label `from` on mail, naming it `to`. A rule that files into a folder
+/// of that name names the folder, which this does not rename.
 async fn rewrite_rules(
     write: &mut Write,
     account: &AccountId,
@@ -202,7 +207,7 @@ async fn rewrite_rules(
 ) -> Result<(), StoreError> {
     let renamed = |name: &str| (name == from).then(|| to.to_owned());
     for mut one in rule::list(write, account).await? {
-        if let Some(actions) = actions_renamed(&one.actions, &renamed, &renamed) {
+        if let Some(actions) = actions_renamed(&one.actions, &renamed, &|_| None) {
             one.actions = actions;
             rule::put(write, &one).await?;
         }
@@ -257,7 +262,9 @@ async fn retell(write: &mut Write, had: &Label, now: Timestamp) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mail_domain::RemoteRef;
+    use mail_domain::{
+        AfterMatch, Filter, Ingest, MailboxRef, RemoteRef, Rule, RuleId, RuleState, UidValidity,
+    };
     use mail_store::testing::{self as seed, at, id};
 
     /// An account whose server keeps labels as keywords, with one labelled message on it.
@@ -341,5 +348,146 @@ mod tests {
             queued(&store, &ada).await,
             [(Vec::new(), vec!["Travel".to_owned()])]
         );
+    }
+
+    async fn rule_doing(store: &Store, ada: &AccountId, actions: Vec<RuleAction>) {
+        let one = Rule {
+            id: RuleId::generate(),
+            account: ada.clone(),
+            name: "trips".to_owned(),
+            position: 0,
+            state: RuleState::Enabled,
+            filter: Filter::All,
+            actions,
+            after: AfterMatch::Continue,
+            made: at(1_000),
+            reply_days: 4,
+        };
+        let mut write = store.write().await.unwrap();
+        rule::put(&mut write, &one).await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    async fn actions(store: &Store, ada: &AccountId) -> Vec<RuleAction> {
+        let mut read = store.read().await.unwrap();
+        rule::list(&mut read, ada).await.unwrap().remove(0).actions
+    }
+
+    #[tokio::test]
+    async fn a_folder_of_the_label_s_name_is_not_renamed_with_it() {
+        let (_folder, store, ada, travel) = labelled().await;
+        seed::folders(&store, &ada, &["Travel"]).await;
+        let both = |label: &str| {
+            vec![
+                RuleAction::Label(label.to_owned()),
+                RuleAction::File("Travel".to_owned()),
+            ]
+        };
+        rule_doing(&store, &ada, both("Travel")).await;
+        assert_eq!(carried(&store, travel).await.unwrap().rules, 1);
+        rename(&store, &Accounts::fixture([]), travel, "Trips", at(1_000))
+            .await
+            .unwrap();
+        assert_eq!(actions(&store, &ada).await, both("Trips"));
+        a_file_rule_is_not_counted(&store, &ada).await;
+    }
+
+    /// A rule that only files into the folder is no rule of the label's.
+    async fn a_file_rule_is_not_counted(store: &Store, ada: &AccountId) {
+        let mut read = store.read().await.unwrap();
+        let mut one = rule::list(&mut read, ada).await.unwrap().remove(0);
+        drop(read);
+        one.actions = vec![RuleAction::File("Work".to_owned())];
+        let mut write = store.write().await.unwrap();
+        rule::put(&mut write, &one).await.unwrap();
+        let work = label::by_name(&mut write, ada, "Work")
+            .await
+            .unwrap()
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(carried(store, work.id).await.unwrap().rules, 0);
+    }
+
+    #[tokio::test]
+    async fn a_label_made_here_that_the_server_lists_as_a_folder_is_one() {
+        let (_folder, store, ada, travel) = labelled().await;
+        let mut caps = seed::caps();
+        caps.labels = ServerLabels::Supported;
+        seed::set_caps(&store, &ada, &caps).await;
+        seed::folders(&store, &ada, &["Travel"]).await;
+        let refused = carried(&store, travel).await;
+        assert!(matches!(refused, Err(Refusal::IsFolder(_))), "{refused:?}");
+        let refused = delete(&store, travel, at(1_000)).await;
+        assert!(matches!(refused, Err(Refusal::IsFolder(_))), "{refused:?}");
+        // The folder's rename moves it.
+        let mut write = store.write().await.unwrap();
+        folder::rename(&mut write, &ada, "Travel", "Trips", Some('/'))
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let mut read = store.read().await.unwrap();
+        let kept = label::get(&mut read, travel).await.unwrap().unwrap();
+        assert_eq!(kept.name, "Trips");
+    }
+
+    /// What the server says of the one message, read before it has had a queued change.
+    async fn listed(store: &Store, ada: &AccountId, names: &[&str]) {
+        let said = Ingest {
+            mailbox: MailboxRef {
+                account: ada.clone(),
+                path: "INBOX".to_owned(),
+            },
+            validity: UidValidity::Same,
+            cursor: None,
+            messages: Vec::new(),
+            flags: Vec::new(),
+            labels: Vec::new(),
+            label_names: vec![(
+                RemoteRef::Imap {
+                    mailbox: "INBOX".to_owned(),
+                    uidvalidity: 1,
+                    uid: 1,
+                },
+                names.iter().map(|name| (*name).to_owned()).collect(),
+            )],
+            flag_colors: Vec::new(),
+            reply_marks: Vec::new(),
+            provider_threads: Vec::new(),
+            gone: Vec::new(),
+        };
+        crate::write::ingest(store, ada, said, &[], at(3_000))
+            .await
+            .unwrap();
+    }
+
+    async fn names(store: &Store, ada: &AccountId) -> Vec<String> {
+        let mut read = store.read().await.unwrap();
+        let mut names: Vec<String> = label::list(&mut read, ada)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|label| label.name)
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_name_a_queued_change_is_taking_off_is_not_made_a_label_again() {
+        let (_folder, store, ada, travel) = labelled().await;
+        let accounts = Accounts::fixture([]);
+        rename(&store, &accounts, travel, "Trips", at(1_000))
+            .await
+            .unwrap();
+        listed(&store, &ada, &["Travel"]).await;
+        assert_eq!(names(&store, &ada).await, ["Trips", "Work"]);
+        let mut read = store.read().await.unwrap();
+        assert_eq!(label::messages(&mut read, travel).await.unwrap().len(), 1);
+        drop(read);
+
+        // Nor after a delete, whose name is gone from here altogether.
+        delete(&store, travel, at(2_000)).await.unwrap();
+        listed(&store, &ada, &["Travel", "Trips"]).await;
+        assert_eq!(names(&store, &ada).await, ["Work"]);
     }
 }

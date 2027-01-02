@@ -465,7 +465,9 @@ pub fn label_exists(name: &str) -> String {
 }
 
 pub fn label_is_folder(name: &str) -> String {
-    format!("“{name}” is a folder. Delete it under Folders.")
+    format!(
+        "“{name}” is also a folder on the server. Delete it in your webmail, which keeps the mail."
+    )
 }
 
 /// A label that was gone by the time it was changed.

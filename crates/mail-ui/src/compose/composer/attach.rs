@@ -340,6 +340,7 @@ fn cleared(page: &mut Page) {
 ///
 /// [`detach_file`]: mail_core::client::Compose::detach_file
 pub(super) fn remove(mut page: Signal<Page>, file: Carried, copies: usize) {
+    page.write().let_go(&file);
     spawn(async move {
         let client = mail_ui_kit::live::client();
         let draft = page.peek().draft;

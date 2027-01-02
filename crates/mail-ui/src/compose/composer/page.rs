@@ -10,8 +10,8 @@ use jiff::{Timestamp, tz::TimeZone};
 use mail_domain::AccountId;
 use mail_domain::EmailAddress;
 use mail_domain::{
-    Address, BlobHash, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest,
-    SignatureId,
+    Address, BlobHash, DeliveryReport, Draft, DraftId, IdentityId, PendingAttachment, Priority,
+    ReceiptRequest, SignatureId,
 };
 use mail_logic::compose::Myself;
 use mail_logic::picture::PictureSize;
@@ -375,6 +375,24 @@ pub struct Held {
     pub bytes: Arc<[u8]>,
 }
 
+/// Files that came with one edit of the body, a template's: on the draft while the edit stands,
+/// off it while the edit is undone. The tag of the edit is where this is in [`Page::brought`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brought {
+    /// As the strip lists them.
+    pub listed: Vec<Carried>,
+    /// As the draft holds them, pictures in the body among them.
+    pub parts: Vec<PendingAttachment>,
+}
+
+/// Whether two parts of a draft are the same one: a picture by its id, a file by bytes and name.
+fn same_part(one: &PendingAttachment, other: &PendingAttachment) -> bool {
+    match &one.cid {
+        Some(cid) => other.cid.as_ref() == Some(cid),
+        None => other.cid.is_none() && one.blob == other.blob && one.name == other.name,
+    }
+}
+
 /// The composer page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
@@ -397,6 +415,8 @@ pub struct Page {
     /// Where Settings puts a copy to the person on a message as it starts, so that one address
     /// there is not something they wrote.
     pub copied: Option<Myself>,
+    /// What edits of the body brought with them, for undo and redo to take off and put back.
+    pub brought: Vec<Brought>,
     pub subject: String,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
@@ -512,6 +532,7 @@ impl Page {
             signable: false,
             signed_as: Vec::new(),
             copied: None,
+            brought: Vec::new(),
             subject: draft.subject.clone(),
             to: draft.to.iter().map(person).collect(),
             cc_row: shown(&cc),
@@ -585,7 +606,19 @@ impl Page {
     pub fn apply_to(&self, base: &Draft, now: Timestamp) -> Draft {
         let doc = &self.session.doc;
         let (openpgp, smime) = self.protection.fields();
+        let mut attachments = base.attachments.clone();
+        for (tag, brought) in self.brought.iter().enumerate() {
+            for part in &brought.parts {
+                let had = attachments.iter().any(|had| same_part(had, part));
+                if !self.session.log.holds(tag) {
+                    attachments.retain(|had| !same_part(had, part));
+                } else if !had {
+                    attachments.push(part.clone());
+                }
+            }
+        }
         Draft {
+            attachments,
             to: self.to.iter().filter_map(address).collect(),
             cc: self.cc.iter().filter_map(address).collect(),
             bcc: self.bcc.iter().filter_map(address).collect(),
@@ -604,6 +637,39 @@ impl Page {
             smime,
             updated: now,
             ..base.clone()
+        }
+    }
+
+    /// After an edit, an undo or a redo: list the files of the edits that stand, and no others.
+    pub fn follow_history(&mut self) {
+        let mut changed = false;
+        for (tag, brought) in self.brought.iter().enumerate() {
+            let stands = self.session.log.holds(tag);
+            for file in &brought.listed {
+                let at = self.attached.iter().position(|had| had == file);
+                match (stands, at) {
+                    (true, None) => self.attached.push(file.clone()),
+                    (false, Some(at)) => {
+                        self.attached.remove(at);
+                    }
+                    (true, Some(_)) | (false, None) => continue,
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.touch();
+            self.recheck_warning();
+        }
+    }
+
+    /// `file` was taken off by hand: no undo or redo brings it back.
+    pub fn let_go(&mut self, file: &Carried) {
+        for brought in &mut self.brought {
+            brought.listed.retain(|had| had != file);
+            brought
+                .parts
+                .retain(|part| part.blob != file.blob || part.name != file.name);
         }
     }
 

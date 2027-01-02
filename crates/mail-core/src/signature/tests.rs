@@ -489,3 +489,93 @@ async fn a_draft_signed_with_a_picture_carries_it_and_its_text_says_nothing_of_i
         }
     }
 }
+
+/// The message format decides whether a signature's picture makes a reply or a forward HTML:
+/// plain stays plain, and a reply that answers in kind follows the original.
+#[tokio::test]
+async fn a_pictured_signature_leaves_the_format_to_the_setting() {
+    use mail_logic::compose::{Replies, Writing, Written};
+    let (_dir, store, plain, here, _) = two_accounts().await;
+    let work = &signatures_of(&store, here).await[0];
+    let (doc, picture) = pictured("Ada at Work", b"not really a png");
+    write(&store, work.id, &doc, std::slice::from_ref(&picture))
+        .await
+        .unwrap();
+    let thread = testing::bare_thread(&store, &account()).await;
+    let mut record = testing::record(&account(), thread, 1);
+    record.body = mail_store::message::Body::Whole {
+        raw: testing::put_blob(
+            &store,
+            b"Subject: Rich\r\nContent-Type: text/html\r\n\r\n<p><b>hello</b></p>\r\n",
+        )
+        .await,
+        text: Some("hello\r\n".to_owned()),
+    };
+    let rich = record.id;
+    testing::put(&store, &[record]).await;
+
+    // (what is answered, the format chosen, whether replies answer in kind, HTML expected)
+    for (answered, format, replies, html) in [
+        (plain, Written::Plain, Replies::AsChosen, false),
+        (rich, Written::Plain, Replies::AsChosen, false),
+        (plain, Written::Plain, Replies::AsOriginal, false),
+        (rich, Written::Plain, Replies::AsOriginal, true),
+        (plain, Written::Rich, Replies::AsOriginal, false),
+        (rich, Written::Rich, Replies::AsOriginal, true),
+        (plain, Written::Rich, Replies::AsChosen, true),
+    ] {
+        let writing = Writing {
+            format,
+            replies,
+            ..Writing::PLAIN
+        };
+        let draft = mail_store::in_write!(store, |write| draft_answer_in(
+            &mut write,
+            answered,
+            Saying {
+                to: Answer::Scope(ReplyScope::Sender),
+                quote: Quote::Whole,
+                body: "",
+            },
+            at(1),
+            &jiff::tz::TimeZone::system(),
+            &writing,
+        )
+        .await
+        .unwrap());
+        // What is stored carries the pictures.
+        let draft = stored_draft(&store, draft.id).await;
+        let case = format!("{format:?} {replies:?} answered rich: {}", answered == rich);
+        assert_eq!(draft.html.is_some(), html, "{case}");
+        assert_eq!(!draft.attachments.is_empty(), html, "{case}");
+    }
+
+    // A forward answers nothing, so the setting alone says.
+    for (forwarded, format) in [
+        (plain, Written::Plain),
+        (rich, Written::Plain),
+        (plain, Written::Rich),
+    ] {
+        let writing = Writing {
+            format,
+            forwards: mail_logic::compose::Forwards::AsText,
+            ..Writing::PLAIN
+        };
+        let draft = mail_store::in_write!(store, |write| crate::compose::draft_forward(
+            &mut write,
+            forwarded,
+            &[],
+            "",
+            at(1),
+            &writing,
+        )
+        .await
+        .unwrap());
+        assert_eq!(
+            draft.html.is_some(),
+            format == Written::Rich,
+            "{format:?} forwarded rich: {}",
+            forwarded == rich
+        );
+    }
+}
