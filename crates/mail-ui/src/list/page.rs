@@ -140,6 +140,8 @@ pub enum More {
     LabelChips,
     /// Fetch what the list shows.
     Sync,
+    /// History's: ask whether to forget all of it.
+    ClearHistory,
 }
 
 fn check(on: bool) -> Check {
@@ -232,14 +234,22 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side: mail_ui_kit::side::Side
             false => Availability::Enabled,
         };
         let group = (!shown.lists_history()).then(|| shown.page_group());
-        more_items(
+        let mut rows = more_items(
             group,
             dated,
             organise,
             shown.snippets,
             shown.label_chips,
             sync,
-        )
+        );
+        if shown.lists_history() {
+            rows.push(MenuItem::Separator);
+            rows.push(MenuItem::new(
+                More::ClearHistory,
+                copy::menus::CLEAR_HISTORY,
+            ));
+        }
+        rows
     } else {
         Vec::new()
     };
@@ -306,6 +316,10 @@ pub fn ListMore(shell: Signal<Shell>, syncs: bool, side: mail_ui_kit::side::Side
                             written.label_chips
                         };
                         kept(|window| window.label_chips = label_chips);
+                    }
+                    More::ClearHistory => {
+                        shell.write().page_menu = PageMenu::Closed;
+                        mail_ui_kit::history::ask_clear(shell);
                     }
                     More::Sync => {
                         shell.write().page_menu = PageMenu::Closed;

@@ -59,6 +59,13 @@ First public release.
 - A message is drawn dark in a dark window, by the colours it came with; a setting, or the reader's
   ⋯ menu for one message, keeps it light.
 - Threaded conversations, folders and labels, stars, archive, pin, and undo for most actions.
+- A message's own menu replies to it, forwards it, prints it or moves it alone to Trash. A message
+  moved to Trash leaves its conversation, and is read in Trash.
+- History can be cleared, or one conversation removed from it.
+- Labels are renamed and deleted from their menu in the sidebar, or with `mailo label rename` and
+  `mailo label delete`. Deleting a label deletes no mail.
+- Move To… in a folder's menu puts it under another folder or at the top level.
+- A person and a saved view are added to a Space's Favourites, and removed, from their menus.
 - A message you replied to or forwarded is marked so. IMAP and JMAP accounts share the mark with
   your other mail programs; POP3 and Microsoft accounts keep it on this computer.
 - Small marks say how a conversation stands, and what each means when the pointer rests on it: a
@@ -126,7 +133,9 @@ First public release.
 ### Search and rules
 
 - The Filter menu sorts a place or a search, by best match too, and narrows it to unread, starred,
-  mail with attachments, a span of dates, one account or one mailbox.
+  mail with attachments, a flag colour, a span of dates, one account or one mailbox.
+- `is:muted` finds the conversations you muted, and `flag:red`, or another colour, those flagged
+  in that colour.
 - Search… on an account, a place, a label, a person or words selected in a message opens search
   with it already typed.
 - Full-text search over the local store, with server-side search where the protocol has it,

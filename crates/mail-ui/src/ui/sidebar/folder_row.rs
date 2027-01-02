@@ -11,7 +11,7 @@ use mail_domain::AccountId;
 use mail_domain::{Filter, FolderError, FolderWork, Holds, MailboxRef, NonEmpty, Subscription};
 use mail_ui_kit::common::tagged;
 use mail_ui_kit::fetching;
-use mail_ui_kit::menu::Floating;
+use mail_ui_kit::menu::{Floating, MenuItem};
 use mail_ui_kit::move_to;
 use mail_ui_kit::view::{Source, folder_of};
 use mail_ui_model::copy;
@@ -115,7 +115,7 @@ pub(super) fn FolderRow(
             note.account == account && note.path.as_deref() == Some(&spot.path)
         });
     let showing_below = naming_here || said_here;
-    let items = actions(&node);
+    let items = actions(&node, delimiter);
     let closing = spot.clone();
     let rename_spot = spot.clone();
     // The row itself: the menu and its confirmation hang from it.
@@ -191,6 +191,33 @@ pub(super) fn FolderRow(
                 on_close: move |_| close(open, |now| matches!(now, Open::Actions(at) if *at == closing)),
             }
         },
+        Open::Moving { spot: at, homes } if at == spot => {
+            let items: Vec<MenuItem> = homes
+                .iter()
+                .enumerate()
+                .map(|(index, home)| {
+                    let words = home.as_deref().unwrap_or(copy::menus::TOP_LEVEL);
+                    super::folder_parts::item(&index.to_string(), Icon::Folder, words, None)
+                })
+                .collect();
+            let account = account.clone();
+            let from = at.path.clone();
+            rsx! {
+                Floating {
+                    anchor: row_ref(),
+                    title: name.clone(),
+                    items,
+                    on_pick: move |key: String| {
+                        let picked = key.parse::<usize>().ok().and_then(|at| homes.get(at));
+                        let (Some(home), Some(delimiter)) = (picked, delimiter) else { return };
+                        let to = super::folder_act::moved_path(&from, home.as_deref(), delimiter);
+                        let work = FolderWork::Rename { from: from.clone(), to };
+                        run(wires, account.clone(), Some(from.clone()), work, Some(delimiter));
+                    },
+                    on_close: move |_| close(open, |now| matches!(now, Open::Moving { .. })),
+                }
+            }
+        }
         _ => rsx! {},
     };
     let outline = if parent || showing_below {
@@ -305,6 +332,21 @@ fn pick(wires: Wires, key: &str, account: AccountId, path: String, delimiter: Op
             let text = super::folder_act::leaf(&path, delimiter).to_owned();
             // The field in the name's place takes the keyboard as it mounts, its text selected.
             open.set(Open::Renaming { spot, text });
+        }
+        "move" => {
+            let Some(delimiter) = delimiter else { return };
+            spawn(async move {
+                let client = mail_ui_kit::live::client();
+                match client.folder().destinations(account.clone()).await {
+                    Ok(folders) => {
+                        let paths: Vec<String> =
+                            folders.into_iter().map(|folder| folder.path).collect();
+                        let homes = super::folder_act::new_homes(&paths, &path, delimiter);
+                        open.set(Open::Moving { spot, homes });
+                    }
+                    Err(why) => log::warn!("the folders could not be read: {why}"),
+                }
+            });
         }
         "follow" | "unfollow" => {
             let subscription = if key == "follow" {

@@ -150,8 +150,9 @@ fn offered(
     person: &Person,
     has_card: bool,
     shell: Option<&mail_ui_kit::view::Shell>,
+    space: Option<&mail_ui_kit::space::Mail>,
 ) -> Vec<MenuItem> {
-    let mut rows = mail_ui_kit::person::rows(person, has_card, shell);
+    let mut rows = mail_ui_kit::person::rows(person, has_card, shell, space);
     let card = rows
         .iter()
         .position(|row| row.key == Act::Card.key())
@@ -198,11 +199,15 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
         }
     });
     let has_card = (*carded.read()).unwrap_or(false);
+    let spaces = try_use_context::<mail_ui_kit::space::Handle>();
     let items = if open {
         offered(
             &person,
             has_card,
             marking.map(|marking| marking.shell.read().clone()).as_ref(),
+            spaces
+                .map(|handle| handle.spaces().read().current().payload.clone())
+                .as_ref(),
         )
     } else {
         Vec::new()

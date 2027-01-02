@@ -55,6 +55,21 @@ pub async fn messages(reads: &mut impl Reads, id: LabelId) -> Result<Vec<Message
         .collect()
 }
 
+/// The conversations with a message that carries this label.
+pub async fn threads(reads: &mut impl Reads, id: LabelId) -> Result<Vec<ThreadId>, StoreError> {
+    let rows = sqlx::query(THREADS_OF)
+        .bind(codec::id_blob(id.as_uuid()))
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            codec::id_from(&row.try_get::<Vec<u8>, _>("thread")?)
+                .map(ThreadId::from_uuid)
+                .map_err(unreadable("thread label"))
+        })
+        .collect()
+}
+
 /// The names of those of `ids` that are labels of `account`, by id: what the server is told a
 /// label is. An id that names no label of the account has no entry.
 pub(crate) async fn names(

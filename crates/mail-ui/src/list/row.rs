@@ -134,6 +134,13 @@ pub fn ListRow(
             .with_image(MenuImage::Icon(mail_ui_kit::vip::GLYPH)),
         );
     }
+    if matches!(listed, Listed::Opened(..)) {
+        menu_rows.push(DsMenuItem::Separator);
+        menu_rows.push(
+            DsMenuItem::new(Pick::Forget, copy::menus::REMOVE_FROM_HISTORY)
+                .with_image(MenuImage::Icon(Icon::X)),
+        );
+    }
     let dragged = motion().is_some_and(|state| {
         matches!(*state.drag.read(), drag::Drag::Live { on: dragged, .. } if Some(dragged) == on)
     });
@@ -314,6 +321,9 @@ pub fn ListRow(
                                     let marking = mail_ui_kit::vip::Marking { shell };
                                     mail_ui_kit::vip::set(marking, email, name.as_deref(), mark);
                                 }
+                            }
+                            (Pick::Forget, Some(on), _) => {
+                                mail_ui_kit::history::remove(on.thread());
                             }
                             // A refusal is said in the toast; the message stays as it was.
                             (Pick::CancelSending, _, Some(draft)) => {

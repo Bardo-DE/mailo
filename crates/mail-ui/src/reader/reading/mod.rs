@@ -34,6 +34,7 @@ use mail_core::client::query::{Conversation, Messages};
 use mail_domain::*;
 use mail_logic::reader::{Drawing, FrameBody, Tone};
 use mail_ui_kit::cache::{use_frames, use_looks};
+use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::provider_chip::AccountMark;
 use mail_ui_kit::style as shared;
@@ -497,11 +498,16 @@ pub fn Reader(
     // and its cache entry are already per message and keyed by the policy (`cache`), and the
     // Original frames' consent lists each message's fetches apart (`ui/original`), so nothing
     // has to be shared between messages that would let one's allowance reach another.
+    // Where the conversation is read from: a message in Trash is drawn there, and left out elsewhere.
+    let from = mail_ui_kit::bin::filed_shown(&shell.read());
     let mut shown: Vec<(Message, Option<Arc<FrameBody>>, bool, bool)> = loaded
         .messages
         .iter()
         .rev()
-        .filter(|message| only.is_none_or(|alone| alone == message.id))
+        .filter(|message| match only {
+            Some(alone) => alone == message.id,
+            None => mail_logic::conversation::shown_in(message, &loaded.messages, from),
+        })
         .cloned()
         .map(|message| {
             // A body decrypted without proof it is unchanged never loads remote content, and is
@@ -958,6 +964,7 @@ pub fn Reader(
             }
             if let Some(asked) = message_menu() {
                 MessageMenu {
+                    trash: trashes(&loaded.messages, thread, only, asked.message),
                     reportable: loaded.messages.iter().any(|message| {
                         message.id == asked.message
                             && !matches!(message.mailbox, MailboxRole::Sent | MailboxRole::Drafts)
@@ -1157,13 +1164,38 @@ struct MessageAsked {
     at: Point,
 }
 
+/// What Move to Trash on `message` of `messages` moves: that message, or the conversation when
+/// there is nothing of it left elsewhere, so that it leaves the list as a conversation does.
+/// `None` for one already there. `only` is the message the reader shows alone.
+fn trashes(
+    messages: &[Message],
+    thread: ThreadId,
+    only: Option<MessageId>,
+    message: MessageId,
+) -> Option<On> {
+    let asked = messages.iter().find(|held| held.id == message)?;
+    if asked.mailbox == MailboxRole::Trash {
+        return None;
+    }
+    let last = messages
+        .iter()
+        .all(|held| held.id == message || held.mailbox == MailboxRole::Trash);
+    Some(match only {
+        None if last => On::Conversation(thread),
+        Some(_) | None => On::Message(thread, message),
+    })
+}
+
 /// Copy and Search… (for the words selected: on the clipboard as ⌘C would put them, and in the
-/// search panel), Show All
-/// Headers and View Source, at the pointer, for the message a right click was on.
+/// search panel), Reply, Reply All, Forward, Move to Trash, Print…, Show All
+/// Headers and View Source, at the pointer, for the message a right click was on. Each acts on
+/// that message.
 #[component]
 fn MessageMenu(
     asked: MessageAsked,
     thread: ThreadId,
+    /// What Move to Trash moves, when the message is not there already.
+    trash: Option<On>,
     /// Whether the message is someone else's, which Report Phishing is offered on.
     reportable: bool,
     open: Signal<Option<MessageAsked>>,
@@ -1189,7 +1221,13 @@ fn MessageMenu(
             placed: Some(placed),
             title: String::new(),
             items: keys.with_keymap(|keymap| {
-                message_items(keymap, text.as_deref(), question.is_some(), reportable)
+                message_items(
+                    keymap,
+                    text.as_deref(),
+                    trash.is_some(),
+                    question.is_some(),
+                    reportable,
+                )
             }),
             on_pick: move |key: String| {
                 open.set(None);
@@ -1210,6 +1248,23 @@ fn MessageMenu(
                         }
                         return;
                     }
+                    REPLY => return compose_on_message(shell, thread, message, Composes::Reply(ReplyScope::Sender)),
+                    REPLY_ALL => return compose_on_message(shell, thread, message, Composes::Reply(ReplyScope::All)),
+                    FORWARD => return compose_on_message(shell, thread, message, Composes::Forward),
+                    TRASH => {
+                        if let Some(on) = trash {
+                            mail_ui_kit::motion::act(&mail_ui_kit::live::client(), shell, on, Op::Trash);
+                        }
+                        return;
+                    }
+                    PRINT => {
+                        crate::reader::print::print(crate::reader::print::Job {
+                            thread,
+                            pages: mail_logic::reader::Pages::Flow,
+                            only: Some(message),
+                        });
+                        return;
+                    }
                     SHOW_HEADERS => Raw::Headers,
                     VIEW_SOURCE => Raw::Source,
                     REPORT_PHISHING => {
@@ -1226,7 +1281,22 @@ fn MessageMenu(
     }
 }
 
+/// Open the composer on `message` of `thread`. The task is the window's: the menu that asked is
+/// gone as soon as it was picked.
+fn compose_on_message(shell: Signal<Shell>, thread: ThreadId, message: MessageId, what: Composes) {
+    let client = mail_ui_kit::live::client();
+    let writes = Writes::On(On::Message(thread, message), what);
+    dioxus::core::spawn_forever(async move {
+        open_composer(&client, shell, writes).await;
+    });
+}
+
 const COPY: &str = "copy";
+const REPLY: &str = "reply";
+const REPLY_ALL: &str = "reply-all";
+const FORWARD: &str = "forward";
+const TRASH: &str = "trash";
+const PRINT: &str = "print";
 const SEARCH: &str = "search";
 const SHOW_HEADERS: &str = "show-headers";
 const VIEW_SOURCE: &str = "view-source";
@@ -1237,6 +1307,7 @@ const REPORT_PHISHING: &str = "report-phishing";
 fn message_items(
     keymap: &keymap::Keymap,
     words: Option<&str>,
+    trash: bool,
     receipt: bool,
     report: bool,
 ) -> Vec<mail_ui_kit::menu::MenuItem> {
@@ -1276,8 +1347,21 @@ fn message_items(
             mail_ui_model::copy::menus::REPORT_PHISHING,
         )
     });
+    use mail_ui_model::copy::menus;
+    let writes = [
+        (REPLY, menus::REPLY, Icon::Reply),
+        (REPLY_ALL, menus::REPLY_ALL, Icon::ReplyAll),
+        (FORWARD, menus::FORWARD, Icon::Forward),
+    ]
+    .into_iter()
+    .map(|(key, name, icon)| MenuItem::icon(key, icon, name));
+    let trash = trash.then(|| MenuItem::icon(TRASH, Icon::Trash, menus::MOVE_TO_TRASH));
+    let print = MenuItem::icon(PRINT, Icon::Printer, menus::PRINT);
     copy.into_iter()
         .chain(search)
+        .chain(writes)
+        .chain(trash)
+        .chain(std::iter::once(print))
         .chain(rows)
         .chain(receipt)
         .chain(report)

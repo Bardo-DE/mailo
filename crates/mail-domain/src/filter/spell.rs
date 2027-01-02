@@ -87,6 +87,8 @@ impl Filter {
             Filter::Snoozed => "is:snoozed".to_owned(),
             Filter::SnoozeDue => words.snooze_due.to_owned(),
             Filter::Pinned => "is:pinned".to_owned(),
+            Filter::Muted => "is:muted".to_owned(),
+            Filter::Flag(hue) => format!("flag:{}", hue.as_str()),
             Filter::Larger(bytes) => format!("larger:{}", size(*bytes)),
             Filter::Smaller(bytes) => format!("smaller:{}", size(*bytes)),
             Filter::NewerThan(days) => format!("newer_than:{days}d"),

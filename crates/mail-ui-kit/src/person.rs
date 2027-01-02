@@ -5,6 +5,7 @@
 
 use crate::menu::MenuItem;
 use crate::motion::{Follow, tell};
+use crate::space::{Handle, Mail, Pinned};
 use crate::view::Shell;
 use dioxus::prelude::*;
 use mail_domain::Address;
@@ -51,18 +52,21 @@ pub enum Act {
     MailWith,
     /// Their card in Settings › Contacts, made first when there is none.
     Card,
+    /// Keep them in this Space's Favourites, or let them go.
+    Favourite,
     /// Mark them a VIP, or take the mark off.
     Vip,
 }
 
 impl Act {
     /// Every act, in the order a person's list offers them.
-    pub const ALL: [Act; 6] = [
+    pub const ALL: [Act; 7] = [
         Act::Write,
         Act::Copy,
         Act::Search,
         Act::MailWith,
         Act::Card,
+        Act::Favourite,
         Act::Vip,
     ];
 
@@ -74,6 +78,7 @@ impl Act {
             Act::Search => "person-search",
             Act::MailWith => "person-with",
             Act::Card => "person-card",
+            Act::Favourite => "person-favourite",
             Act::Vip => "person-vip",
         }
     }
@@ -81,6 +86,16 @@ impl Act {
     /// The act a row keyed `key` does.
     pub fn of_key(key: &str) -> Option<Act> {
         Act::ALL.into_iter().find(|act| act.key() == key)
+    }
+}
+
+impl Person {
+    /// Them as a Space's Favourites keep them.
+    pub fn pin(&self) -> Pinned {
+        Pinned::Person {
+            name: self.shown().to_owned(),
+            email: self.address.clone(),
+        }
     }
 }
 
@@ -102,8 +117,13 @@ pub fn mail_with(address: &str) -> String {
 /// The rows for what can be done with `person`, in [`Act::ALL`]'s order. The card's row says Show
 /// Contact Card when `has_card` (a card lists them, [`crate::book::card_of`]), else Add to
 /// Contacts; the VIP row is there only with a `shell` to mark in, and never for the person's own
-/// address.
-pub fn rows(person: &Person, has_card: bool, shell: Option<&Shell>) -> Vec<MenuItem> {
+/// address; the Favourites row only with the `space` on screen to keep them in.
+pub fn rows(
+    person: &Person,
+    has_card: bool,
+    shell: Option<&Shell>,
+    space: Option<&Mail>,
+) -> Vec<MenuItem> {
     let address = person.address.as_str();
     Act::ALL
         .into_iter()
@@ -115,6 +135,14 @@ pub fn rows(person: &Person, has_card: bool, shell: Option<&Shell>) -> Vec<MenuI
                 Act::MailWith => (Icon::Mail, copy::menus::MAIL_WITH),
                 Act::Card if has_card => (Icon::Group, copy::menus::SHOW_CONTACT_CARD),
                 Act::Card => (Icon::Plus, copy::menus::ADD_TO_CONTACTS),
+                Act::Favourite => {
+                    let words = if space?.holds(&person.pin()) {
+                        copy::menus::REMOVE_FROM_FAVOURITES
+                    } else {
+                        copy::menus::ADD_TO_FAVOURITES
+                    };
+                    (Icon::Pin, words)
+                }
                 Act::Vip => {
                     let shell = shell.filter(|shell| crate::vip::markable(shell, address))?;
                     (
@@ -161,6 +189,13 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
             }
         }
         Act::MailWith => search(mail_with(&person.address)),
+        Act::Favourite => {
+            // A Space changes itself alone: the one on screen is the one pinned in.
+            if let Some(handle) = try_consume_context::<Handle>() {
+                let pin = person.pin();
+                handle.apply(handle.current(), |space| space.payload.toggle(pin));
+            }
+        }
         Act::Card => {
             let (address, name) = (person.address.clone(), person.name.clone());
             spawn(async move { show_card(&address, &name).await });
@@ -216,7 +251,7 @@ mod tests {
 
     #[test]
     fn without_a_shell_there_is_no_vip_row_and_without_a_client_no_card() {
-        let keys: Vec<String> = rows(&ada(), false, None)
+        let keys: Vec<String> = rows(&ada(), false, None, None)
             .into_iter()
             .map(|row| row.key)
             .collect();
@@ -224,6 +259,26 @@ mod tests {
             keys,
             [Act::Write, Act::Copy, Act::Search, Act::MailWith, Act::Card]
                 .map(|act| act.key().to_owned())
+        );
+    }
+
+    #[test]
+    fn the_favourites_row_says_which_way_it_goes() {
+        let mut space = crate::space::Mail::default();
+        let said = |space: &crate::space::Mail| {
+            rows(&ada(), false, None, Some(space))
+                .into_iter()
+                .find(|row| row.key == Act::Favourite.key())
+                .map(|row| row.name)
+        };
+        assert_eq!(
+            said(&space).as_deref(),
+            Some(mail_ui_model::copy::menus::ADD_TO_FAVOURITES)
+        );
+        space.toggle(ada().pin());
+        assert_eq!(
+            said(&space).as_deref(),
+            Some(mail_ui_model::copy::menus::REMOVE_FROM_FAVOURITES)
         );
     }
 
@@ -236,13 +291,13 @@ mod tests {
             )],
             ..Default::default()
         };
-        let rows = rows(&ada(), false, Some(&shell));
+        let rows = rows(&ada(), false, Some(&shell), None);
         assert!(rows.iter().all(|row| row.key != Act::Vip.key()));
         let other = Person {
             address: "bob@example.test".to_owned(),
             name: String::new(),
         };
-        let rows = super::rows(&other, false, Some(&shell));
+        let rows = super::rows(&other, false, Some(&shell), None);
         assert_eq!(
             rows.last().map(|row| row.key.as_str()),
             Some(Act::Vip.key())

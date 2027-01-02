@@ -132,6 +132,19 @@ pub fn vacation_saved(subject: &str, runs: &str) -> String {
     format!("Saved: “{subject}”, {runs}")
 }
 
+/// Remove from History, done: its Undo puts it back.
+pub const REMOVED_FROM_HISTORY: &str = "Removed from History";
+/// Clear History, done.
+pub const HISTORY_CLEARED: &str = "History cleared";
+
+/// Move To…, done: the folder, and the one it is in now; `None` at the top level.
+pub fn folder_moved(name: &str, under: Option<&str>) -> String {
+    match under {
+        Some(under) => format!("Moved “{name}” to “{under}”"),
+        None => format!("Moved “{name}” to the top level"),
+    }
+}
+
 /// Delete View, done: its Undo puts it back.
 pub fn view_deleted(name: &str) -> String {
     format!("View “{name}” deleted")

@@ -63,8 +63,9 @@ pub(super) fn rows(
     has_card: bool,
     typed: &str,
     threads: &[ThreadSummary],
+    space: &mail_ui_kit::space::Mail,
 ) -> Vec<MenuItem> {
-    let acts = mail_ui_kit::person::rows(person, has_card, Some(shell))
+    let acts = mail_ui_kit::person::rows(person, has_card, Some(shell), Some(space))
         .into_iter()
         .map(|row| MenuItem {
             group: Some(person.shown().to_owned()),

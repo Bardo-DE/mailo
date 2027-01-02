@@ -278,3 +278,9 @@ pub const SNOOZE: &str = "Snooze";
 pub const REMIND_ME: &str = "Remind Me";
 pub const SEND_LATER: &str = "Send Later";
 pub const CHOOSE: &str = "Choose";
+
+/// The button that clears History, once asked.
+pub const CLEAR_HISTORY: &str = "Clear History";
+
+/// The button that deletes a label, once asked.
+pub const DELETE_LABEL: &str = "Delete Label";

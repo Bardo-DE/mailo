@@ -25,7 +25,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::Client;
 #[cfg(any(test, feature = "testing"))]
 use mail_core::client::html_document::Printed;
-use mail_domain::ThreadId;
+use mail_domain::{MessageId, ThreadId};
 use mail_logic::reader::Pages;
 use mail_ui_kit::motion::{motion, tell_through};
 use std::path::Path;
@@ -34,11 +34,21 @@ pub use native_print::Printer;
 pub use native_print::Sources;
 use native_print::{print_on_paper, saved_bytes};
 
-/// What to print: a conversation, and whether each message starts a page.
+/// What to print: a conversation or one message of it, and whether each message starts a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Job {
     pub thread: ThreadId,
     pub pages: Pages,
+    /// The one message to print; `None` for the whole conversation.
+    pub only: Option<MessageId>,
+}
+
+impl Job {
+    /// The id the document is made of: the message's, or else the conversation's.
+    pub fn id(&self) -> uuid::Uuid {
+        self.only
+            .map_or(*self.thread.as_uuid(), |message| *message.as_uuid())
+    }
 }
 
 /// What ⌘P, or the menu's Print, prints: the open conversation as one flow. With nothing
@@ -47,6 +57,7 @@ pub fn job_for(open: Option<ThreadId>) -> Option<Job> {
     open.map(|thread| Job {
         thread,
         pages: Pages::Flow,
+        only: None,
     })
 }
 
@@ -64,7 +75,7 @@ pub async fn build(
 ) -> Result<Printed, String> {
     client
         .print()
-        .document(*job.thread.as_uuid(), zone, now, job.pages, clock)
+        .document(job.id(), zone, now, job.pages, clock)
         .await
         .map_err(mail_ui_kit::remedy::told)
 }

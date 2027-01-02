@@ -6,12 +6,13 @@
 
 use mail_domain::folder::renamed;
 use mail_domain::{AccountId, Folder, FolderRoles, MailboxRole, SpecialUse};
+use mail_logic::follow::{actions_renamed, filter_moved};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{self, Word, unreadable};
 use crate::transaction::sealed::Sealed;
-use crate::{Areas, Reads, StoreError, Write};
+use crate::{Areas, Reads, StoreError, Write, rule, view};
 
 #[cfg(test)]
 mod tests;
@@ -283,7 +284,8 @@ pub async fn pick_role(
 
 /// Renames the folder at `from` and everything beneath it (beneath is
 /// [`mail_domain::folder::renamed`]'s to say), and the labels the server mirrors them as. Roles
-/// and everything that names a folder by its row stay with it. [`StoreError::NotFound`] when
+/// and everything that names a folder by its row stay with it, and the rules and saved views that
+/// name it by its path or its label's name are rewritten to follow. [`StoreError::NotFound`] when
 /// there is no folder at `from`; [`StoreError::Conflict`] when a name it would take is held.
 pub async fn rename(
     write: &mut Write,
@@ -315,21 +317,60 @@ pub async fn rename(
         .bind(account.as_str())
         .fetch_all(write.connection())
         .await?;
-    let mut relabelled = false;
+    let mut relabelled: Vec<(String, String)> = Vec::new();
     for label in &labels {
         let name: String = label.try_get("name")?;
         if let Some(new) = renamed(&name, from, to, delimiter) {
             sqlx::query(RENAME_LABEL)
-                .bind(new)
+                .bind(&new)
                 .bind(label.try_get::<Vec<u8>, _>("id")?)
                 .execute(write.connection())
                 .await?;
-            relabelled = true;
+            relabelled.push((name, new));
         }
     }
     write.touch(Areas::FOLDERS);
-    if relabelled {
+    if !relabelled.is_empty() {
         write.touch(Areas::LABELS);
+    }
+    follow(write, account, from, to, delimiter, &relabelled).await
+}
+
+/// Rewrites the rules and saved views that name what [`rename`] moved.
+async fn follow(
+    write: &mut Write,
+    account: &AccountId,
+    from: &str,
+    to: &str,
+    delimiter: Option<char>,
+    relabelled: &[(String, String)],
+) -> Result<(), StoreError> {
+    let folder = |path: &str| renamed(path, from, to, delimiter);
+    let label = |name: &str| {
+        relabelled
+            .iter()
+            .find(|(old, _)| old == name)
+            .map(|(_, new)| new.clone())
+    };
+    for mut rule in rule::list(write, account).await? {
+        let actions = actions_renamed(&rule.actions, &label, &folder);
+        let filter = filter_moved(&rule.filter, account, &folder);
+        if actions.is_none() && filter.is_none() {
+            continue;
+        }
+        if let Some(actions) = actions {
+            rule.actions = actions;
+        }
+        if let Some(filter) = filter {
+            rule.filter = filter;
+        }
+        rule::put(write, &rule).await?;
+    }
+    for mut view in view::list(write).await? {
+        if let Some(filter) = filter_moved(&view.filter, account, &folder) {
+            view.filter = filter;
+            view::put(write, &view).await?;
+        }
     }
     Ok(())
 }

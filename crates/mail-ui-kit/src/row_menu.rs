@@ -80,6 +80,8 @@ pub enum Pick {
     /// Add to VIPs or Remove from VIPs, for the conversation's sender: the row's last row, named
     /// by the row, which knows the VIPs ([`crate::vip::menu_words`]).
     Vip,
+    /// Remove from History: a row's last row in History, named by the row.
+    Forget,
     /// Flag ▸: the seven colours and Clear Flag, a submenu ([`flag_rows`]). Never picked itself:
     /// its rows are [`Pressed::Flag`].
     Flags,
@@ -231,6 +233,7 @@ pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str
         Pick::Redirect => menus::REDIRECT,
         Pick::Again => again(summary),
         Pick::Vip => menus::ADD_TO_VIPS,
+        Pick::Forget => menus::REMOVE_FROM_HISTORY,
         Pick::Flags => menus::FLAG,
         Pick::Press(Pressed::Flag(Some(hue))) => menus::hue(hue),
         Pick::Press(Pressed::Flag(None)) => menus::CLEAR_FLAG,
@@ -270,6 +273,7 @@ fn icon(pick: Pick) -> Icon {
         Pick::DeleteDraft => Icon::Trash,
         Pick::CancelSending => Icon::X,
         Pick::Vip => crate::vip::GLYPH,
+        Pick::Forget => Icon::X,
         Pick::Flags | Pick::Press(Pressed::Flag(_)) => Icon::Star,
         Pick::Press(Pressed::MoveTo) => Icon::FolderInput,
         Pick::Press(Pressed::CopyTo) => Icon::Copy,

@@ -155,6 +155,7 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &SyncNow,
     &EmptyTrash,
     &EmptySpam,
+    &ClearHistory,
     &TidyUp,
     &Sidebar,
     &Conversations,
@@ -653,6 +654,28 @@ impl Command for EmptySpam {
 
     fn run(&self, acts: Acts) {
         empty(acts, Bin::Spam);
+    }
+}
+
+/// Forget all of History, once asked.
+#[derive(Debug)]
+pub(in crate::ui) struct ClearHistory;
+
+impl Command for ClearHistory {
+    fn key(&self) -> &'static str {
+        "clear-history"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::CLEAR_HISTORY
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::RotateLeft
+    }
+
+    fn run(&self, acts: Acts) {
+        mail_ui_kit::history::ask_clear(acts.shell);
     }
 }
 

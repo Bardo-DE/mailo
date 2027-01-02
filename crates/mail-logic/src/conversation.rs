@@ -395,9 +395,24 @@ pub fn op_for(kind: OpKind) -> Option<Op> {
 /// Ties break on id so a thread with two messages at the same timestamp — which a bulk import
 /// produces easily — picks the same one every time rather than alternating between renders.
 pub fn reply_target(messages: &[Message]) -> Option<&Message> {
-    messages
-        .iter()
-        .max_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.cmp(&b.id)))
+    let newest = |trashed: bool| {
+        messages
+            .iter()
+            .filter(|message| trashed || message.mailbox != MailboxRole::Trash)
+            .max_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.cmp(&b.id)))
+    };
+    // What was deleted is answered only when nothing else is there.
+    newest(false).or_else(|| newest(true))
+}
+
+/// Whether a conversation of `messages`, read where `place` is listed, shows `message`: one in
+/// Trash is left out, unless Trash is what is listed or nothing of the conversation is elsewhere.
+pub fn shown_in(message: &Message, messages: &[Message], place: Option<MailboxRole>) -> bool {
+    message.mailbox != MailboxRole::Trash
+        || place == Some(MailboxRole::Trash)
+        || messages
+            .iter()
+            .all(|other| other.mailbox == MailboxRole::Trash)
 }
 
 /// A place mail is listed from: a mailbox, a label, a folder or a saved view.
@@ -1001,6 +1016,45 @@ mod tests {
             let got = reply_target(&messages).map(|target| target.subject.as_str());
             assert_eq!(got, want, "{name}");
         }
+    }
+
+    #[test]
+    fn a_message_in_trash_is_shown_only_in_trash_or_when_nothing_else_is() {
+        let filed = |n: i64, mailbox| Message {
+            mailbox,
+            ..message(n)
+        };
+        let mixed = vec![filed(0, MailboxRole::Inbox), filed(100, MailboxRole::Trash)];
+        let binned = vec![filed(0, MailboxRole::Trash)];
+        let cases = [
+            ("left out of the inbox", &mixed, None, vec![true, false]),
+            (
+                "left out of the archive",
+                &mixed,
+                Some(MailboxRole::Archive),
+                vec![true, false],
+            ),
+            (
+                "shown in Trash",
+                &mixed,
+                Some(MailboxRole::Trash),
+                vec![true, true],
+            ),
+            ("all there is", &binned, None, vec![true]),
+        ];
+        for (name, messages, place, want) in cases {
+            let got: Vec<bool> = messages
+                .iter()
+                .map(|message| shown_in(message, messages, place))
+                .collect();
+            assert_eq!(got, want, "{name}");
+        }
+        assert_eq!(
+            reply_target(&mixed).map(|m| m.id),
+            Some(mixed[0].id),
+            "the newest is in Trash"
+        );
+        assert_eq!(reply_target(&binned).map(|m| m.id), Some(binned[0].id));
     }
 
     #[test]

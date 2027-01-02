@@ -156,7 +156,13 @@ fn condition(filter: &Filter, ctx: &JmapCtx<'_>) -> Result<Value, Unsaid> {
             super::named(ctx.labels_named, *label).and_then(|n| ctx.mailboxes.id_for_path(n)),
             "label: (the server lists no mailbox of that name)".to_owned(),
         )?,
-        Filter::Account(_) | Filter::Snoozed | Filter::SnoozeDue | Filter::Pinned | Filter::Vip => {
+        Filter::Account(_)
+        | Filter::Snoozed
+        | Filter::SnoozeDue
+        | Filter::Pinned
+        | Filter::Muted
+        | Filter::Flag(_)
+        | Filter::Vip => {
             return Err(kept_here(filter));
         }
         Filter::Category(_) => {

@@ -119,6 +119,8 @@ pub enum Restore {
     Signature(Signature),
     Template(Box<mail_core::client::template::Deleted>),
     View(View),
+    /// A conversation taken out of History.
+    Opened(mail_logic::history::Opened),
     /// A redirect still in its grace period: Undo withdraws it.
     Redirect(mail_core::client::compose::Redirected),
 }
@@ -140,6 +142,7 @@ impl Restore {
                 Some(Acted { done, .. }) => done.map(|_| ()).map_err(not_put_back),
                 None => Err(copy::errors::NOT_KEPT_CLOSING.to_owned()),
             },
+            Restore::Opened(had) => client.history().put_back(*had).await.map_err(not_put_back),
             Restore::Redirect(redirected) => client
                 .compose()
                 .withdraw_redirect(redirected)

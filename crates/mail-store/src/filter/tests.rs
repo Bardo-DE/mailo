@@ -123,6 +123,7 @@ fn random_record(
     } else {
         Star::Unstarred
     };
+    r.flag = rng.pick(&mail_domain::Hue::ALL);
     r.role = rng.pick(&MailboxRole::ALL);
     r.labels = labels
         .iter()
@@ -290,7 +291,7 @@ async fn build(seed: u64) -> World {
         placing.insert(r.id, place);
     }
 
-    // Snoozes either side of now, pins, and VIPs.
+    // Snoozes either side of now, pins, mutes, and VIPs.
     let mut vips: Vec<EmailAddress> = Vec::new();
     for index in 0..THREADS {
         let snooze = match rng.below(3) {
@@ -306,6 +307,12 @@ async fn build(seed: u64) -> World {
             if thread::exists(&mut w, thread_at(index)).await.unwrap() {
                 thread::set_snooze(&mut w, thread_at(index), snooze).await.unwrap();
                 thread::set_pin(&mut w, thread_at(index), pin).await.unwrap();
+                let mute = if index % 3 == 0 {
+                    mail_domain::Mute::Muted
+                } else {
+                    mail_domain::Mute::Unmuted
+                };
+                thread::set_mute(&mut w, thread_at(index), mute).await.unwrap();
             }
         });
     }
@@ -502,7 +509,7 @@ fn leaf(rng: &mut Rng, world: &World) -> Filter {
         let nanos = [-1i128, 0, 1, 500_000][rng.below(4)];
         Timestamp::from_nanosecond(date.as_nanosecond() + nanos).unwrap()
     };
-    match rng.below(32) {
+    match rng.below(34) {
         0 => Filter::All,
         1 => Filter::Nothing,
         2 => Filter::HasAttachment,
@@ -552,6 +559,8 @@ fn leaf(rng: &mut Rng, world: &World) -> Filter {
         28 => Filter::Category(Category::Promotions),
         29 => Filter::FileName(file_name(rng)),
         30 => Filter::MailingList,
+        31 => Filter::Muted,
+        32 => Filter::Flag(rng.pick(&mail_domain::Hue::ALL)),
         _ => Filter::Text(full_text(rng)),
     }
 }
@@ -624,6 +633,8 @@ async fn a_clause_and_its_negation_split_the_threads_with_no_third_value() {
         Filter::Snoozed,
         Filter::SnoozeDue,
         Filter::Pinned,
+        Filter::Muted,
+        Filter::Flag(mail_domain::Hue::Red),
         Filter::HasAttachment,
         Filter::FileName(FileNameMatch::Extension("pdf".to_owned())),
         Filter::Larger(10),

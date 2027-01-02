@@ -36,7 +36,11 @@ pub fn job_of(thread: ThreadId, choice: PrintChoice) -> Job {
         PrintChoice::Print(pages) => pages,
         PrintChoice::Save => Pages::Flow,
     };
-    Job { thread, pages }
+    Job {
+        thread,
+        pages,
+        only: None,
+    }
 }
 
 fn rows() -> Vec<MenuItem<PrintChoice>> {

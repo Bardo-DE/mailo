@@ -303,7 +303,13 @@ fn key(filter: &Filter, ctx: &ImapCtx<'_>) -> Result<SearchKey, Unsaid> {
                 describe(filter)
             )));
         }
-        Filter::Account(_) | Filter::Snoozed | Filter::SnoozeDue | Filter::Pinned | Filter::Vip => {
+        Filter::Account(_)
+        | Filter::Snoozed
+        | Filter::SnoozeDue
+        | Filter::Pinned
+        | Filter::Muted
+        | Filter::Flag(_)
+        | Filter::Vip => {
             return Err(kept_here(filter));
         }
     })

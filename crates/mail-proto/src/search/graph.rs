@@ -184,6 +184,8 @@ fn kql(filter: &Filter) -> Result<String, Unsaid> {
         | Filter::Snoozed
         | Filter::SnoozeDue
         | Filter::Pinned
+        | Filter::Muted
+        | Filter::Flag(_)
         | Filter::Vip => return Err(kept_here(filter)),
     })
 }

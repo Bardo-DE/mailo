@@ -222,7 +222,8 @@ pub(super) fn panel_rows(
             })
             .collect(),
         BarListing::Person { person, typed } => {
-            super::person::rows(shell, person, reads.has_card, typed, threads)
+            let space = &spaces.current().payload;
+            super::person::rows(shell, person, reads.has_card, typed, threads, space)
         }
         BarListing::Recipient(typed) => super::person::recipients(&reads.recipients, typed),
         BarListing::Search => {

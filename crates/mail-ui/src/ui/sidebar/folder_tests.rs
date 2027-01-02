@@ -82,13 +82,16 @@ fn an_implied_level_keeps_the_full_path_so_it_can_be_acted_on() {
     assert_eq!(nodes[0].path, "Projects");
     assert_eq!(nodes[0].children[0].path, "Projects/2026");
     // Only New Folder Inside makes sense of a name the server never listed.
-    let keys: Vec<String> = actions(&nodes[0]).into_iter().map(|i| i.key).collect();
-    assert_eq!(keys, ["new"]);
-    let keys: Vec<String> = actions(&nodes[0].children[0])
+    let keys: Vec<String> = actions(&nodes[0], Some('/'))
         .into_iter()
         .map(|i| i.key)
         .collect();
-    assert_eq!(keys, ["new", "rename", "unfollow", "delete"]);
+    assert_eq!(keys, ["new"]);
+    let keys: Vec<String> = actions(&nodes[0].children[0], Some('/'))
+        .into_iter()
+        .map(|i| i.key)
+        .collect();
+    assert_eq!(keys, ["new", "rename", "move", "unfollow", "delete"]);
 }
 
 fn gmail(folders: Vec<Folder>, labels: Vec<Label>) -> Vec<super::folder_tree::AccountFolders> {

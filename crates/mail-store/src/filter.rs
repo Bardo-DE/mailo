@@ -225,6 +225,17 @@ pub(crate) fn push(builder: &mut QueryBuilder<Sqlite>, filter: &Filter, now: Tim
         Filter::Pinned => {
             builder.push("(t.pin_rank IS NOT NULL)");
         }
+        Filter::Muted => {
+            builder.push("(t.muted = 1)");
+        }
+        // `flag_hue` is NULL while nothing is starred; said first, so the negation has no third
+        // value.
+        Filter::Flag(hue) => {
+            builder
+                .push("(t.starred_count > 0 AND t.flag_hue IS NOT NULL AND t.flag_hue = ")
+                .push_bind(hue.as_str())
+                .push(")");
+        }
         // Found once, from the index of sizes, not asked of each thread.
         Filter::Larger(bytes) => {
             builder

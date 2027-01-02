@@ -13,6 +13,7 @@
 //! cc:bob                               copied on it (the Cc line; to: is To or Cc)
 //! is:unread is:read is:starred         state
 //! is:pinned is:snoozed is:kept       is:kept is starred or pinned
+//! is:muted flag:red                 flag: takes red orange yellow green blue purple gray
 //! is:vip                               written by one of the VIPs, as the list is when asked
 //! is:list                              came through a mailing list; -is:list, known not to have
 //! in:inbox  in:archive in:sent         where it lives

@@ -11,7 +11,7 @@
 
 use crate::view::{OwnPlace, Place, PlaceId};
 use jiff::civil::Date;
-use mail_domain::{AccountId, DateRange, Filter, LabelId};
+use mail_domain::{AccountId, DateRange, Filter, Hue, LabelId};
 use mail_logic::query::Names;
 use mail_logic::search::{terms_like, with_term, without_terms_like};
 use mail_ui_model::copy;
@@ -299,9 +299,33 @@ fn is_toggle(term: &Filter) -> bool {
         .any(|toggle| toggle.filter() == *term)
 }
 
+fn is_flag(term: &Filter) -> bool {
+    matches!(term, Filter::Flag(_))
+}
+
 /// Whether the menu is where `term` is chosen and let go.
 fn is_offered(term: &Filter) -> bool {
-    is_toggle(term) || is_date(term) || is_mailbox(term) || is_account(term)
+    is_toggle(term) || is_flag(term) || is_date(term) || is_mailbox(term) || is_account(term)
+}
+
+/// The search term for a flag of `hue`.
+fn flag_term(hue: Hue) -> String {
+    format!("flag:{}", hue.as_str())
+}
+
+/// Whether the search `line` is held to flags of `hue`.
+pub fn is_flagged(line: &str, hue: Hue) -> bool {
+    mail_logic::search::has_term(line, &flag_term(hue))
+}
+
+/// `line` held to flags of `hue` in place of any other colour, or to none if it was that one.
+pub fn flip_flag(line: &str, hue: Hue) -> String {
+    let without = without_terms_like(line, &mail_logic::query::unnamed, is_flag);
+    if is_flagged(line, hue) {
+        without
+    } else {
+        with_term(&without, &flag_term(hue))
+    }
 }
 
 /// Whether the search `line` says itself where it looks: an account or a mailbox.
@@ -319,16 +343,20 @@ pub fn cleared(line: &str, names: &dyn Names) -> String {
     without_terms_like(line, names, is_offered)
 }
 
-/// Whether the search `line` is made of toggles and dates alone, and so narrows the place rather
+/// Whether the search `line` is made of toggles, a flag colour and dates alone, and so narrows the place rather
 /// than searching all mail.
 pub fn narrows(line: &str) -> bool {
-    mail_logic::search::only_terms_like(line, |term| is_toggle(term) || is_date(term))
+    mail_logic::search::only_terms_like(line, |term| {
+        is_toggle(term) || is_flag(term) || is_date(term)
+    })
 }
 
-/// The toggles and dates `line` holds as one narrowing of their own. `None` while there is none.
+/// The toggles, flag colour and dates `line` holds as one narrowing of their own. `None` while there is none.
 pub fn filter(line: &str) -> Option<Filter> {
     let mut held: Vec<Filter> = on(line).into_iter().map(Toggle::filter).collect();
-    held.extend(terms_like(line, &mail_logic::query::unnamed, is_date));
+    held.extend(terms_like(line, &mail_logic::query::unnamed, |term| {
+        is_flag(term) || is_date(term)
+    }));
     match held.len() {
         0 => None,
         1 => held.pop(),
@@ -403,6 +431,25 @@ mod tests {
         assert!(!narrows(""));
         assert!(narrows("is:unread newer:7d"));
         assert!(!narrows("in:sent"));
+    }
+
+    /// One flag colour at a time: it narrows the place, and a second press lets it go.
+    #[test]
+    fn a_flag_colour_takes_the_other_s_place() {
+        let red = flip_flag("is:unread", Hue::Red);
+        assert_eq!(red, "is:unread flag:red");
+        assert!(narrows(&red) && is_active(&red, &unnamed) && is_flagged(&red, Hue::Red));
+        let blue = flip_flag(&red, Hue::Blue);
+        assert_eq!(blue, "is:unread flag:blue");
+        assert_eq!(
+            filter(&blue),
+            Some(Filter::And(vec![
+                Filter::Read(ReadState::Unread),
+                Filter::Flag(Hue::Blue),
+            ]))
+        );
+        assert_eq!(flip_flag(&blue, Hue::Blue), "is:unread");
+        assert_eq!(cleared("lunch flag:blue", &unnamed), "lunch");
     }
 
     /// A span takes the place of whatever dates the line had, and is let go by a second press; a

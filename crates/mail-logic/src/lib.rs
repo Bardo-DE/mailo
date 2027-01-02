@@ -33,6 +33,7 @@ pub mod editor;
 pub mod erase;
 pub mod fetch;
 pub mod filing;
+pub mod follow;
 pub mod follow_up;
 pub mod frames;
 pub mod history;

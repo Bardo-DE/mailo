@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::id::account_id_from_uuid;
 use mail_domain::{
-    Address, Attachments, DateRange, Filter, LabelId, MailboxRole, MailboxSet, MatchCtx, Pin,
-    ReadState, Snooze, Star, TextMatch, ThreadId, ThreadSummary,
+    Address, Attachments, DateRange, Filter, Hue, LabelId, MailboxRole, MailboxSet, MatchCtx, Mute,
+    Pin, ReadState, Snooze, Star, TextMatch, ThreadId, ThreadSummary,
 };
 use uuid::Uuid;
 
@@ -652,6 +652,22 @@ fn cases() -> Vec<Case> {
         Case::new("Pinned with a rank", Filter::Pinned, true).on(|s| s.pin = Pin::Rank(1_000)),
         Case::new("Pinned with rank zero", Filter::Pinned, true).on(|s| s.pin = Pin::Rank(0)),
         Case::new("Pinned when unpinned", Filter::Pinned, false),
+        Case::new("Muted when muted", Filter::Muted, true).on(|s| s.mute = Mute::Muted),
+        Case::new("Muted when not", Filter::Muted, false),
+        Case::new(
+            "Flag of the colour it is starred in",
+            Filter::Flag(Hue::Blue),
+            true,
+        )
+        .on(|s| {
+            s.star = Star::Starred;
+            s.flag = Hue::Blue;
+        }),
+        Case::new("Flag of another colour", Filter::Flag(Hue::Red), false).on(|s| {
+            s.star = Star::Starred;
+            s.flag = Hue::Blue;
+        }),
+        Case::new("Flag with nothing starred", Filter::Flag(Hue::Red), false),
         // ---------------------------------------------------------------- case folding
         // ASCII-only folding, asserted rather than assumed. See `text_fits` in filter.rs.
         Case::new(

@@ -3,12 +3,13 @@
 
 use crate::address::EmailAddress;
 use crate::content::{Address, Attachment};
+use crate::hue::Hue;
 use crate::id::AccountId;
 use crate::id::LabelId;
 use crate::mailing_list::Via;
 use crate::message::ThreadSummary;
 use crate::remote::MailboxRef;
-use crate::state::{Attachments, MailboxRole, Pin, ReadState, Snooze, Star};
+use crate::state::{Attachments, MailboxRole, Mute, Pin, ReadState, Snooze, Star};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -169,6 +170,10 @@ pub enum Filter {
     /// Snoozed, and the instant has passed — the thread is due back in the inbox.
     SnoozeDue,
     Pinned,
+    /// Muted.
+    Muted,
+    /// Flagged in this colour: starred, its newest starred message's flag being of that hue.
+    Flag(Hue),
     /// One of the thread's messages is larger than this many bytes ([`message_size`]).
     Larger(u64),
     /// One of the thread's messages is smaller than this many bytes ([`message_size`]).
@@ -492,6 +497,9 @@ impl Filter {
             // Implies `Snoozed`: a due thread is still a snoozed thread.
             Filter::SnoozeDue => matches!(s.snooze, Snooze::Until(at) if at <= ctx.now),
             Filter::Pinned => matches!(s.pin, Pin::Rank(_)),
+            Filter::Muted => s.mute == Mute::Muted,
+            // `flag` means nothing while nothing is starred.
+            Filter::Flag(hue) => s.star == Star::Starred && s.flag == *hue,
             Filter::Larger(bytes) => ctx.sizes.iter().any(|size| size > bytes),
             Filter::Smaller(bytes) => ctx.sizes.iter().any(|size| size < bytes),
             Filter::NewerThan(days) => s.last_date >= days_before(ctx.now, *days),

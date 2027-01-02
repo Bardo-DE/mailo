@@ -199,3 +199,27 @@ pub fn remove_profile_loses(leaving: &mail_core::client::profile::Leaving) -> St
     said.push_str(CANT_BE_UNDONE);
     said
 }
+
+/// Under [`crate::copy::titles::CLEAR_HISTORY`].
+pub const CLEAR_HISTORY: &str =
+    "Every conversation in History, in every Space, is forgotten. No mail is deleted.";
+
+/// Asked before a label is deleted.
+pub fn delete_label(name: &str) -> String {
+    format!("Delete the label “{name}”?")
+}
+
+/// Under [`delete_label`]: what carries it, and the rules that would make it again.
+pub fn delete_label_loses(conversations: usize, rules: usize) -> String {
+    let carried = match conversations {
+        0 => "No conversation carries it".to_owned(),
+        1 => "1 conversation carries it".to_owned(),
+        n => format!("{n} conversations carry it"),
+    };
+    let again = match rules {
+        0 => String::new(),
+        1 => " 1 rule puts it on mail and will make it again.".to_owned(),
+        n => format!(" {n} rules put it on mail and will make it again."),
+    };
+    format!("{carried}. No mail is deleted.{again}")
+}

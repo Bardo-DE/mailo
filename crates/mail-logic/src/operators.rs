@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use mail_domain::{
-    Category, DateRange, FileNameMatch, Filter, MailboxRole, ReadState, Star, TextMatch,
+    Category, DateRange, FileNameMatch, Filter, Hue, MailboxRole, ReadState, Star, TextMatch,
 };
 
 /// What an operator or a form is for. The window words each one.
@@ -25,6 +25,8 @@ pub enum About {
     Unstarred,
     Pinned,
     Snoozed,
+    Muted,
+    Flag,
     Kept,
     Vip,
     MailingList,
@@ -199,6 +201,14 @@ pub const OPERATORS: &[Operator] = &[
         "is:snoozed",
         About::Snoozed,
     ),
+    word(
+        &["is"],
+        &["muted"],
+        || Filter::Muted,
+        "is:muted",
+        About::Muted,
+    ),
+    value(&["flag"], flag, "flag:", "flag:red", About::Flag),
     // Starred or pinned. The one `Or` a term stands for.
     word(
         &["is"],
@@ -302,6 +312,26 @@ pub const OPERATORS: &[Operator] = &[
     value(&["size"], size, "size:", "size:>1M", About::Size),
 ];
 
+/// The values of `flag:`, offered once the field is typed. Each is a whole term, one per hue in
+/// menu order.
+pub const FLAG_COLOURS: [Tip; 7] = [
+    colour("flag:red"),
+    colour("flag:orange"),
+    colour("flag:yellow"),
+    colour("flag:green"),
+    colour("flag:blue"),
+    colour("flag:purple"),
+    colour("flag:gray"),
+];
+
+const fn colour(typed: &'static str) -> Tip {
+    Tip {
+        typed,
+        example: typed,
+        about: About::Flag,
+    }
+}
+
 /// What a term may be besides a field and its value: how terms are negated, joined and quoted
 /// ([`crate::query`]), and the pattern the list's search takes out before them
 /// ([`crate::search::extract`]).
@@ -379,6 +409,13 @@ fn filename(value: &str, _: &TimeZone, _: &dyn Names) -> Option<Filter> {
         Some(extension) if !extension.is_empty() => FileNameMatch::Extension(extension.to_owned()),
         _ => FileNameMatch::Contains(value.to_owned()),
     }))
+}
+
+fn flag(value: &str, _: &TimeZone, _: &dyn Names) -> Option<Filter> {
+    Hue::ALL
+        .into_iter()
+        .find(|hue| hue.as_str().eq_ignore_ascii_case(value))
+        .map(Filter::Flag)
 }
 
 fn label(value: &str, _: &TimeZone, names: &dyn Names) -> Option<Filter> {
@@ -485,6 +522,19 @@ mod tests {
     use super::*;
     use crate::query::{Known, parse_with};
     use mail_domain::id::account_id_from_uuid;
+
+    #[test]
+    fn every_hue_is_offered_and_read_as_its_own_flag() {
+        let read: Vec<Option<Filter>> = FLAG_COLOURS
+            .iter()
+            .map(|tip| {
+                let (field, value) = tip.typed.split_once(':').unwrap();
+                read(field, value, &TimeZone::UTC, &crate::query::unnamed)
+            })
+            .collect();
+        let want: Vec<Option<Filter>> = Hue::ALL.map(|hue| Some(Filter::Flag(hue))).into();
+        assert_eq!(read, want);
+    }
 
     /// A tip is only worth showing if typing it does what it says.
     #[test]

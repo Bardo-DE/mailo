@@ -297,6 +297,7 @@ async fn page_per_message_starts_each_message_on_a_page_of_its_own() {
             Job {
                 thread,
                 pages: Pages::Flow,
+                only: None,
             },
         )
         .await,
@@ -313,6 +314,7 @@ async fn page_per_message_starts_each_message_on_a_page_of_its_own() {
             Job {
                 thread,
                 pages: Pages::PerMessage,
+                only: None,
             },
         )
         .await,
@@ -345,6 +347,7 @@ async fn the_latin_and_cjk_text_of_the_thread_can_be_copied_out() {
         Job {
             thread,
             pages: Pages::Flow,
+            only: None,
         },
     )
     .await;
@@ -404,6 +407,7 @@ async fn the_inline_image_is_embedded_and_the_remote_one_is_named_not_drawn() {
         Job {
             thread,
             pages: Pages::Flow,
+            only: None,
         },
     )
     .await;
@@ -481,6 +485,7 @@ async fn tall(store: &Store, filler: usize) -> Job {
     Job {
         thread,
         pages: Pages::Flow,
+        only: None,
     }
 }
 
@@ -596,6 +601,7 @@ async fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
         Job {
             thread,
             pages: Pages::PerMessage,
+            only: None,
         },
         &Sources::default(),
     )
@@ -616,6 +622,7 @@ async fn the_markers_are_the_builders_and_a_subject_cannot_add_one() {
         Job {
             thread,
             pages: Pages::PerMessage,
+            only: None,
         },
         &jiff::tz::TimeZone::UTC,
         now(),
@@ -787,6 +794,7 @@ async fn faces_for(subject: &str, body: &str) -> Vec<String> {
         Job {
             thread,
             pages: Pages::Flow,
+            only: None,
         },
     )
     .await;
@@ -953,6 +961,7 @@ fn one_flow(thread: ThreadId) -> Job {
     Job {
         thread,
         pages: Pages::Flow,
+        only: None,
     }
 }
 
@@ -1051,6 +1060,7 @@ async fn print_hands_the_pdf_to_the_dialog_and_says_what_became_of_it() {
     let job = Job {
         thread,
         pages: Pages::Flow,
+        only: None,
     };
     let expected_len = printout(&store, job).await.len();
     type Answer = fn() -> Result<PrintOutcome, PrintError>;
@@ -1102,6 +1112,7 @@ async fn a_thread_that_is_gone_is_said_and_no_dialog_opens() {
         Job {
             thread: ThreadId::generate(),
             pages: Pages::Flow,
+            only: None,
         },
         &Paper::plain(),
         &printer,

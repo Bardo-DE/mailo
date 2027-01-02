@@ -120,7 +120,7 @@ pub(super) fn NameField(
 }
 
 /// The folder menu's items for `node`.
-pub(super) fn actions(node: &Node) -> Vec<MenuItem> {
+pub(super) fn actions(node: &Node, delimiter: Option<char>) -> Vec<MenuItem> {
     let new = item("new", Icon::Plus, copy::menus::NEW_FOLDER_INSIDE, None);
     match node.kind {
         Kind::Implied => vec![new],
@@ -136,12 +136,17 @@ pub(super) fn actions(node: &Node) -> Vec<MenuItem> {
                     item("follow", Icon::Check, copy::menus::FOLLOW, None)
                 }
             };
-            vec![
-                new,
-                item("rename", Icon::Pen, copy::menus::RENAME, None),
-                follow,
-                item("delete", Icon::Trash, copy::menus::DELETE, None),
-            ]
+            // A server with no hierarchy has nowhere to move a folder to.
+            let moving =
+                delimiter.map(|_| item("move", Icon::FolderInput, copy::menus::MOVE_FOLDER, None));
+            [new, item("rename", Icon::Pen, copy::menus::RENAME, None)]
+                .into_iter()
+                .chain(moving)
+                .chain([
+                    follow,
+                    item("delete", Icon::Trash, copy::menus::DELETE, None),
+                ])
+                .collect()
         }
     }
 }

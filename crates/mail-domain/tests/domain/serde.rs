@@ -1492,6 +1492,8 @@ fixtures! {
         Filter::MailingList,
         Filter::Not(Box::new(Filter::MailingList)),
     ],
+    // Muted and flag colours, added after the files above were frozen.
+    "filters_muted_flag.json" => Vec<Filter> = vec![Filter::Muted, Filter::Flag(Hue::Blue)],
     // Who wrote, who is a VIP now, and who was copied, added after the files above were frozen.
     "filters_people.json" => Vec<Filter> = vec![
         Filter::FromAddress("ada@example.test".parse().unwrap()),

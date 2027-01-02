@@ -144,6 +144,15 @@ pub const UNSTAR: &str = "Unstar";
 pub const FLAG: &str = "Flag";
 /// The flag submenu's last row: unflags, as Unstar does.
 pub const CLEAR_FLAG: &str = "Clear Flag";
+/// A person's or a saved view's menu: keep it in this Space's Favourites.
+pub const ADD_TO_FAVOURITES: &str = "Add to Favourites";
+pub const REMOVE_FROM_FAVOURITES: &str = "Remove from Favourites";
+/// History's row on the sidebar, ⌘K and the list's ⋯. Asks first.
+pub const CLEAR_HISTORY: &str = "Clear History…";
+/// A row's menu in History.
+pub const REMOVE_FROM_HISTORY: &str = "Remove from History";
+/// The list's Filter menu: the colours of flag to narrow by.
+pub const FLAG_COLOUR: &str = "Flag Colour";
 pub const PIN: &str = "Pin";
 pub const UNPIN: &str = "Unpin";
 pub const MUTE: &str = "Mute";
@@ -426,3 +435,11 @@ pub fn sort_dirs(property: mail_domain::Property) -> [&'static str; 2] {
 
 /// The sidebar menu's way to Settings' Profiles page.
 pub const PROFILES: &str = "Profiles…";
+
+/// A label's menu in the sidebar.
+pub const RENAME_LABEL: &str = "Rename…";
+pub const DELETE_LABEL: &str = "Delete Label…";
+/// A folder's menu: under another folder, or to the top level.
+pub const MOVE_FOLDER: &str = "Move To…";
+/// [`MOVE_FOLDER`]'s first row.
+pub const TOP_LEVEL: &str = "Top Level";

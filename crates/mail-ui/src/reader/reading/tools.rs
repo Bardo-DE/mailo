@@ -330,7 +330,11 @@ pub(super) fn ReaderMore(
                         Pick::Headers => super::source::ask(shell, id, mail_ui_kit::view::Raw::Headers),
                         Pick::Source => super::source::ask(shell, id, mail_ui_kit::view::Raw::Source),
                         // A draft's, never offered here; Flag ▸ only opens its colours.
-                        Pick::DeleteDraft | Pick::CancelSending | Pick::Vip | Pick::Flags => {}
+                        Pick::DeleteDraft
+                        | Pick::CancelSending
+                        | Pick::Vip
+                        | Pick::Forget
+                        | Pick::Flags => {}
                     }
                 },
                 onclose: move |_| menu.set(More::Shut),

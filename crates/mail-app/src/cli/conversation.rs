@@ -40,6 +40,24 @@ pub enum LabelCommand {
         #[command(flatten)]
         on: Threads,
     },
+    /// Call a label by another name, keeping its conversations, colour and rules
+    Rename {
+        name: String,
+        to: String,
+        /// The account's address, when more than one has the label
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Delete a label; no mail is deleted
+    Delete {
+        name: String,
+        /// The account's address, when more than one has the label
+        #[arg(long)]
+        account: Option<String>,
+        /// Delete without being asked again
+        #[arg(long)]
+        yes: bool,
+    },
     /// Take a label off conversations
     Remove {
         name: String,
@@ -201,6 +219,39 @@ pub(super) async fn labels(doing: Doing<'_>, command: &LabelCommand) -> Result<S
                 .map_err(remedy::error)?;
             write.commit().await.map_err(remedy::error)?;
             Ok(format!("made label {name:?} on {account}\n"))
+        }
+        LabelCommand::Rename { name, to, account } => {
+            let (id, address) = the_label(store, name, account.as_deref()).await?;
+            let accounts = super::accounts_of(store)
+                .await
+                .ok_or_else(|| "the accounts could not be read".to_owned())?;
+            mail_core::label::rename(store, &accounts, id, to, doing.now)
+                .await
+                .map_err(|why| refused(&why, name))?;
+            Ok(format!("renamed label {name:?} to {to:?} on {address}\n"))
+        }
+        LabelCommand::Delete { name, account, yes } => {
+            let (id, address) = the_label(store, name, account.as_deref()).await?;
+            if !*yes {
+                let carried = mail_core::label::carried(store, id)
+                    .await
+                    .map_err(|why| refused(&why, name))?;
+                let mut said = format!(
+                    "{name:?} on {address} is on {} conversation(s), none of which are deleted",
+                    carried.conversations
+                );
+                if carried.rules > 0 {
+                    said.push_str(&format!(
+                        "; {} rule(s) put it on mail and will make it again",
+                        carried.rules
+                    ));
+                }
+                return Err(format!("{said}; run it again with --yes"));
+            }
+            mail_core::label::delete(store, id, doing.now)
+                .await
+                .map_err(|why| refused(&why, name))?;
+            Ok(format!("deleted label {name:?} on {address}\n"))
         }
         LabelCommand::Add { name, on } => {
             each(doing, on, &format!("labelled {name}"), async |summary| {
@@ -367,6 +418,49 @@ async fn place_named(store: &Store, account: &AccountId, name: &str) -> Result<L
         .map_err(remedy::error)?;
     write.commit().await.map_err(remedy::error)?;
     Ok(label)
+}
+
+/// The one label called `name`, and its account's address: of `account` when it is given.
+async fn the_label(
+    store: &Store,
+    name: &str,
+    account: Option<&str>,
+) -> Result<(LabelId, String), String> {
+    let mut read = store.read().await.map_err(remedy::error)?;
+    let accounts = mail_core::query::known_accounts(&mut read).await;
+    drop(read);
+    let mut found = Vec::new();
+    for (address, id) in accounts {
+        if account.is_some_and(|wanted| !wanted.eq_ignore_ascii_case(&address)) {
+            continue;
+        }
+        if let Ok(label) = label_named(store, &id, name).await {
+            found.push((label, address));
+        }
+    }
+    match found.len() {
+        1 => Ok(found.remove(0)),
+        0 => Err(format!(
+            "there is no label {name:?}; `mailo label list` shows them"
+        )),
+        _ => Err(format!(
+            "more than one account has a label {name:?}; say which with --account"
+        )),
+    }
+}
+
+fn refused(why: &mail_core::label::Refusal, name: &str) -> String {
+    use mail_core::label::Refusal;
+    match why {
+        Refusal::Unknown => format!("there is no label {name:?}"),
+        Refusal::Blank => "a label needs a name".to_owned(),
+        Refusal::Taken(other) => format!("the account already has a label {other:?}"),
+        Refusal::IsFolder(path) => {
+            format!("{path:?} is a folder; `mailo folder delete` deletes it, with the mail in it")
+        }
+        Refusal::Folder(why) => format!("the folder could not be renamed: {why}"),
+        Refusal::Store(why) => format!("nothing was changed: {why}"),
+    }
 }
 
 /// The label of `account` called `name`, whatever its case.

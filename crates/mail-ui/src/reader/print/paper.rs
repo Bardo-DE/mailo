@@ -317,7 +317,7 @@ pub async fn printed(
     client
         .print()
         .document_with(
-            *job.thread.as_uuid(),
+            job.id(),
             zone,
             now,
             (job.pages, clock),

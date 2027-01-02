@@ -277,9 +277,11 @@ async fn start_reply(
     selected: Option<(MessageId, String)>,
 ) -> Result<Draft, String> {
     let (target, quote) = match (&selected, only) {
-        (Some((message, text)), _) => (*message, Quote::Selection(text)),
-        (None, Some(message)) => (message, Quote::Whole),
-        (None, None) => (newest(client, thread).await?, Quote::Whole),
+        (Some((message, text)), only) if only.is_none_or(|only| only == *message) => {
+            (*message, Quote::Selection(text))
+        }
+        (_, Some(message)) => (message, Quote::Whole),
+        (_, None) => (newest(client, thread).await?, Quote::Whole),
     };
     // Only its body says whether it was encrypted, which the reply then is too.
     client

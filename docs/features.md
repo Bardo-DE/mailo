@@ -29,6 +29,9 @@
   companies, so the first mail from a name you have never heard from is not warned about.
 - Threaded conversations, labels and folders, stars, archive, undo for most actions, and marks on
   what you replied to or forwarded.
+- One message's menu replies to it, forwards, prints or trashes it alone. Labels are renamed and
+  deleted (no mail goes with them), folders renamed and moved, people and saved views added to a
+  Space's Favourites, and History cleared or pruned.
 - Compose with signatures, templates, reply and forward, attachments, spell check, and
   `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
   POP3. Replying to your own message writes to the people it went to, and a forward takes the
@@ -53,7 +56,8 @@
   new mail once it has seen 30 of each. Not Spam also spares that sender from then on, whatever
   your server says of their mail.
 - Full-text search over the local store (SQLite FTS5), attachments' names and words included, plus
-  server-side search where the protocol has it.
+  server-side search where the protocol has it. `is:muted` and `flag:red` (or another flag colour)
+  are answered on this computer only.
 - Rules that run in mailo. Where the server offers ManageSieve, rules can be pushed to it, and an
   away reply (`mailo vacation`) is set there. A JMAP account's away reply is its server's own
   vacation response, and a Microsoft account that reads through Graph gets Exchange's automatic

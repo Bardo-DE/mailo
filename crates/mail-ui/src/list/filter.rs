@@ -6,17 +6,19 @@ use crate::list::sort::{self, BestMatch, sort_list};
 use dioxus::prelude::*;
 use jiff::{Timestamp, tz::TimeZone};
 use mail_core::client::provider::icon::Loaded;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, Hue};
 use mail_logic::search::Order;
 use mail_ui_kit::data::{AccountRow, use_account_rows};
 use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::provider_chip;
 use mail_ui_kit::quick::{self, Edge, Span, Toggle};
+use mail_ui_kit::row_menu::swatch;
 use mail_ui_kit::view::{PageMenu, Shell};
 use mail_ui_kit::widgets::when_picker::{Picks, WhenPopover};
 use mail_ui_model::copy;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::menus::item::item::MenuImage;
 use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
@@ -27,6 +29,7 @@ use ui_components::style::tokens::control_size::ControlSize;
 pub enum Pick {
     Sort(Order),
     Toggle(Toggle),
+    Flag(Hue),
     Dates(Span),
     /// A day of the person's own, asked for in the picker.
     Day(Edge),
@@ -101,6 +104,14 @@ fn items(
     menu.extend(Toggle::ALL.map(|one| {
         MenuItem::new(Pick::Toggle(one), one.label()).with_check(check(one.is_on(line)))
     }));
+    let colours = Hue::ALL
+        .map(|hue| {
+            MenuItem::new(Pick::Flag(hue), copy::menus::hue(hue))
+                .with_image(MenuImage::Swatch(swatch(hue)))
+                .with_check(check(quick::is_flagged(line, hue)))
+        })
+        .into();
+    menu.push(submenu(copy::menus::FLAG_COLOUR, colours));
     let mut dates: Vec<MenuItem<Pick>> = Span::ALL
         .map(|span| {
             MenuItem::new(Pick::Dates(span), span.label())
@@ -198,6 +209,7 @@ pub fn FilterButton(shell: Signal<Shell>, pages: Signal<u32>) -> Element {
         match pick {
             Pick::Sort(order) => sort_list(shell, order),
             Pick::Toggle(one) => toggle(shell, pages, one),
+            Pick::Flag(hue) => narrow(shell, pages, quick::flip_flag(&line, hue)),
             Pick::Dates(span) => narrow(shell, pages, span.flip(&line, today)),
             Pick::Day(edge) => asking.set(Some(edge)),
             Pick::Account(id) => {

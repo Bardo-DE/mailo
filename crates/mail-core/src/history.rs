@@ -11,6 +11,7 @@ use mail_domain::{Filter, Op, Snooze, ThreadId, ThreadSummary};
 use mail_logic::follow_up::in_scope;
 use mail_logic::history::Opened;
 use mail_store::{Reads, Store, StoreError};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// How long a conversation stays in History after it was last opened.
@@ -40,6 +41,31 @@ pub async fn record(store: &Store, thread: ThreadId, now: Timestamp) {
         .or_log("the open could not be added to History");
 }
 
+/// Take `thread` out of History. The open it was there for, if it was in it: what [`put_back`]
+/// takes. The conversation itself is not touched.
+pub async fn forget(store: &Store, thread: ThreadId) -> Result<Option<Opened>, CoreError> {
+    let mut write = store.write().await?;
+    let had = mail_store::history::forget(&mut write, thread).await?;
+    write.commit().await?;
+    Ok(had)
+}
+
+/// Put back what [`forget`] took out, where it was among the others.
+pub async fn put_back(store: &Store, opened: Opened) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::history::record(&mut write, opened.thread, opened.at).await?;
+    write.commit().await?;
+    Ok(())
+}
+
+/// Forget all of History, in every Space. No mail is touched.
+pub async fn clear(store: &Store) -> Result<(), CoreError> {
+    let mut write = store.write().await?;
+    mail_store::history::clear(&mut write).await?;
+    write.commit().await?;
+    Ok(())
+}
+
 /// The History place's rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Listing {
@@ -53,18 +79,30 @@ pub struct Listing {
 
 /// The History place, narrowed to `within`. With nothing `held` it lists every conversation
 /// opened, newest first, each once, as the store has it now. With a listing `held` it keeps that
-/// order: nothing opened since moves or appears, and each conversation is read again.
+/// order: nothing opened since moves or appears, each conversation is read again, and one taken
+/// out of History is left out.
 pub async fn listed(
     reads: &mut impl Reads,
     held: Option<&Arc<[Opened]>>,
     within: &Filter,
     now: Timestamp,
 ) -> Result<Listing, StoreError> {
-    let taken = match held {
-        Some(held) => Arc::clone(held),
-        None => mail_store::history::recent(reads).await?.into(),
+    let now_in = mail_store::history::recent(reads).await?;
+    let (taken, ids): (Arc<[Opened]>, Vec<ThreadId>) = match held {
+        Some(held) => {
+            let there: HashSet<ThreadId> = now_in.iter().map(|opened| opened.thread).collect();
+            let ids = held
+                .iter()
+                .map(|opened| opened.thread)
+                .filter(|thread| there.contains(thread))
+                .collect();
+            (Arc::clone(held), ids)
+        }
+        None => {
+            let ids = now_in.iter().map(|opened| opened.thread).collect();
+            (now_in.into(), ids)
+        }
     };
-    let ids: Vec<ThreadId> = taken.iter().map(|opened| opened.thread).collect();
     let threads = crate::read::summaries_of(reads, &ids)
         .await?
         .into_iter()
@@ -231,6 +269,34 @@ mod tests {
         let mut newest = numbers(&fresh.threads)[..2].to_vec();
         newest.sort_unstable();
         assert_eq!(newest, [1, 4]);
+    }
+
+    #[tokio::test]
+    async fn one_taken_out_leaves_a_held_listing_and_comes_back_where_it_was() {
+        let (_dir, store) = mail_store::testing::open().await;
+        mail_store::testing::add(&store, &account(1), "one@example.test").await;
+        for n in 1..=3 {
+            put(&store, n, account(1)).await;
+            record(&store, thread(n), day(i64::try_from(n).unwrap())).await;
+        }
+        let shown = async |held: Option<&Arc<[Opened]>>| {
+            let mut read = store.read().await.unwrap();
+            listed(&mut read, held, &Filter::All, day(4)).await.unwrap()
+        };
+        let held = shown(None).await.taken;
+
+        let had = forget(&store, thread(2)).await.unwrap().unwrap();
+        assert_eq!(numbers(&shown(Some(&held)).await.threads), [3, 1]);
+        assert_eq!(forget(&store, thread(2)).await.unwrap(), None);
+
+        put_back(&store, had).await.unwrap();
+        assert_eq!(numbers(&shown(None).await.threads), [3, 2, 1]);
+
+        clear(&store).await.unwrap();
+        assert!(shown(Some(&held)).await.threads.is_empty());
+        let mut read = store.read().await.unwrap();
+        let still = crate::read::summary(&mut read, thread(1)).await.unwrap();
+        assert!(still.is_some(), "no mail is deleted");
     }
 
     /// Opening a conversation that came back from its snooze ends the snooze; one still put off

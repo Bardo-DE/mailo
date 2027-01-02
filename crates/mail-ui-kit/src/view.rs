@@ -816,6 +816,8 @@ pub struct Shell {
     pub keyboard: KeyboardPage,
     /// The Delete forever / Empty Trash confirmation while it is open. `None` is closed.
     pub destroying: Option<crate::bin::Destroying>,
+    /// Whether the question before clearing History is open.
+    pub clearing: crate::history::Clearing,
     /// The link whose text names another site, while the person is asked whether to follow it.
     pub link_question: Option<LinkQuestion>,
     /// The conversation Report Phishing is asking about, while its alert is open.
@@ -939,6 +941,7 @@ impl Default for Shell {
             signatures_pane: PanePath::new(SignaturesAt::List),
             settings: None,
             destroying: None,
+            clearing: crate::history::Clearing::NotAsked,
             link_question: None,
             reporting: None,
             applying_rules: None,

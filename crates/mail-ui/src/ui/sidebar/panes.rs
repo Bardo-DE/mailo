@@ -300,6 +300,11 @@ enum RowPick {
     /// The search panel, on what the place holds.
     Search,
     EditLabel,
+    RenameLabel,
+    DeleteLabel,
+    ClearHistory,
+    /// Keep a saved view in this Space's Favourites, or let it go.
+    Favourite,
 }
 
 #[component]
@@ -323,6 +328,9 @@ fn PlaceRow(
     let drop = state.map_or(DropState::Idle, |state| drop_of(&state, index, accepts));
     // A label's row wears the label's colour, and its right-click menu edits it.
     let mut editing = use_signal(|| false);
+    let mut renaming = use_signal(|| false);
+    // Delete Label… asks, once what it would take the label off has been counted.
+    let mut deleting = use_signal(|| None::<mail_core::client::label::Carried>);
     let mut menu_at = use_signal(|| None::<Rect>);
     let mut kept = use_signal(|| 0u32);
     let row_ref = use_signal(|| None::<MountedRef>);
@@ -378,7 +386,30 @@ fn PlaceRow(
         let place = shell.places.get(index);
         place.and_then(|place| mail_ui_kit::quick::search_of(place, &shell.labels))
     };
-    let offers = term.is_some() || label.is_some();
+    let history = shell
+        .read()
+        .places
+        .get(index)
+        .is_some_and(|place| place.source == Source::History);
+    // A saved view as a Favourite keeps it: its search in words. A view the search words cannot
+    // say (a folder, an account) has no such row.
+    let spaces = try_use_context::<mail_ui_kit::space::Handle>();
+    let pin = {
+        let shell = shell.read();
+        shell.places.get(index).and_then(saved_of).and_then(|view| {
+            let query = mail_ui_kit::saved::written(
+                &view.filter,
+                &shell.known(),
+                &jiff::tz::TimeZone::system(),
+            )?;
+            Some(Pinned::Search {
+                name: view.name.clone(),
+                query,
+            })
+        })
+    };
+    let favourite = spaces.zip(pin);
+    let offers = term.is_some() || label.is_some() || history || favourite.is_some();
     let menu = menu_at().filter(|_| offers).map(|at| {
         let search = term.as_ref().map(|_| {
             MenuItem::new(RowPick::Search, copy::menus::SEARCH_FOR)
@@ -388,12 +419,40 @@ fn PlaceRow(
             MenuItem::new(RowPick::EditLabel, copy::menus::EDIT_LABEL)
                 .with_image(MenuImage::Icon(Icon::Pen))
         });
+        let named = label.as_ref().map(|_| {
+            [
+                MenuItem::new(RowPick::RenameLabel, copy::menus::RENAME_LABEL)
+                    .with_image(MenuImage::Icon(Icon::Pen)),
+                MenuItem::new(RowPick::DeleteLabel, copy::menus::DELETE_LABEL)
+                    .with_image(MenuImage::Icon(Icon::Trash)),
+            ]
+        });
+        let labelled = label.as_ref().map(|label| label.id);
+        let clear = history.then(|| {
+            MenuItem::new(RowPick::ClearHistory, copy::menus::CLEAR_HISTORY)
+                .with_image(MenuImage::Icon(Icon::Trash))
+        });
+        let kept = favourite.as_ref().map(|(handle, pin)| {
+            let words = if handle.spaces().read().current().payload.holds(pin) {
+                copy::menus::REMOVE_FROM_FAVOURITES
+            } else {
+                copy::menus::ADD_TO_FAVOURITES
+            };
+            MenuItem::new(RowPick::Favourite, words).with_image(MenuImage::Icon(Icon::Pin))
+        });
+        let favourite = favourite.clone();
         let term = term.clone();
         rsx! {
             Menu::<RowPick> {
                 placement: MenuPlacement::Context,
                 anchor: mail_ui_kit::menu::anchor_for(row_ref(), Some(at)),
-                items: search.into_iter().chain(edit).collect::<Vec<_>>(),
+                items: search
+                    .into_iter()
+                    .chain(edit)
+                    .chain(named.into_iter().flatten())
+                    .chain(kept)
+                    .chain(clear)
+                    .collect::<Vec<_>>(),
                 common: Common {
                     aria_label: Some(copy::aria::actions_for(&name)),
                     ..Common::default()
@@ -407,6 +466,24 @@ fn PlaceRow(
                             }
                         }
                         RowPick::EditLabel => editing.set(true),
+                        RowPick::RenameLabel => renaming.set(true),
+                        RowPick::DeleteLabel => {
+                            if let Some(id) = labelled {
+                                let client = mail_ui_kit::live::client();
+                                spawn(async move {
+                                    match client.label().carried(id).await {
+                                        Ok(carried) => deleting.set(Some(carried)),
+                                        Err(why) => log::warn!("the label could not be counted: {why:?}"),
+                                    }
+                                });
+                            }
+                        }
+                        RowPick::ClearHistory => mail_ui_kit::history::ask_clear(shell),
+                        RowPick::Favourite => {
+                            if let Some((handle, pin)) = favourite.clone() {
+                                handle.apply(handle.current(), |space| space.payload.toggle(pin));
+                            }
+                        }
                     }
                 },
                 onclose: move |()| menu_at.set(None),
@@ -427,6 +504,26 @@ fn PlaceRow(
                 anchor: row_ref(),
                 on_change: move |_| kept += 1,
                 on_close: move |()| editing.set(false),
+            }
+        },
+        _ => rsx! {},
+    };
+    let rename = match (&label, renaming()) {
+        (Some(label), true) => rsx! {
+            super::label_editor::LabelRename {
+                label: label.clone(),
+                anchor: row_ref(),
+                on_close: move |()| renaming.set(false),
+            }
+        },
+        _ => rsx! {},
+    };
+    let delete = match (&label, deleting()) {
+        (Some(label), Some(carried)) => rsx! {
+            super::label_editor::LabelDelete {
+                label: label.clone(),
+                carried,
+                on_close: move |()| deleting.set(None),
             }
         },
         _ => rsx! {},
@@ -469,6 +566,8 @@ fn PlaceRow(
         }
         {menu}
         {editor}
+        {rename}
+        {delete}
     }
 }
 
@@ -553,11 +652,13 @@ pub(super) fn Favourites(
         };
         let n = counted.pins.get(index).copied().unwrap_or(0);
         let content = rsx! {
-            Row {
-                leading: RowLeading::Avatar(face(initial(&name), first + index + 3)),
-                title: name.clone(),
-                accessory: if n > 0 { Accessory::Badge(count_of(n)) } else { Accessory::None },
-                onclick: move |_| {
+            PinRow {
+                pin: pin.clone(),
+                name: name.clone(),
+                at: first + index + 3,
+                unread: n,
+                space: space.id,
+                onopen: move |()| {
                     shell.write().search_for(query.clone());
                     pages.set(1);
                     super::chosen();
@@ -572,5 +673,65 @@ pub(super) fn Favourites(
             items,
             style: ListStyle::SourceList,
         }
+    }
+}
+
+/// A pinned person or search: a press searches for it, and a right click offers to let it go.
+#[component]
+fn PinRow(
+    pin: Pinned,
+    name: String,
+    /// Which swatch its face is drawn on.
+    at: usize,
+    unread: u64,
+    space: mail_ui_kit::space::SpaceId,
+    onopen: EventHandler<()>,
+) -> Element {
+    let spaces = try_use_context::<mail_ui_kit::space::Handle>();
+    let mut menu_at = use_signal(|| None::<Rect>);
+    let mut row_ref = use_signal(|| None::<MountedRef>);
+    let menu = menu_at().map(|placed| {
+        let pin = pin.clone();
+        rsx! {
+            Menu::<RowPick> {
+                placement: MenuPlacement::Context,
+                anchor: mail_ui_kit::menu::anchor_for(row_ref(), Some(placed)),
+                items: vec![
+                    MenuItem::new(RowPick::Favourite, copy::menus::REMOVE_FROM_FAVOURITES)
+                        .with_image(MenuImage::Icon(Icon::Pin)),
+                ],
+                common: Common {
+                    aria_label: Some(copy::aria::actions_for(&name)),
+                    ..Common::default()
+                },
+                onpick: move |_: RowPick| {
+                    menu_at.set(None);
+                    if let Some(handle) = spaces {
+                        let pin = pin.clone();
+                        handle.apply(space, |space| space.payload.toggle(pin));
+                    }
+                },
+                onclose: move |()| menu_at.set(None),
+            }
+        }
+    });
+    rsx! {
+        Row {
+            leading: RowLeading::Avatar(face(initial(&name), at)),
+            title: name.clone(),
+            accessory: if unread > 0 { Accessory::Badge(count_of(unread)) } else { Accessory::None },
+            onmounted: RowMounted::new(move |event: MountedEvent| row_ref.set(Some(MountedRef(event.data())))),
+            onclick: move |press: Press| {
+                if press.button == PointerButton::Secondary {
+                    menu_at.set(Some(Rect {
+                        origin: press.at,
+                        size: Size { width: Px(0.0), height: Px(0.0) },
+                    }));
+                    return;
+                }
+                onopen.call(());
+            },
+        }
+        {menu}
     }
 }

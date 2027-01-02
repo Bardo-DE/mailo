@@ -451,6 +451,17 @@ pub const STARTUP_NO_WINDOW: &str =
 /// Under a typed path to a folder a Flatpak does not share, where what is saved would be lost.
 pub const NOT_SHARED_BY_SANDBOX: &str = "Use Folder… to save outside Downloads";
 
+pub fn label_exists(name: &str) -> String {
+    format!("A label called “{name}” already exists.")
+}
+
+pub fn label_is_folder(name: &str) -> String {
+    format!("“{name}” is a folder. Delete it under Folders.")
+}
+
+/// A label that was gone by the time it was changed.
+pub const LABEL_GONE: &str = "That label is gone.";
+
 #[cfg(test)]
 mod profile_tests {
     use mail_core::client::profile::{

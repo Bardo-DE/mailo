@@ -55,6 +55,19 @@ pub enum Pinned {
     Search { name: String, query: String },
 }
 
+impl Pinned {
+    /// Whether the two keep the same person or the same search, whatever each is called.
+    pub fn same(&self, other: &Pinned) -> bool {
+        match (self, other) {
+            (Pinned::Person { email, .. }, Pinned::Person { email: other, .. }) => {
+                email.eq_ignore_ascii_case(other)
+            }
+            (Pinned::Search { query, .. }, Pinned::Search { query: other, .. }) => query == other,
+            (Pinned::Person { .. } | Pinned::Search { .. }, _) => false,
+        }
+    }
+}
+
 /// What a Space holds that is mail's. Written flat beside the Space's own fields in
 /// `spaces.json`, as mailo always wrote them; a field that is missing or unreadable is its
 /// default, never a failure of the whole file, and a field no longer read (each account's
@@ -78,6 +91,20 @@ impl Mail {
         Mail {
             accounts,
             ..Mail::default()
+        }
+    }
+
+    /// Whether `pin` is kept here.
+    pub fn holds(&self, pin: &Pinned) -> bool {
+        self.pins.iter().any(|kept| kept.same(pin))
+    }
+
+    /// Keep `pin`, or let it go if it is kept already.
+    pub fn toggle(&mut self, pin: Pinned) {
+        if self.holds(&pin) {
+            self.pins.retain(|kept| !kept.same(&pin));
+        } else {
+            self.pins.push(pin);
         }
     }
 
@@ -297,4 +324,27 @@ pub fn toggled(accounts: &[AccountId], account: AccountId) -> Vec<AccountId> {
         Member::In
     };
     with_member(accounts, account, member)
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::{Mail, Pinned};
+
+    #[test]
+    fn a_favourite_is_kept_once_and_let_go_by_who_or_what_it_is() {
+        let ada = |name: &str, email: &str| Pinned::Person {
+            name: name.to_owned(),
+            email: email.to_owned(),
+        };
+        let search = Pinned::Search {
+            name: "Bills".to_owned(),
+            query: "from:bank".to_owned(),
+        };
+        let mut mail = Mail::default();
+        mail.toggle(ada("Ada", "ada@example.test"));
+        mail.toggle(search.clone());
+        assert!(mail.holds(&ada("Countess", "Ada@Example.test")));
+        mail.toggle(ada("Countess", "Ada@Example.test"));
+        assert_eq!(mail.pins, [search]);
+    }
 }

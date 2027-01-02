@@ -317,6 +317,9 @@ fn test(filter: &Filter, account: AccountId) -> Result<String, Unmappable> {
         Filter::FileName(_) => return Err(Unmappable::Clause("filename:")),
         Filter::Snoozed | Filter::SnoozeDue => return Err(Unmappable::Clause("is:snoozed")),
         Filter::Pinned => return Err(Unmappable::Clause("is:pinned")),
+        Filter::Muted => return Err(Unmappable::Clause("is:muted")),
+        // A script sees a message as it arrives, before anyone has flagged it.
+        Filter::Flag(_) => return Err(Unmappable::Clause("flag:")),
         // Sieve's size is the whole message's (RFC 5228 §5.9), headers included.
         Filter::Larger(bytes) => format!("size :over {bytes}"),
         Filter::Smaller(bytes) => format!("size :under {bytes}"),

@@ -275,9 +275,15 @@ fn starting(query: &str) -> Vec<Tip> {
     if last.is_empty() {
         return Vec::new();
     }
+    // A flag's colours are offered once the field is typed, not before.
+    let colours = operators::FLAG_COLOURS
+        .iter()
+        .filter(|_| last.starts_with("flag:"));
     operators::OPERATORS
         .iter()
-        .map(|operator| operator.tip)
+        .map(|operator| &operator.tip)
+        .chain(colours)
+        .copied()
         .filter(|tip| tip.typed.starts_with(&last) && tip.typed != last)
         .collect()
 }

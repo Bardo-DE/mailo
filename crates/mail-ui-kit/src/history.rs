@@ -4,10 +4,97 @@
 //! It is asked once per move of the store and shared, never per hover, and the search bar ranks
 //! people from the same answer.
 
+use crate::motion::{Restore, motion, offer_restore, tell_through};
+use crate::view::Shell;
+use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::Client;
 use mail_core::client::search::{Affinity, SenderStats};
+use mail_domain::ThreadId;
+use mail_ui_model::copy;
 use std::collections::HashMap;
+use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
+use ui_components::prelude::*;
+use ui_components::root::common::Common;
+
+/// Whether the window is asking to clear History.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clearing {
+    #[default]
+    NotAsked,
+    Asked,
+}
+
+/// Ask whether to clear History.
+pub fn ask_clear(mut shell: Signal<Shell>) {
+    shell.write().clearing = Clearing::Asked;
+}
+
+/// Take `thread` out of History, and say so with an Undo.
+pub fn remove(thread: ThreadId) {
+    let client = crate::live::client();
+    let motion = motion();
+    dioxus::core::spawn_forever(async move {
+        match client.history().forget(thread).await {
+            Ok(Some(had)) => {
+                let said = copy::toasts::REMOVED_FROM_HISTORY.to_owned();
+                if let Err(said) = offer_restore(motion, said, Restore::Opened(had)) {
+                    log::warn!("{said}: no window to offer it back in");
+                }
+            }
+            // Gone from History already.
+            Ok(None) => {}
+            Err(why) => tell_through(
+                motion,
+                crate::remedy::plainly(copy::errors::NOT_KEPT_HERE, why),
+            ),
+        }
+    });
+}
+
+fn cleared(mut shell: Signal<Shell>) {
+    shell.write().clearing = Clearing::NotAsked;
+    let client = crate::live::client();
+    let motion = motion();
+    dioxus::core::spawn_forever(async move {
+        match client.history().clear().await {
+            Ok(()) => tell_through(motion, copy::toasts::HISTORY_CLEARED.to_owned()),
+            Err(why) => tell_through(
+                motion,
+                crate::remedy::plainly(copy::errors::NOT_KEPT_HERE, why),
+            ),
+        }
+    });
+}
+
+/// The question Clear History… asks: only its destructive button clears.
+#[component]
+pub fn ClearHistoryAlert(shell: Signal<Shell>) -> Element {
+    let close = move || shell.write_unchecked().clearing = Clearing::NotAsked;
+    rsx! {
+        Alert {
+            title: copy::titles::CLEAR_HISTORY.to_owned(),
+            message: Some(TextLine::from(copy::confirm::CLEAR_HISTORY.to_owned())),
+            style: AlertStyle::Critical,
+            buttons: vec![
+                AlertButton::new(
+                    copy::controls::CLEAR_HISTORY,
+                    AlertRole::Destructive,
+                    EventHandler::new(move |()| cleared(shell)),
+                )
+                .with_common(Common {
+                    aria_label: Some(copy::controls::CLEAR_HISTORY.to_owned()),
+                    ..Common::default()
+                }),
+                AlertButton::new(
+                    copy::controls::CANCEL,
+                    AlertRole::Cancel,
+                    EventHandler::new(move |()| close()),
+                ),
+            ],
+        }
+    }
+}
 
 /// One sender, as the sender card shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]

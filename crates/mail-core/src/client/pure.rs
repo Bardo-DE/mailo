@@ -202,6 +202,9 @@ pub mod import {
     pub use crate::client::files::Source;
     pub use mail_logic::transfer::{Destination, Imported};
 }
+pub mod label {
+    pub use crate::label::{Carried, Refusal};
+}
 pub mod invite {
     use crate::client::CallError;
     use mail_domain::calendar::{CalendarRef, CalendarStore, Event, Stored};

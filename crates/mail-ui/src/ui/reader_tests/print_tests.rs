@@ -124,6 +124,7 @@ async fn the_two_page_choices_print_differently_and_both_are_safe() {
         Job {
             thread,
             pages: Pages::Flow,
+            only: None,
         },
         &jiff::tz::TimeZone::UTC,
         now(),
@@ -136,6 +137,7 @@ async fn the_two_page_choices_print_differently_and_both_are_safe() {
         Job {
             thread,
             pages: Pages::PerMessage,
+            only: None,
         },
         &jiff::tz::TimeZone::UTC,
         now(),
@@ -165,6 +167,7 @@ async fn save_for_printing_writes_beside_what_is_there_and_says_where() {
     let job = Job {
         thread,
         pages: Pages::Flow,
+        only: None,
     };
     let first = save_into(
         &crate::ui::fixtures::client(&store),
@@ -209,6 +212,7 @@ async fn a_thread_that_is_gone_says_so_rather_than_saving_nothing() {
     let job = Job {
         thread: ThreadId::generate(),
         pages: Pages::Flow,
+        only: None,
     };
     let said = save_into(
         &crate::ui::fixtures::client(&store),
@@ -257,7 +261,8 @@ async fn ctrl_p_with_nothing_open_does_nothing_and_with_a_thread_starts_printing
         started(),
         vec![Job {
             thread: dana,
-            pages: Pages::Flow
+            pages: Pages::Flow,
+            only: None,
         }]
     );
 }

@@ -1,8 +1,9 @@
 //! What the client calls in `crate::history`, over its store (file `history`).
 
-use crate::client::Client;
+use crate::client::{CallError, Client};
 use jiff::Timestamp;
 use mail_domain::*;
+use mail_logic::history::Opened;
 
 /// What the client calls in `crate::history`.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +22,39 @@ impl History<'_> {
         self.0
             .on_runtime(async move |client| {
                 crate::history::record(client.store(), thread, now).await
+            })
+            .await
+    }
+
+    /// `crate::history::forget`.
+    pub async fn forget(&self, thread: ThreadId) -> Result<Option<Opened>, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                crate::history::forget(client.store(), thread)
+                    .await
+                    .map_err(CallError::from)
+            })
+            .await
+    }
+
+    /// `crate::history::put_back`.
+    pub async fn put_back(&self, opened: Opened) -> Result<(), CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                crate::history::put_back(client.store(), opened)
+                    .await
+                    .map_err(CallError::from)
+            })
+            .await
+    }
+
+    /// `crate::history::clear`.
+    pub async fn clear(&self) -> Result<(), CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                crate::history::clear(client.store())
+                    .await
+                    .map_err(CallError::from)
             })
             .await
     }

@@ -24,6 +24,8 @@ pub fn search_tip(about: About) -> &'static str {
         About::Unstarred => "Not starred",
         About::Pinned => "Pinned",
         About::Snoozed => "Snoozed",
+        About::Muted => "Muted",
+        About::Flag => "Flagged in this colour: red, orange, yellow, green, blue, purple or gray",
         About::Kept => "Starred or pinned",
         About::Vip => "Written by a VIP",
         About::MailingList => "From a mailing list",

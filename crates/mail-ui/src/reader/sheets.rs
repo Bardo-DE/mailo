@@ -24,6 +24,9 @@ pub fn ReaderSheets(shell: Signal<Shell>) -> Element {
         if shell.read().destroying.is_some() {
             mail_ui_kit::destroy::DestroyAlert { shell }
         }
+        if shell.read().clearing == mail_ui_kit::history::Clearing::Asked {
+            mail_ui_kit::history::ClearHistoryAlert { shell }
+        }
         if shell.read().raw().is_some() {
             super::reading::RawSheet { shell }
         }

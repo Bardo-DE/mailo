@@ -172,11 +172,52 @@ pub(in crate::ui) fn leaf(path: &str, delimiter: Option<char>) -> &str {
         .map_or(path, |(_, name)| name)
 }
 
+/// Where the folder at `path` can be moved to, of `folders`: the top level (`None`) unless it is
+/// there already, then every folder that is not it, not inside it and not what holds it now.
+pub(in crate::ui) fn new_homes(
+    folders: &[String],
+    path: &str,
+    delimiter: char,
+) -> Vec<Option<String>> {
+    let parent = path.rsplit_once(delimiter).map(|(parent, _)| parent);
+    let inside = format!("{path}{delimiter}");
+    parent
+        .map(|_| None)
+        .into_iter()
+        .chain(
+            folders
+                .iter()
+                .filter(|other| {
+                    other.as_str() != path
+                        && !other.starts_with(&inside)
+                        && Some(other.as_str()) != parent
+                })
+                .map(|other| Some(other.clone())),
+        )
+        .collect()
+}
+
+/// The path the folder at `path` has once it is under `home`, or at the top level.
+pub(in crate::ui) fn moved_path(path: &str, home: Option<&str>, delimiter: char) -> String {
+    let name = leaf(path, Some(delimiter));
+    match home {
+        Some(home) => format!("{home}{delimiter}{name}"),
+        None => name.to_owned(),
+    }
+}
+
 /// What the toast says a folder change did.
 pub(in crate::ui) fn told(work: &FolderWork, delimiter: Option<char>) -> String {
     let name = |path: &str| leaf(path, delimiter).to_owned();
     match work {
         FolderWork::Create { path } => copy::toasts::folder_made(&name(path)),
+        // The same name somewhere else is a move.
+        FolderWork::Rename { from, to } if name(from) == name(to) => {
+            let home = delimiter
+                .and_then(|d| to.rsplit_once(d))
+                .map(|(home, _)| home);
+            copy::toasts::folder_moved(&name(to), home.map(&name).as_deref())
+        }
         FolderWork::Rename { from, to } => copy::toasts::folder_renamed(&name(from), &name(to)),
         FolderWork::Delete {
             path,
@@ -257,4 +298,22 @@ pub(in crate::ui) fn renamed_path(
         .and_then(|d| path.rsplit_once(d))
         .map(|(parent, _)| parent);
     child_path(parent, name, delimiter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{moved_path, new_homes};
+
+    #[test]
+    fn a_folder_moves_anywhere_but_into_itself_or_where_it_is() {
+        let folders: Vec<String> = ["a", "a/b", "a/b/c", "a/bc", "d"].map(str::to_owned).into();
+        let home = |path: &str| Some(path.to_owned());
+        assert_eq!(
+            new_homes(&folders, "a/b", '/'),
+            [None, home("a/bc"), home("d")]
+        );
+        assert_eq!(new_homes(&folders, "d", '/').first(), Some(&home("a")));
+        assert_eq!(moved_path("a/b", Some("d"), '/'), "d/b");
+        assert_eq!(moved_path("a/b", None, '/'), "b");
+    }
 }

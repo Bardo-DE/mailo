@@ -45,6 +45,11 @@ pub(super) enum Open {
         spot: Spot,
         text: String,
     },
+    /// Move To…: the places the folder can go, `None` the top level.
+    Moving {
+        spot: Spot,
+        homes: Vec<Option<String>>,
+    },
     /// A delete was asked of a folder that holds mail: the menu asks whether it goes too.
     Confirm {
         spot: Spot,
