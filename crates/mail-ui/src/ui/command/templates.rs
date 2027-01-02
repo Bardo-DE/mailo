@@ -1,6 +1,7 @@
 //! The search bar's "New from template": the same panel, listing every template. Picking one
-//! starts a draft from it and opens that draft as a composer page. A template is deleted from
-//! the composer's own list of them, whose rows carry the ×; a menu row has none.
+//! starts a draft from it and opens that draft as a composer page, or, after "Edit a Template…",
+//! opens its sheet. A template is deleted from the composer's own list of them, whose rows carry
+//! the ×; a menu row has none.
 
 use dioxus::prelude::*;
 use mail_core::client::Client;
@@ -38,6 +39,19 @@ pub(super) fn run(shell: Signal<Shell>, key: &str) {
                 super::close(shell);
             }
             Err(why) => tell(why, Follow::Nothing),
+        }
+    });
+}
+
+/// Open the sheet of the template `key` names, to change it.
+pub(super) fn edit(shell: Signal<Shell>, key: &str) {
+    let key = key.to_owned();
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        if let Some(id) = named(&every(&client).await, &key) {
+            let mut shell = shell;
+            shell.write().editing_template = Some(id);
+            super::close(shell);
         }
     });
 }

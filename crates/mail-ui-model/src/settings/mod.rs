@@ -198,11 +198,12 @@ impl NotificationSettings {
 #[serde(default)]
 #[settings(file = "mailo/settings.toml", domain = "compose", page = page())]
 pub struct ComposeSettings {
-    /// The account a new message leaves from, by its address in lowercase; empty, or an address
-    /// no account has, is Automatic: the account being looked at.
+    /// The address a new message leaves from, an account's own or an alias, in lowercase; empty,
+    /// or an address no account has, is Automatic: the account being looked at. An alias that is
+    /// gone is its account's own address where that account is the one chosen otherwise.
     #[settings(
         label = "Send new messages from",
-        help = "The address of the account a new message starts from. Empty is the account whose mail you are looking at.",
+        help = "The address a new message starts from: an account’s own or an alias. Empty is the account whose mail you are looking at.",
         section = "Composing"
     )]
     pub send_from: String,

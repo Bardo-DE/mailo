@@ -178,7 +178,7 @@ pub fn Body(page: Signal<Page>, shell: Signal<Shell>, on_attach: EventHandler<()
                         super::emoji::Picker { page, on_done: move |()| close_picker(page) }
                     }
                 },
-                Float::SaveTemplate(_) | Float::Templates => rsx! {
+                Float::SaveTemplate(_) | Float::Templates(_) => rsx! {
                     TemplateFloat { page, shell, at: at() }
                 },
                 _ if bar => rsx! { div { class: css::bubble_line, style: above, Bubble { page } } },

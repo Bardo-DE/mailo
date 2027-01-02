@@ -86,6 +86,11 @@ pub fn prepare(command: Option<Command>, network: Network) -> Result<Prepared, S
             *body = stdin("the message body")?;
         }
         Some(Command::Forward { body, .. }) => *body = stdin("the covering note")?,
+        Some(Command::Template { verb }) => {
+            if let Some(super::command::TemplateCommand::Edit { text, .. }) = verb.as_mut() {
+                *text = stdin("the template's words")?;
+            }
+        }
         Some(
             Command::Signature {
                 verb: None,

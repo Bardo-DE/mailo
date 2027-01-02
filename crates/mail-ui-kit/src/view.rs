@@ -222,6 +222,8 @@ pub enum BarListing {
     /// The templates, after "New from template", narrowed by the text held here: while it
     /// lists them the field narrows the templates and leaves the list's search alone.
     Templates(String),
+    /// The same templates after "Edit a Template…": picking one opens it to be changed.
+    EditTemplates(String),
     /// Find in the open message (⌘F): the field's text is [`Shell::find`]'s, and the list's search
     /// is left alone, as it is for the templates. It lists no rows; the count of matches is
     /// said beside the field and the reader marks them.
@@ -825,6 +827,8 @@ pub struct Shell {
     pub applying_rules: Option<Vec<ThreadId>>,
     /// The Tidy Up sheet while it is open, at the age chosen. `None` is closed.
     pub tidying: Option<Age>,
+    /// The template whose sheet is open, to be changed.
+    pub editing_template: Option<mail_domain::TemplateId>,
     /// The help sheet over the window, if one is up.
     pub help: Option<HelpSheet>,
     /// A new message was asked for with no account to send it from: the alert that says so,
@@ -943,6 +947,7 @@ impl Default for Shell {
             reporting: None,
             applying_rules: None,
             tidying: None,
+            editing_template: None,
             help: None,
             no_account: false,
             undo: mail_logic::undo::UndoStack::default(),
@@ -1647,7 +1652,8 @@ impl Shell {
     /// The account a new message leaves from: the one at the address `chosen`, a setting that is
     /// empty for Automatic, where the Space shows it; else the account being looked at: the tile pressed, the one the folder
     /// shown is in, or the label shown (`label`: whose [`Self::label_shown`] is), then the
-    /// Space's first. `accounts` are those that send; `None` when there are none.
+    /// Space's first. `accounts` are those that send, each under every address it sends from, its
+    /// own before its aliases; `None` when there are none.
     pub fn writes_from(
         &self,
         accounts: &[(String, AccountId)],

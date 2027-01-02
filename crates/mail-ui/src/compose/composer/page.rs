@@ -13,12 +13,13 @@ use mail_domain::{
     Address, BlobHash, DeliveryReport, Draft, DraftId, IdentityId, Priority, ReceiptRequest,
     SignatureId,
 };
+use mail_logic::compose::Myself;
 use mail_logic::picture::PictureSize;
 use mail_logic::when::HourCycle;
 use mail_ui_model::settings::MessageFormat;
 
 use mail_core::client::compose::{Carried, Kept, doc_of};
-use mail_logic::editor::{Doc, Person, Pos, Range, Session};
+use mail_logic::editor::{Doc, Node, Person, Pos, Range, Session};
 
 /// Whether the page stands alone in the reader column or sits under a thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,8 +190,8 @@ pub enum Float {
     Pictures,
     /// "Save as template…", with the name typed so far.
     SaveTemplate(String),
-    /// "Start from a template": the templates, at the caret.
-    Templates,
+    /// The templates, at the caret.
+    Templates(Listing),
     /// People matching what is typed in a recipient field.
     People {
         list: List,
@@ -342,9 +343,44 @@ impl std::fmt::Debug for Images {
     }
 }
 
+/// What picking a template from the list at the caret does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    /// Starts the message from it.
+    Start,
+    /// Puts it in at the caret.
+    Insert,
+    /// Opens it to be changed.
+    Edit,
+}
+
+/// Where what is written on a page goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keeps {
+    /// A draft, written as it is typed.
+    Draft,
+    /// A signature's words, kept by Settings, with no draft under the page.
+    Signature,
+    /// A template being edited, kept when it is saved, with no draft under the page.
+    Template,
+}
+
+/// A picture of a page with no draft under it, which has nowhere else to keep its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub cid: mail_domain::ContentId,
+    /// One of the media types a body shows (`mail_domain::embeddable`).
+    pub mime: &'static str,
+    pub name: String,
+    pub bytes: Arc<[u8]>,
+}
+
 /// The composer page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
+    pub keeps: Keeps,
+    /// The pictures of a page with no draft under it, every one it has shown; empty on a draft's.
+    pub held: Vec<Held>,
     pub draft: DraftId,
     pub kind: PageKind,
     pub from: AccountId,
@@ -355,6 +391,12 @@ pub struct Page {
     pub signature: Option<SignatureId>,
     /// Whether the identity has a signature at all: with none, `/` offers no Signature row.
     pub signable: bool,
+    /// The signature's nodes, its separator first, as the page was given them: what is under the
+    /// separator and differs from these, the person wrote. Empty with no signature known.
+    pub signed_as: Vec<Node>,
+    /// Where Settings puts a copy to the person on a message as it starts, so that one address
+    /// there is not something they wrote.
+    pub copied: Option<Myself>,
     pub subject: String,
     pub to: Vec<Person>,
     pub cc: Vec<Person>,
@@ -460,12 +502,16 @@ impl Page {
             }
         };
         Self {
+            keeps: Keeps::Draft,
+            held: Vec::new(),
             draft: draft.id,
             kind,
             from: draft.account.clone(),
             identity: draft.identity,
             signature: None,
             signable: false,
+            signed_as: Vec::new(),
+            copied: None,
             subject: draft.subject.clone(),
             to: draft.to.iter().map(person).collect(),
             cc_row: shown(&cc),

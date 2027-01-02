@@ -4,6 +4,7 @@
 
 /// The "+" menu after the account tiles: the accounts the Space can show, and a new one.
 pub const ADD_TO_SPACE: &str = "Add to This Space";
+pub const EDIT_TEMPLATE: &str = "Edit Template";
 /// The list's title when no place is chosen, and the Inbox place's name.
 pub const INBOX: &str = "Inbox";
 // The rest of mailo's own places, as the sidebar and the list's title name them.

@@ -293,6 +293,12 @@ pub const FIND_A_LABEL: &str = "Find a label";
 pub const FIND_OR_CREATE_A_LABEL: &str = "Find or create a label";
 /// The composer's list of templates, as the palette is named.
 pub const START_FROM_A_TEMPLATE: &str = "Start from a template";
+/// The `/` row that starts a message nothing was written in.
+pub const START_FROM_TEMPLATE: &str = "Start from a Template";
+/// The `/` row that puts a template into a message being written.
+pub const INSERT_TEMPLATE: &str = "Insert a Template";
+/// The row, and the ⌘K command, that opens a template to be changed.
+pub const EDIT_TEMPLATE: &str = "Edit a Template…";
 /// The `/` menu's group of what can be done with the whole message.
 pub const THIS_MESSAGE: &str = "This message";
 /// The Import sheet's destination picker.

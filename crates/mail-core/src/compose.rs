@@ -13,9 +13,11 @@ use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::*;
+use mail_logic::compose::doc::doc_of;
 use mail_logic::draft_copy::Wanted;
-use mail_logic::editor::{FORWARDED, plain_to_flowed};
+use mail_logic::editor::{FORWARDED, apply, plain_to_flowed, to_html};
 use mail_logic::picture::PictureSize;
+use mail_logic::signature::{Placement, pictures_of as pictures_of_signature, swap};
 use mail_logic::snooze::TimeError;
 use mail_store::{Reads, Store, StoreError, Write};
 
@@ -225,6 +227,7 @@ pub async fn draft_forward_in(
         None => forwarded(&written, &original, zone),
     });
     draft.original = passed;
+    show_pictures(&mut draft, signature.as_ref(), Placement::AboveQuote);
     start(write, draft, &identity, body, writing).await
 }
 
@@ -369,9 +372,10 @@ pub async fn sending_accounts(reads: &mut impl Reads) -> Vec<(String, AccountId)
 
 /// Which account a new message leaves from.
 ///
-/// `wanted` is what the user said, matched on the address. With nothing said and one account
-/// configured the answer is obvious; with several it is the one their settings choose, and with
-/// none chosen, or none at that address, this refuses and lists them.
+/// `wanted` is what the user said, matched on the account's address or one of its aliases. With
+/// nothing said and one account configured the answer is obvious; with several it is the one
+/// holding the address their settings choose, and with none chosen, or none at that address, this
+/// refuses and lists them.
 ///
 /// Refusing is the point. A reply inherits its account from the message it answers, so this is
 /// the only place in the application where the sending address is a free choice — and a silent
@@ -386,9 +390,13 @@ pub async fn account_for(
     if accounts.is_empty() {
         return Err(CoreError::from(AccountError::NoAccounts));
     }
+    // The accounts' own addresses first: an alias that is also another account's address means
+    // that account.
+    let aliases = alias_addresses(reads).await;
     let at = |address: &str| {
         accounts
             .iter()
+            .chain(&aliases)
             .find(|(had, _)| had.eq_ignore_ascii_case(address.trim()))
             .map(|(_, id)| id.clone())
     };
@@ -408,6 +416,37 @@ pub async fn account_for(
     }
 }
 
+/// The addresses the sending accounts send as besides their own, their aliases, each with its
+/// account.
+pub async fn alias_addresses(reads: &mut impl Reads) -> Vec<(String, AccountId)> {
+    sending_identities(reads)
+        .await
+        .into_iter()
+        .filter(|identity| identity.default == IsDefault::Alternate)
+        .map(|identity| (identity.from.email.to_string(), identity.account))
+        .collect()
+}
+
+/// The identity a new message on `account` leaves from: the one at `address`, where the account
+/// has it, else the account's own.
+async fn identity_at(
+    reads: &mut impl Reads,
+    account: AccountId,
+    address: Option<&str>,
+) -> Result<Identity, CoreError> {
+    let chosen = match address.map(str::trim) {
+        Some(address) => mail_store::account::identities(reads, &account)
+            .await?
+            .into_iter()
+            .find(|identity| identity.from.email.as_str().eq_ignore_ascii_case(address)),
+        None => None,
+    };
+    match chosen {
+        Some(identity) => Ok(identity),
+        None => Ok(identity_of(reads, account, None).await?),
+    }
+}
+
 /// Create and persist a message that answers nothing, returning the draft.
 ///
 /// Mail written to someone who has not written first: a draft that is neither a reply nor a
@@ -424,7 +463,7 @@ pub async fn draft_new(
     now: Timestamp,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let identity = identity_of(write, account, None).await?;
+    let identity = identity_at(write, account, writing.from.as_deref()).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = to.to_vec();
     draft.subject = subject.to_owned();
@@ -470,7 +509,7 @@ pub async fn draft_mailto(
     now: Timestamp,
     writing: &Writing,
 ) -> Result<Draft, CoreError> {
-    let identity = identity_of(write, account, None).await?;
+    let identity = identity_at(write, account, writing.from.as_deref()).await?;
     let mut draft = Draft::blank(&identity, now);
     draft.to = Address::all_in(&link.to);
     draft.cc = Address::all_in(&link.cc);
@@ -830,6 +869,32 @@ pub async fn attach_file(
     attach_bytes(write, draft, &name, &bytes, now).await
 }
 
+/// Refuse `draft` when what it carries is more than its account sends, or its body's pictures
+/// more than a reopened draft can draw.
+pub(crate) async fn within_limits(reads: &mut impl Reads, draft: &Draft) -> Result<(), CoreError> {
+    let total = attached_size(reads, draft).await;
+    let cap = attach_cap(reads, &draft.account).await;
+    if total > cap {
+        return Err(CoreError::from(DraftError::AttachmentsTooBig {
+            total: mail_domain::human_size(total),
+            limit: mail_domain::human_size(cap),
+        }));
+    }
+    // Measured as the reopened draft spends it: as base64.
+    let shown: u64 = sizes_of(reads, draft.attachments.iter().filter(|a| a.cid.is_some()))
+        .await
+        .into_iter()
+        .flatten()
+        .map(|size| size.div_ceil(3) * 4)
+        .sum();
+    if shown > mail_domain::mime::INLINE_BUDGET as u64 {
+        return Err(CoreError::from(DraftError::InlineImagesTooBig {
+            limit: mail_domain::human_size(mail_domain::mime::INLINE_BUDGET as u64 / 4 * 3),
+        }));
+    }
+    Ok(())
+}
+
 /// Take attachment `index` back off a draft.
 ///
 /// The blob stays. It is content-addressed and shared — the same bytes may be an attachment on
@@ -1042,7 +1107,7 @@ pub async fn new_message(
     writing: &Writing,
 ) -> Result<Composed, CoreError> {
     let account = account_for(write, from, writing).await?;
-    let identity = identity_of(write, account, None).await?;
+    let identity = identity_at(write, account, from.or(writing.from.as_deref())).await?;
     let draft = Draft {
         to: message.to.to_vec(),
         cc: message.cc.to_vec(),
@@ -1201,7 +1266,62 @@ pub async fn abandoned(reads: &mut impl Reads, draft: DraftId) -> Result<bool, C
             .all(|(_, link)| link.put.is_some()))
 }
 
+/// Give `draft`, its text just signed with `signature`, HTML that shows the signature's pictures.
+/// A signature with none leaves the draft as it is.
+fn show_pictures(draft: &mut Draft, signature: Option<&Signature>, placement: Placement) {
+    let Some(signature) =
+        signature.filter(|signature| !pictures_of_signature(signature).is_empty())
+    else {
+        return;
+    };
+    let mut doc = doc_of(draft, &[]);
+    let Some((op, _)) = swap(&doc, &[], Some(signature), placement) else {
+        return;
+    };
+    // An edit `swap` made of this document applies to it.
+    if apply(&mut doc, op).is_ok() {
+        draft.html = Some(to_html(&doc));
+    }
+}
+
+/// `draft` carrying each signature picture its HTML names: the signature keeps the bytes, and a
+/// draft signed with it, however it was signed, sends them.
+async fn with_signature_pictures(write: &mut Write, draft: &Draft) -> Result<Draft, CoreError> {
+    let mut draft = draft.clone();
+    let named = draft.html.as_deref().map_or_else(Vec::new, |html| {
+        html.split("src=\"cid:")
+            .skip(1)
+            .filter_map(|rest| mail_domain::ContentId::parse(rest.split_once('"')?.0))
+            .filter(mail_domain::ContentId::is_signature_picture)
+            .collect()
+    });
+    let missing = |draft: &Draft, cid: &mail_domain::ContentId| {
+        draft
+            .attachments
+            .iter()
+            .all(|a| a.cid.as_ref() != Some(cid))
+    };
+    if !named.iter().any(|cid| missing(&draft, cid)) {
+        return Ok(draft);
+    }
+    for signature in mail_store::account::signatures(write, draft.identity).await? {
+        for picture in pictures_of_signature(&signature) {
+            if named.contains(&picture.cid) && missing(&draft, &picture.cid) {
+                let blob = mail_store::blob::put(write, &picture.bytes).await?;
+                draft.attachments.push(PendingAttachment {
+                    name: picture.name(),
+                    mime: mail_domain::media_type::parse(picture.mime),
+                    blob,
+                    cid: Some(picture.cid),
+                });
+            }
+        }
+    }
+    Ok(draft)
+}
+
 async fn put(write: &mut Write, draft: &Draft) -> Result<(), CoreError> {
+    let draft = &with_signature_pictures(write, draft).await?;
     if let Some(stored) = crate::read::draft(write, draft.id).await? {
         if matches!(stored.state, SendState::Sent { .. }) {
             return Err(CoreError::from(DraftError::AlreadySent));
@@ -2568,6 +2688,46 @@ mod server_copy_tests {
                 .await
                 .unwrap();
             assert_eq!(bytes, None, "{openpgp:?} {smime:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod default_from_tests {
+    use super::*;
+    use mail_store::testing::{self, at};
+
+    /// The chosen address of Settings may be an alias: a new message leaves from it, and from
+    /// its account's own address once the alias is gone.
+    #[tokio::test]
+    async fn an_alias_chosen_in_settings_is_who_a_new_message_is_from() {
+        let (_dir, store) = testing::open().await;
+        let account: AccountId = testing::id("a1");
+        let other: AccountId = testing::id("a2");
+        testing::add(&store, &account, "me@example.test").await;
+        testing::add(&store, &other, "me@elsewhere.test").await;
+        let own =
+            testing::add_identity(&store, &account, "me@example.test", IsDefault::Default).await;
+        let alias =
+            testing::add_identity(&store, &account, "sales@example.test", IsDefault::Alternate)
+                .await;
+        testing::add_identity(&store, &other, "me@elsewhere.test", IsDefault::Default).await;
+        let mut write = store.write().await.unwrap();
+        for (chosen, from) in [
+            ("sales@example.test", Some((account.clone(), alias))),
+            ("me@example.test", Some((account.clone(), own))),
+            ("gone@example.test", None),
+        ] {
+            let writing = Writing {
+                from: Some(chosen.to_owned()),
+                ..Writing::PLAIN
+            };
+            let picked = account_for(&mut write, None, &writing).await.ok();
+            assert_eq!(picked, from.as_ref().map(|(id, _)| id.clone()), "{chosen}");
+            let draft = draft_new(&mut write, account.clone(), &[], "", "", at(1), &writing)
+                .await
+                .unwrap();
+            assert_eq!(draft.identity, from.map_or(own, |(_, id)| id), "{chosen}");
         }
     }
 }

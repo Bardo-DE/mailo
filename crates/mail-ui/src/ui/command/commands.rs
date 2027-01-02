@@ -143,6 +143,7 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &Compose,
     &WriteTo,
     &FromTemplate,
+    &EditTemplate,
     &ForwardAttached,
     &ReplyList,
     &Redirect,
@@ -285,6 +286,36 @@ impl Command for FromTemplate {
         let mut shell = acts.shell;
         if let Bar::Open(open) = &mut shell.write().bar {
             open.listing = BarListing::Templates(String::new());
+            open.active = 0;
+        }
+    }
+}
+
+/// Lists the templates as [`FromTemplate`] does, to change the one picked.
+#[derive(Debug)]
+pub(in crate::ui) struct EditTemplate;
+
+impl Command for EditTemplate {
+    fn key(&self) -> &'static str {
+        "edit-template"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::EDIT_TEMPLATE
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Pen
+    }
+
+    fn closes_first(&self) -> bool {
+        false
+    }
+
+    fn run(&self, acts: Acts) {
+        let mut shell = acts.shell;
+        if let Bar::Open(open) = &mut shell.write().bar {
+            open.listing = BarListing::EditTemplates(String::new());
             open.active = 0;
         }
     }

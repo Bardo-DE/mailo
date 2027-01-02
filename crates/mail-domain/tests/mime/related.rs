@@ -90,6 +90,35 @@ const CASES: &[Case] = &[
         inline: &[],
     },
     Case {
+        name: "a signature's picture has no place in a message with no HTML",
+        html: None,
+        parts: &[Part {
+            name: "signature.png",
+            mime: "image/png",
+            cid: Some("sig-0123456789abcdef-20@mailo"),
+        }],
+        expect: "text/plain",
+        inline: &[],
+    },
+    Case {
+        name: "a picture the draft holds twice over is one part",
+        html: Some("<img src=\"cid:sig-0123456789abcdef-20@mailo\">"),
+        parts: &[
+            Part {
+                name: "signature.png",
+                mime: "image/png",
+                cid: Some("sig-0123456789abcdef-20@mailo"),
+            },
+            Part {
+                name: "signature.png",
+                mime: "image/png",
+                cid: Some("sig-0123456789abcdef-20@mailo"),
+            },
+        ],
+        expect: "alternative(text/plain, related(text/html, image/png))",
+        inline: &["sig-0123456789abcdef-20@mailo"],
+    },
+    Case {
         name: "a Content-ID that would break its header goes as a file",
         html: Some("<img src=\"cid:img1@mailo\">"),
         parts: &[Part {

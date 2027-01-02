@@ -212,6 +212,7 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     // Nobody is suggested until something is typed: the book is asked then, for that text.
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
     super::signoff::adopt(client, &mut page).await;
+    page.copied = compose.writing().copy_myself;
     if let Some(original) = &stored.original
         && let Some((html, pictures)) = client.compose().passed_on(original).await
     {

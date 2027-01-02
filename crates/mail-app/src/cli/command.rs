@@ -631,6 +631,34 @@ pub enum TemplateCommand {
         #[arg(long, value_name = "ADDRESSES")]
         to: Vec<Recipients>,
     },
+    /// Give a template another name; rules that reply with it follow
+    Rename {
+        /// The template's id, as `template list` prints it
+        template: TemplateId,
+        #[arg(required = true)]
+        name: Vec<String>,
+    },
+    /// Change a template's words to the text on stdin, and its subject with --subject; its
+    /// recipients and files stay. New words are plain text, without the old ones' formatting and
+    /// pictures. With nothing on stdin the words stay.
+    Edit {
+        /// The template's id, as `template list` prints it
+        template: TemplateId,
+        /// The subject messages started from it have
+        #[arg(long)]
+        subject: Option<String>,
+        /// What stdin held, read by [`super::exec::prepare`].
+        #[arg(skip)]
+        text: String,
+    },
+    /// Put a template into a draft, under what is written and above its signature and quoted
+    /// original
+    Insert {
+        /// The template's id, as `template list` prints it
+        template: TemplateId,
+        /// The draft's id, as `drafts` prints it
+        draft: DraftId,
+    },
     /// Delete a template
     Delete {
         /// The template's id, as `template list` prints it

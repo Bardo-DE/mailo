@@ -2,7 +2,7 @@
 
 use crate::client::CallError;
 use crate::client::Client;
-use crate::template::Deleted;
+use crate::template::{Changed, Deleted};
 use jiff::Timestamp;
 use mail_domain::*;
 
@@ -49,6 +49,58 @@ impl Templates<'_> {
                 crate::template::restore(&mut write, &had).await?;
                 write.commit().await?;
                 Ok(())
+            })
+            .await
+    }
+
+    /// `crate::template::start_signed`.
+    pub async fn start_signed(
+        &self,
+        template: TemplateId,
+        to: &[Address],
+        now: Timestamp,
+    ) -> Result<Draft, CallError> {
+        let to = to.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let started = crate::template::start_signed(&mut write, template, &to, now).await?;
+                write.commit().await?;
+                Ok(started)
+            })
+            .await
+    }
+
+    /// `crate::template::change`.
+    pub async fn change(
+        &self,
+        template: TemplateId,
+        changed: Changed,
+        now: Timestamp,
+    ) -> Result<Deleted, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let had = crate::template::change(&mut write, template, &changed, now).await?;
+                write.commit().await?;
+                Ok(had)
+            })
+            .await
+    }
+
+    /// `crate::template::add_to`.
+    pub async fn add_to(
+        &self,
+        template: TemplateId,
+        draft: DraftId,
+        now: Timestamp,
+    ) -> Result<Draft, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                let with = crate::template::add_to(&mut write, template, draft, now).await?;
+                write.commit().await?;
+                Ok(with)
             })
             .await
     }

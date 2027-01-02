@@ -646,6 +646,13 @@ fn Opened(boot: Booted) -> Element {
             }
             return;
         }
+        // A template's sheet likewise: its fields and its words take the keys.
+        if shell.read().editing_template.is_some() {
+            if key == "Escape" {
+                super::template_editor::close(shell);
+            }
+            return;
+        }
         // The shortcuts sheet and Report a Problem likewise: the sheet's field takes letters.
         if shell.read().help.is_some() {
             if key == "Escape" {
@@ -1101,6 +1108,9 @@ fn Opened(boot: Booted) -> Element {
             }
             if shell.read().tidying.is_some() {
                 super::tidy::TidySheet { shell }
+            }
+            if shell.read().editing_template.is_some() {
+                super::template_editor::TemplateSheet { shell }
             }
             if shell.read().help.is_some() {
                 super::help::HelpSheets { shell }

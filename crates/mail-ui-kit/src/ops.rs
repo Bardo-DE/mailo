@@ -83,6 +83,18 @@ pub async fn writes_from(client: &Client, shell: Signal<Shell>) -> Option<Accoun
     } else {
         known
     };
+    // Every address an account sends from can be the one chosen. The accounts' own come first, so
+    // what is looked at and the Space's order decide as they did.
+    let mut addresses = accounts.clone();
+    addresses.extend(
+        client
+            .compose()
+            .sending_identities()
+            .await
+            .into_iter()
+            .map(|identity| (identity.from.email.to_string(), identity.account))
+            .filter(|(_, id)| accounts.iter().any(|(_, known)| known == id)),
+    );
     let mut labelled = None;
     if let Some(label) = label {
         for (_, account) in &accounts {
@@ -93,7 +105,7 @@ pub async fn writes_from(client: &Client, shell: Signal<Shell>) -> Option<Accoun
             }
         }
     }
-    shell.peek().writes_from(&accounts, &chosen, labelled)
+    shell.peek().writes_from(&addresses, &chosen, labelled)
 }
 
 /// What to open the composer on.

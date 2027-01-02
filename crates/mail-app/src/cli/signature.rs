@@ -4,7 +4,10 @@ use super::{Consent, remedy};
 use mail_core::Store;
 use mail_core::signature;
 use mail_domain::{IsDefault, Signature, SignatureId, SignatureUse};
-use mail_logic::editor::{Doc, Node, ParaKind};
+use mail_logic::compose::media_type_of;
+use mail_logic::editor::{Doc, ImageRef, Node, Object, ParaKind};
+use mail_logic::signature::{Picture, over_budget};
+use std::path::{Path, PathBuf};
 
 /// `mailo signature …`, when it does not set the one an account signs with.
 #[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
@@ -17,6 +20,9 @@ pub enum SignatureCommand {
         address: String,
         /// What to call it
         name: Vec<String>,
+        /// A PNG, JPEG, GIF or WebP picture under the text; may be given more than once
+        #[arg(long = "picture", value_name = "PATH")]
+        pictures: Vec<PathBuf>,
         /// What stdin held, read by [`super::exec::prepare`].
         #[arg(skip)]
         text: String,
@@ -84,6 +90,7 @@ pub(super) async fn run(store: &Store, command: &SignatureCommand) -> Result<Str
         SignatureCommand::Add {
             address,
             name,
+            pictures,
             text,
         } => {
             let mut read = store.read().await.map_err(remedy::error)?;
@@ -97,13 +104,28 @@ pub(super) async fn run(store: &Store, command: &SignatureCommand) -> Result<Str
                     format!("no account sends as {address:?}; `mailo account list` shows them")
                 })?;
             drop(read);
-            if text.trim().is_empty() {
+            if text.trim().is_empty() && pictures.is_empty() {
                 return Err("there is no signature on stdin".to_owned());
+            }
+            let pictures = pictures
+                .iter()
+                .map(|path| picture(path))
+                .collect::<Result<Vec<_>, _>>()?;
+            // Before anything is made, so a refusal leaves no empty signature behind.
+            if over_budget(&pictures) {
+                return Err("those pictures are more than a message's body may carry".to_owned());
             }
             let made = signature::create(store, identity.id, &name.join(" "))
                 .await
                 .map_err(remedy::error)?;
-            let kept = signature::write(store, made.id, &lines(text))
+            let mut doc = lines(text);
+            doc.nodes.extend(pictures.iter().map(|picture| {
+                Node::Object(Object::Image {
+                    src: ImageRef::of_cid(&picture.cid),
+                    alt: String::new(),
+                })
+            }));
+            let kept = signature::write(store, made.id, &doc, &pictures)
                 .await
                 .map_err(remedy::error)?;
             Ok(format!(
@@ -154,6 +176,16 @@ fn uses(signature: &Signature) -> &'static str {
         (IsDefault::Alternate, IsDefault::Default) => "  (replies)",
         (IsDefault::Alternate, IsDefault::Alternate) => "",
     }
+}
+
+/// The picture at `path`, typed by its name as everything that attaches a file types it.
+fn picture(path: &Path) -> Result<Picture, String> {
+    let name = path.to_string_lossy();
+    let mime = mail_domain::embeddable(&media_type_of(&name)).ok_or_else(|| {
+        format!("{name} is not a picture the body can show. PNG, JPEG, GIF and WebP can")
+    })?;
+    let bytes = std::fs::read(path).map_err(|why| format!("{name}: {why}"))?;
+    Ok(Picture::new(mime, bytes))
 }
 
 /// `text` as the editor holds it, a paragraph to a line.

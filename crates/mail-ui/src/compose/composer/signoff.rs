@@ -56,13 +56,35 @@ pub async fn adopt(client: &Client, page: &mut Page) {
         mail_logic::editor::Object::Signature,
     )];
     nodes.extend(signature::nodes_of(rich));
+    show(page, rich);
+    page.signed_as.clone_from(&nodes);
     // Not an edit: the draft says this already, so nothing is to be saved and nothing undone.
     page.session.doc.nodes.splice(at, nodes);
+}
+
+/// Have the page draw `signature`'s pictures; the draft takes them when it is saved.
+fn show(page: &mut Page, signature: &Signature) {
+    for picture in signature::pictures_of(signature) {
+        let part = picture.part();
+        page.images.insert(&picture.cid, &part.mime, &part.bytes);
+    }
 }
 
 /// Make the page's signature `next`, or take it off with `None`, as one edit Undo takes back.
 fn put(page: &mut Page, known: &[Signature], next: Option<&Signature>) {
     page.float = Float::Closed;
+    if let Some(next) = next {
+        show(page, next);
+    }
+    page.signed_as = next
+        .into_iter()
+        .flat_map(|next| {
+            std::iter::once(mail_logic::editor::Node::Object(
+                mail_logic::editor::Object::Signature,
+            ))
+            .chain(signature::nodes_of(next))
+        })
+        .collect();
     let swapped = signature::swap(&page.session.doc, known, next, placement());
     if let Some((op, at)) = swapped {
         let mut after: Doc = page.session.doc.clone();

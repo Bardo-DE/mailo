@@ -160,6 +160,14 @@ pub const NOT_KEPT_CLOSING: &str = "The app was closing, so the change wasn\u{20
 /// A folder opened from a window that has closed, which was not fetched.
 pub const WINDOW_CLOSED: &str = "The window closed before the folder was fetched.";
 pub const NOT_KEPT_HERE: &str = "mailo couldn’t write to this computer. Try again.";
+/// A file put where only a picture of the body's kinds can go.
+pub fn not_a_picture(name: &str) -> String {
+    format!("{name} isn’t a PNG, JPEG, GIF or WebP picture, so it can’t go here.")
+}
+/// A picture that would take the pictures in a body past `limit`.
+pub fn pictures_too_large(name: &str, limit: &str) -> String {
+    format!("{name} wasn’t added. The pictures would come to more than {limit}.")
+}
 /// An attachment that could not be written to the downloads folder.
 pub const ATTACHMENT_NOT_SAVED: &str = "The attachment couldn’t be saved.";
 /// An attachment the system would not open.

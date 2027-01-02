@@ -334,7 +334,14 @@ fn write(
         .chain(pictures)
         .filter(|attachment| placement(attachment, html) != Placement::Dropped)
     {
-        resolved.push((attachment, part(attachment.blob)?));
+        // A signature's picture is one part, though the draft and the message it passes on may
+        // both hold it.
+        let held = resolved.iter().any(|(had, _): &(&PendingAttachment, _)| {
+            had.cid == attachment.cid && had.blob == attachment.blob && had.cid.is_some()
+        });
+        if !held {
+            resolved.push((attachment, part(attachment.blob)?));
+        }
     }
 
     // `Date` is the draft's own timestamp. Leaving it unset makes mail-builder call
@@ -499,10 +506,19 @@ enum Placement<'a> {
 
 /// Where `attachment` goes, given the HTML body. An image with a `Content-ID` is inline when the
 /// HTML names it, and dropped when it does not; with no HTML to name it, or a `Content-ID` that
-/// cannot be written into a header as it is, it goes as a file, so its bytes still arrive.
+/// cannot be written into a header as it is, it goes as a file, so its bytes still arrive. A
+/// signature's picture is part of the HTML only: a message with none does not carry it as a file.
 fn placement<'a>(attachment: &'a PendingAttachment, html: Option<&str>) -> Placement<'a> {
+    let signed = attachment
+        .cid
+        .as_ref()
+        .is_some_and(ContentId::is_signature_picture);
     let (Some(cid), Some(html)) = (attachment.cid.as_ref().map(ContentId::as_str), html) else {
-        return Placement::Attached;
+        return if signed {
+            Placement::Dropped
+        } else {
+            Placement::Attached
+        };
     };
     if !is_content_id(cid) {
         Placement::Attached

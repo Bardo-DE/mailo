@@ -620,28 +620,50 @@ pub const CHOOSE_FOLDER_ID: &str = "general-choose-downloads";
 /// The Use Downloads of the folder Save writes into.
 pub const USE_DOWNLOADS_ID: &str = "general-use-downloads";
 
-/// Which account a new message leaves from: Automatic, or one of the accounts that send. Not drawn
-/// while there is one, which every message leaves from. An address kept that no account has any
-/// more is Automatic, as composing takes it.
+/// Which address a new message leaves from: Automatic, or one the accounts that send have, each
+/// account's own and then its aliases. Not drawn while there is one, which every message leaves
+/// from. An address kept that no account has any more is Automatic, as composing takes it.
 #[component]
 fn SendFrom(mut failed: Signal<Option<String>>) -> Element {
     let accounts = mail_ui_kit::data::use_account_rows()();
     let sending: Vec<&mail_ui_kit::data::AccountRow> =
         accounts.iter().filter(|row| !row.is_local()).collect();
     let icons = mail_ui_kit::provider_chip::current();
-    if sending.len() < 2 {
+    // Read again when an alias is added or removed.
+    let identities = use_resource(move || {
+        let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::ACCOUNTS);
+        let client = mail_ui_kit::live::client();
+        async move { client.compose().sending_identities().await }
+    });
+    let identities = identities.read().clone().unwrap_or_default(); // not read yet: no aliases
+    let addresses: Vec<(String, &mail_ui_kit::data::AccountRow)> = sending
+        .iter()
+        .flat_map(|row| {
+            let aliases = identities
+                .iter()
+                .filter(|identity| {
+                    identity.account == row.id
+                        && identity.default == mail_domain::IsDefault::Alternate
+                })
+                .map(|identity| identity.from.email.to_string());
+            std::iter::once(row.address.clone())
+                .chain(aliases)
+                .map(move |address| (address, *row))
+        })
+        .collect();
+    if addresses.len() < 2 {
         return rsx! {};
     }
     let kept = mail_ui_kit::prefs::current().compose.send_from;
-    let chosen = sending
+    let chosen = addresses
         .iter()
-        .map(|row| row.address.clone())
+        .map(|(address, _)| address.clone())
         .find(|address| address.eq_ignore_ascii_case(&kept))
         .unwrap_or_default();
     let items: Vec<MenuItem<String>> =
         std::iter::once(MenuItem::new(String::new(), copy::fields::AUTOMATIC))
-            .chain(sending.iter().map(|row| {
-                MenuItem::new(row.address.clone(), row.address.clone())
+            .chain(addresses.iter().map(|(address, row)| {
+                MenuItem::new(address.clone(), address.clone())
                     .with_image(mail_ui_kit::provider_chip::account_image(&icons, row))
             }))
             .collect();

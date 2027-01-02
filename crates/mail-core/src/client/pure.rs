@@ -481,7 +481,7 @@ pub mod sync {
     }
 }
 pub mod template {
-    pub use crate::template::Deleted;
+    pub use crate::template::{Changed, Deleted, Picture};
 }
 
 pub mod transfer {
@@ -538,7 +538,9 @@ pub mod erase {
     pub use mail_logic::erase::{Delete, Keep, Policy};
 }
 pub mod signature {
-    pub use mail_logic::signature::{Placement, nodes_of, purpose_of, recognise, swap};
+    pub use mail_logic::signature::{
+        Picture, Placement, nodes_of, over_budget, pictures_of, purpose_of, recognise, swap,
+    };
 }
 pub mod vip {
     pub use mail_logic::vip::{Mark, Vips, toggled};

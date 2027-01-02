@@ -2,8 +2,8 @@ use super::*;
 use crate::compose::{Saying, draft_answer_in, draft_new, move_draft_to};
 use mail_domain::{MessageId, ReplyScope};
 use mail_logic::compose::{Answer, Quote};
-use mail_logic::editor::{Node, ParaKind};
-use mail_logic::signature::{recognise, region};
+use mail_logic::editor::{ImageRef, Node, Object, ParaKind};
+use mail_logic::signature::{Picture, recognise, region};
 use mail_store::testing::{self, at};
 use tempfile::TempDir;
 
@@ -342,8 +342,8 @@ async fn a_swap_replaces_only_the_signature_it_recognises() {
     assert_eq!(region(&signed), Some(1..3));
 }
 
-/// A picture put in a signature's words is left out of what is kept: its `cid:` names a part
-/// only the page it was put on carries, and every message signed with it would show it broken.
+/// A picture nothing holds the bytes of is left out of what is kept: its `cid:` names a part
+/// only another draft carries, and every message signed with it would show it broken.
 #[tokio::test]
 async fn a_signature_keeps_its_words_and_leaves_out_a_picture() {
     let (_dir, store, _, here, _) = two_accounts().await;
@@ -359,7 +359,7 @@ async fn a_signature_keeps_its_words_and_leaves_out_a_picture() {
             }),
         ],
     };
-    let kept = write(&store, work.id, &doc).await.unwrap();
+    let kept = write(&store, work.id, &doc, &[]).await.unwrap();
     let html = kept.html.as_deref().expect("words keep their HTML");
     assert!(html.contains("Ada at Work"), "{html}");
     assert!(!html.contains("logo@example.test"), "{html}");
@@ -388,4 +388,104 @@ async fn a_deleted_signature_is_put_back_as_it_was() {
             .unwrap(),
         Some(work)
     );
+}
+
+/// A picture added to a signature, and the document that shows it under `words`.
+fn pictured(words: &str, bytes: &[u8]) -> (Doc, Picture) {
+    let picture = Picture::new("image/png", bytes.to_vec());
+    let mut nodes: Vec<Node> = (!words.is_empty())
+        .then(|| para(words))
+        .into_iter()
+        .collect();
+    nodes.push(Node::Object(Object::Image {
+        src: ImageRef::of_cid(&picture.cid),
+        alt: String::new(),
+    }));
+    (Doc { nodes }, picture)
+}
+
+/// A signature's picture is kept in it, and stays when its words are written again without
+/// the bytes being handed over a second time.
+#[tokio::test]
+async fn a_signature_keeps_its_picture() {
+    let (_dir, store, _, here, _) = two_accounts().await;
+    let work = &signatures_of(&store, here).await[0];
+    let (doc, picture) = pictured("Ada at Work", b"not really a png");
+    let kept = write(&store, work.id, &doc, std::slice::from_ref(&picture))
+        .await
+        .unwrap();
+    assert_eq!(pictures_of(&kept), [picture.clone()]);
+    assert_eq!(kept.text, "Ada at Work");
+    let again = write(&store, work.id, &doc, &[]).await.unwrap();
+    assert_eq!(pictures_of(&again), [picture]);
+}
+
+/// Pictures past what a body may carry are refused, and the signature is left as it was.
+#[tokio::test]
+async fn a_signature_refuses_pictures_past_the_budget() {
+    let (_dir, store, _, here, _) = two_accounts().await;
+    let work = signatures_of(&store, here).await.remove(0);
+    let (doc, picture) = pictured("Ada", &vec![0; mail_domain::mime::INLINE_BUDGET]);
+    let refused = write(&store, work.id, &doc, &[picture]).await;
+    assert!(
+        matches!(
+            refused,
+            Err(CoreError::Draft(DraftError::InlineImagesTooBig { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(signatures_of(&store, here).await[0], work);
+}
+
+/// A new message and a reply signed with a picture carry it inline, and their text part says
+/// nothing of it: not `[image]`, and with no words not even the separator.
+#[tokio::test]
+async fn a_draft_signed_with_a_picture_carries_it_and_its_text_says_nothing_of_it() {
+    for words in ["Ada at Work", ""] {
+        let (_dir, store, message, here, _) = two_accounts().await;
+        let work = &signatures_of(&store, here).await[0];
+        let (doc, picture) = pictured(words, b"not really a png");
+        write(&store, work.id, &doc, std::slice::from_ref(&picture))
+            .await
+            .unwrap();
+        let new = mail_store::in_write!(store, |write| draft_new(
+            &mut write,
+            account(),
+            &[],
+            "Plans",
+            "See you",
+            at(1),
+            &mail_logic::compose::Writing::PLAIN
+        )
+        .await
+        .unwrap());
+        let reply = mail_store::in_write!(store, |write| draft_answer_in(
+            &mut write,
+            message,
+            Saying {
+                to: Answer::Scope(ReplyScope::Sender),
+                quote: Quote::Whole,
+                body: "Yes",
+            },
+            at(2),
+            &jiff::tz::TimeZone::UTC,
+            &mail_logic::compose::Writing::PLAIN
+        )
+        .await
+        .unwrap());
+        for draft in [new, reply] {
+            let stored = stored_draft(&store, draft.id).await;
+            let cids: Vec<_> = stored.attachments.iter().map(|a| a.cid.clone()).collect();
+            assert_eq!(cids, [Some(picture.cid.clone())], "{words:?}");
+            let html = stored.html.as_deref().expect("a picture needs HTML");
+            assert!(html.contains(&format!("cid:{}", picture.cid)), "{html}");
+            assert!(!stored.text.contains("[image"), "{:?}", stored.text);
+            assert_eq!(
+                stored.text.contains("-- "),
+                !words.is_empty(),
+                "{:?}",
+                stored.text
+            );
+        }
+    }
 }

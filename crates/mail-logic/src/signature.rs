@@ -7,15 +7,20 @@
 //! original, a quoted passage, the forwarded block, or the end. When its first nodes say what one
 //! of the identity's signatures says, it is that one and only those nodes are it, so words typed
 //! under a signature survive its being changed.
+//!
+//! A signature's pictures are held in its HTML as `data:` URLs. In a document each is named by
+//! its `cid:` ([`ContentId::of_signature_picture`]), and the draft carries the bytes.
 
 use std::ops::Range;
 
-use crate::reader::{SanitizePolicy, from_html, sanitize};
-use email_sanitize::RemoteImages;
-use mail_domain::{Draft, Signature, SignatureId, SignatureUse};
+use crate::reader::{SanitizePolicy, draft_blocks, sanitize};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use mail_domain::mime::{INLINE_BUDGET, ParsedPart};
+use mail_domain::{ContentId, Draft, Inline, Signature, SignatureId, SignatureUse};
 
 use crate::editor::{
-    Doc, FORWARDED, Node, Object, Op, ParaKind, nodes_from_blocks, nodes_from_plain, runs_text,
+    Doc, Node, Object, Op, ParaKind, ends_signature, nodes_from_blocks, nodes_from_plain, runs_text,
 };
 
 /// Where a reply's signature goes when it starts.
@@ -37,22 +42,152 @@ pub fn purpose_of(draft: &Draft) -> SignatureUse {
     }
 }
 
+/// A picture a signature holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub cid: ContentId,
+    /// One of the media types a body shows (`mail_domain::embeddable`).
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+impl Picture {
+    /// The picture that `bytes` of the media type `mime` are.
+    pub fn new(mime: &'static str, bytes: Vec<u8>) -> Self {
+        Picture {
+            cid: ContentId::of_signature_picture(&bytes),
+            mime,
+            bytes,
+        }
+    }
+
+    /// What it is called as a part of a message.
+    pub fn name(&self) -> String {
+        let kind = self.mime.rsplit('/').next().unwrap_or(self.mime); // `rsplit` always yields one
+        format!("signature.{kind}")
+    }
+
+    /// It as a part to draw.
+    pub fn part(&self) -> ParsedPart {
+        ParsedPart {
+            name: self.name(),
+            mime: mail_domain::media_type::parse(self.mime),
+            bytes: self.bytes.clone(),
+            inline: Inline::Embedded {
+                cid: self.cid.clone(),
+            },
+            remote: None,
+        }
+    }
+}
+
+/// The pictures `signature` holds, each once.
+pub fn pictures_of(signature: &Signature) -> Vec<Picture> {
+    signature
+        .html
+        .as_deref()
+        .map_or_else(Vec::new, |html| referred(html).1)
+}
+
+/// Whether `pictures` are more than a message's body may carry, measured as a reopened draft
+/// spends them: as base64.
+pub fn over_budget(pictures: &[Picture]) -> bool {
+    let shown: usize = pictures
+        .iter()
+        .map(|picture| picture.bytes.len().div_ceil(3) * 4)
+        .sum();
+    shown > INLINE_BUDGET
+}
+
+/// Written HTML with each picture it names by `cid:` held in it, as a signature keeps it.
+pub fn holding(html: &str, pictures: &[Picture]) -> String {
+    pictures.iter().fold(html.to_owned(), |html, picture| {
+        html.replace(
+            &format!("src=\"cid:{}\"", picture.cid),
+            &format!(
+                "src=\"data:{};base64,{}\"",
+                picture.mime,
+                STANDARD.encode(&picture.bytes)
+            ),
+        )
+    })
+}
+
+/// A signature's HTML with each picture it holds named by its `cid:`, and those pictures, each
+/// once. A `data:` URL that is no picture a body shows stays as it is, for the sanitizer.
+fn referred(html: &str) -> (String, Vec<Picture>) {
+    const OPEN: &str = "src=\"data:";
+    let mut out = String::with_capacity(html.len());
+    let mut pictures: Vec<Picture> = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find(OPEN) {
+        let url = &rest[at + OPEN.len()..];
+        let Some(end) = url.find('"') else {
+            break;
+        };
+        let read = url[..end].split_once(";base64,").and_then(|(mime, data)| {
+            let mime = mail_domain::embeddable(&mail_domain::media_type::parse(mime))?;
+            // What does not decode is no picture, and stays for the sanitizer.
+            Some(Picture::new(mime, STANDARD.decode(data).ok()?))
+        });
+        match read {
+            Some(picture) => {
+                out.push_str(&rest[..at]);
+                out.push_str(&format!("src=\"cid:{}\"", picture.cid));
+                if pictures.iter().all(|had| had.cid != picture.cid) {
+                    pictures.push(picture);
+                }
+            }
+            None => out.push_str(&rest[..at + OPEN.len() + end + 1]),
+        }
+        rest = &url[end + 1..];
+    }
+    out.push_str(rest);
+    (out, pictures)
+}
+
 /// The editor's nodes for `signature`: its HTML when it was written in the composer, read the
-/// way a draft's is, else its text.
+/// way a draft's is, else its text. A picture in it is named by its `cid:`.
 pub fn nodes_of(signature: &Signature) -> Vec<Node> {
     let nodes = match &signature.html {
         // HTML too large or too deep to sanitize is no nodes, and the signature's text is read
         // below as it is for a signature written without HTML.
-        Some(html) => match sanitize(html, SanitizePolicy::CURRENT) {
-            Ok(safe) => nodes_from_blocks(&from_html(&safe, &[], RemoteImages::Blocked).blocks),
-            Err(_) => Vec::new(),
-        },
+        Some(html) => {
+            let (html, pictures) = referred(html);
+            let parts: Vec<ParsedPart> = pictures.iter().map(Picture::part).collect();
+            match sanitize(&html, SanitizePolicy::CURRENT) {
+                Ok(safe) => trimmed(nodes_from_blocks(&draft_blocks(&safe, &parts))),
+                Err(_) => Vec::new(),
+            }
+        }
         None => Vec::new(),
     };
     if nodes.iter().any(|node| !blank(node)) {
         return nodes;
     }
     nodes_from_plain(signature.text.trim_matches(['\r', '\n']))
+}
+
+/// `nodes` without the empty lines before and after what they say.
+fn trimmed(mut nodes: Vec<Node>) -> Vec<Node> {
+    while nodes.last().is_some_and(blank) {
+        nodes.pop();
+    }
+    let lead = nodes.iter().take_while(|node| blank(node)).count();
+    nodes.split_off(lead)
+}
+
+/// The signature pictures `nodes` show.
+fn shown(nodes: &[Node]) -> Vec<ContentId> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Object(Object::Image { src, .. }) => {
+                src.cid().filter(ContentId::is_signature_picture)
+            }
+            Node::Object(_) | Node::Para { .. } => None,
+        })
+        .collect()
 }
 
 /// `nodes` as plain text: a line a paragraph, a list item with its marker, an object by what it
@@ -91,8 +226,9 @@ pub fn region(doc: &Doc) -> Option<Range<usize>> {
 }
 
 /// Which of `known` the signature in `doc` is, the longest that fits, and the nodes that
-/// are it: the separator and the fewest nodes after it that say what the signature says. `None` when there is no signature, or
-/// it has been changed from every one of them.
+/// are it: the separator and the fewest nodes after it that say what the signature says and
+/// show its pictures. `None` when there is no signature, or it has been changed from every one
+/// of them.
 pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<usize>)> {
     let found = region(doc)?;
     let after = found.start + 1;
@@ -101,12 +237,40 @@ pub fn recognise(doc: &Doc, known: &[Signature]) -> Option<(SignatureId, Range<u
         .filter(|signature| !signature.is_blank())
         .filter_map(|signature| {
             let wanted = words(&signature.text);
+            let pictures = shown(&nodes_of(signature));
             (after..=found.end)
                 .find(|&end| words(&plain_of(&doc.nodes[after..end])) == wanted)
+                .and_then(|end| with_pictures(&doc.nodes[..found.end], after, end, &pictures))
                 .map(|end| (signature.id, found.start..end))
         })
         // One signature may be another's first line.
         .max_by_key(|(_, at)| at.end)
+}
+
+/// Where the signature that starts at `after` and says its words by `end` ends once the
+/// `pictures` under those words are its too. `None` when one of them is not there.
+fn with_pictures(
+    nodes: &[Node],
+    after: usize,
+    end: usize,
+    pictures: &[ContentId],
+) -> Option<usize> {
+    let mut last = end;
+    for (index, node) in nodes.iter().enumerate().skip(end) {
+        if shown(std::slice::from_ref(node))
+            .iter()
+            .any(|cid| pictures.contains(cid))
+        {
+            last = index + 1;
+        } else if !blank(node) {
+            break;
+        }
+    }
+    let held = shown(&nodes[after..last]);
+    pictures
+        .iter()
+        .all(|cid| held.contains(cid))
+        .then_some(last)
 }
 
 /// The edit that makes `doc`'s signature `next`, or takes it off with `None`, and the node the
@@ -172,7 +336,8 @@ fn typed_on(doc: &Doc, at: &Range<usize>, known: &[Signature]) -> Option<String>
     let text = plain_of(doc.nodes.get(at.start + 1..at.end)?);
     known
         .iter()
-        .filter(|signature| !signature.is_blank())
+        // Every text begins with none.
+        .filter(|signature| !signature.text.trim().is_empty())
         .filter_map(|signature| text.strip_prefix(signature.text.trim()))
         // "Ada" is not what "Adam" begins with.
         .filter(|more| !more.starts_with(char::is_alphanumeric))
@@ -209,20 +374,6 @@ fn after_last_words(doc: &Doc) -> usize {
         .map_or(doc.nodes.len().min(1), |at| at + 1)
 }
 
-/// What ends a signature read down from its separator: the quoted original, a quoted passage, or
-/// the forwarded block's first line.
-fn ends_signature(node: &Node) -> bool {
-    match node {
-        Node::Object(Object::QuotedMessage { .. }) => true,
-        Node::Para {
-            kind: ParaKind::Quote,
-            ..
-        } => true,
-        Node::Para { runs, .. } => runs_text(runs).trim() == FORWARDED,
-        Node::Object(_) => false,
-    }
-}
-
 /// Whether a node says nothing: an empty paragraph.
 fn blank(node: &Node) -> bool {
     matches!(node, Node::Para { runs, .. } if runs_text(runs).trim().is_empty())
@@ -232,4 +383,52 @@ fn blank(node: &Node) -> bool {
 /// a paragraph break and a line break are the same in a signature.
 fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use mail_domain::IsDefault;
+
+    /// A signature of `words` with one picture under them.
+    fn pictured(words: &str) -> (Signature, Picture) {
+        let picture = Picture::new("image/png", b"not really a png".to_vec());
+        let html = format!("<p>{words}</p><img alt=\"\" src=\"cid:{}\">", picture.cid);
+        let signature = Signature {
+            id: SignatureId::generate(),
+            identity: mail_domain::IdentityId::generate(),
+            name: "Logo".to_owned(),
+            html: Some(holding(&html, std::slice::from_ref(&picture))),
+            text: words.to_owned(),
+            new_mail: IsDefault::Default,
+            replies: IsDefault::Default,
+        };
+        (signature, picture)
+    }
+
+    #[test]
+    fn a_picture_is_held_as_data_and_named_by_its_cid_in_a_document() {
+        let (signature, picture) = pictured("Ada");
+        let html = signature.html.as_deref().unwrap_or_default(); // set just above
+        assert!(html.contains("src=\"data:image/png;base64,"), "{html}");
+        assert_eq!(pictures_of(&signature), std::slice::from_ref(&picture));
+        assert_eq!(shown(&nodes_of(&signature)), [picture.cid]);
+    }
+
+    /// A signature is recognised with its picture as part of it, so it is swapped whole.
+    #[test]
+    fn a_signature_is_recognised_with_its_picture() {
+        for words in ["Ada", ""] {
+            let (signature, _) = pictured(words);
+            let mut nodes = vec![
+                Node::plain(ParaKind::Paragraph, "Hi"),
+                Node::Object(Object::Signature),
+            ];
+            nodes.extend(nodes_of(&signature));
+            let whole = nodes.len();
+            nodes.push(Node::plain(ParaKind::Paragraph, ""));
+            let found = recognise(&Doc { nodes }, std::slice::from_ref(&signature));
+            assert_eq!(found, Some((signature.id, 1..whole)), "{words:?}");
+        }
+    }
 }

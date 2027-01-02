@@ -95,7 +95,9 @@ First public release.
 
 ### Writing and scheduling
 
-- Composer with signatures, templates, spell check, attachments, reply and forward.
+- Composer with signatures, templates, spell check, attachments, reply and forward. A signature
+  can hold pictures; a template starts a message or goes into one at the caret, and can be renamed
+  and changed; new messages can start from an alias.
 - Spelling is checked in the language each paragraph is written in, by the system's own checker on
   macOS and Windows and the installed Hunspell dictionaries on Linux. Settings says when there is
   no dictionary.

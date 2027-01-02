@@ -29,7 +29,8 @@ pub enum Myself {
 /// nobody's ([`Writing::PLAIN`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Writing {
-    /// The address a new message leaves from when nothing about it says; `None` for no choice.
+    /// The address, an account's own or an alias, a new message leaves from when nothing about it
+    /// says; `None` for no choice.
     pub from: Option<String>,
     /// Whether, and where, a message starts with the address it leaves from.
     pub copy_myself: Option<Myself>,

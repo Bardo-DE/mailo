@@ -3,7 +3,7 @@
 use base64::Engine as _;
 
 use super::*;
-use crate::compose::composer::page::{Float, Fold, Guard, Lacking, RowShown, When};
+use crate::compose::composer::page::{Float, Fold, Guard, Lacking, Listing, RowShown, When};
 use crate::ui::app::App;
 use crate::ui::fixtures::{key, settle_quiet, work};
 use mail_core::client::testing::Store;
@@ -203,7 +203,7 @@ async fn every_state_of_the_composer_draws() {
         ),
         (
             "aria-label=\"Start from a template\"",
-            Box::new(|page: &mut Page| page.float = Float::Templates),
+            Box::new(|page: &mut Page| page.float = Float::Templates(Listing::Start)),
         ),
     ];
     let mut missing = Vec::new();
