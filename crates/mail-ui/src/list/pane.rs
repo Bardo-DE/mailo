@@ -5,7 +5,7 @@
 //! `App`; this reads the memos it is handed rather than cloning their answers in the parent.
 
 use crate::list::css;
-use crate::list::page::{Dated, ListMore};
+use crate::list::page::{Band, Dated, ListMore};
 use crate::list::row::ListRow;
 use crate::list::row::listed::{Drafted, Listed, due_place};
 use crate::list::server_search::{Asked, found_threads};
@@ -244,6 +244,8 @@ pub fn ThreadList(
     threads: Memo<Vec<ThreadSummary>>,
     /// Which message each of `threads` is, while the place lists a message to a row.
     messages: Memo<Vec<MessageId>>,
+    /// Those of the rows that came back and are on top, drawn above the bands.
+    above: Memo<Vec<On>>,
     /// In History, the listing `threads` are of, with when each was opened.
     opened: Memo<Option<Arc<[Opened]>>>,
     drafts: Memo<Vec<Draft>>,
@@ -497,14 +499,23 @@ pub fn ThreadList(
             mail_row(Slot::Top(summary.id), conversation(summary), &mut order);
         }
     }
-    for band in group_list(
+    // What came back is on top whatever its date, so it is in no band.
+    let above = above();
+    let (back, shown): (Vec<Row>, Vec<Row>) = shown
+        .into_iter()
+        .partition(|row| above.contains(&On::of(row.summary.id, row.message)));
+    let back = (!back.is_empty()).then_some(Band {
+        title: None,
+        threads: back,
+    });
+    for band in back.into_iter().chain(group_list(
         shown,
         &shell.read().grouping(),
         shell.read().date_order(),
         &names,
         jiff::Timestamp::now(),
         &jiff::tz::TimeZone::system(),
-    ) {
+    )) {
         if let Some(title) = band.title {
             let slot = Slot::Band(title.clone());
             order.push(slot.clone());

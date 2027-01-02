@@ -59,7 +59,8 @@ pub struct Click {
     pub info: HashMap<String, String>,
 }
 
-/// The `userInfo` key of what the banner opens: `thread:<id>` or `inbox:<account>`.
+/// The `userInfo` key of what the banner opens: `thread:<id>`, `inbox:<account>` or
+/// `drafts:<account>`.
 const OPENS: &str = "mailo.opens";
 /// The `userInfo` key present, as `1`, when the banner offers Reply.
 const REPLY: &str = "mailo.reply";
@@ -72,6 +73,7 @@ pub fn info(n: &Notification, profile: &ProfileId) -> Vec<(String, String)> {
     let opens = match &n.opens {
         Opens::Thread(thread) => format!("thread:{thread}"),
         Opens::Inbox(account) => format!("inbox:{}", account.as_str()),
+        Opens::Drafts(account) => format!("drafts:{}", account.as_str()),
     };
     let mut info = vec![(OPENS.to_owned(), opens)];
     if n.reply {
@@ -90,6 +92,10 @@ fn opens(info: &HashMap<String, String>) -> Option<Opens> {
         // A garbled id is a banner that is not ours: it opens nothing.
         let uuid = uuid::Uuid::parse_str(thread).ok()?;
         return Some(Opens::Thread(ThreadId::from_uuid(uuid)));
+    }
+    if let Some(account) = text.strip_prefix("drafts:") {
+        // As above, for a garbled account.
+        return Some(Opens::Drafts(AccountId::parse(account).ok()?));
     }
     let account = text.strip_prefix("inbox:")?;
     // As above, for a garbled account.

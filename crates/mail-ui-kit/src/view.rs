@@ -1238,7 +1238,12 @@ impl Shell {
         // A place kept a message to a row lists its messages, the inbox too: the follow-ups
         // that came back are conversations, and sit on top of the conversations' list only.
         if self.threading() == Threading::Single {
-            return Rows::Messages(self.query(limit));
+            return match self.places.get(self.selected).map(|p| &p.source) {
+                Some(Source::Mail(filter)) if *filter == for_role(MailboxRole::Inbox) => {
+                    Rows::InboxMessages(self.query(limit))
+                }
+                _ => Rows::Messages(self.query(limit)),
+            };
         }
         match self.places.get(self.selected).map(|p| &p.source) {
             Some(Source::Drafts) => Rows::Drafts,
@@ -1266,7 +1271,7 @@ impl Shell {
     pub fn filterable(&self) -> bool {
         matches!(
             self.rows(0),
-            Rows::Threads(_) | Rows::Messages(_) | Rows::Inbox { .. }
+            Rows::Threads(_) | Rows::Messages(_) | Rows::InboxMessages(_) | Rows::Inbox { .. }
         )
     }
 
@@ -2110,8 +2115,12 @@ pub enum Rows {
     /// The place's messages, a message to a row ([`mail_core::client::testing::core::single`]): Organise by
     /// Conversation turned off for it.
     Messages(Query),
-    /// The inbox: its query, under the conversations `returned` fits whose follow-up reminder
-    /// came back with no reply ([`mail_logic::follow_up::returned`]).
+    /// [`Rows::Messages`] of the inbox: under the newest message of each conversation back from
+    /// its snooze.
+    InboxMessages(Query),
+    /// The inbox: its query, under what came back: the conversations `returned` fits whose
+    /// follow-up reminder did with no reply, and those whose snooze ended
+    /// ([`mail_logic::follow_up::came_back`]).
     Inbox {
         query: Query,
         returned: Filter,
@@ -2384,7 +2393,7 @@ mod listing_tests {
         };
         let inbox = shell.query(50);
         assert_eq!(shell.threading(), Threading::Single);
-        assert_eq!(shell.listing(50).rows, Rows::Messages(inbox));
+        assert_eq!(shell.listing(50).rows, Rows::InboxMessages(inbox));
         shell.search = "invoice".to_owned();
         assert_eq!(shell.threading(), Threading::Threaded);
         assert!(matches!(shell.listing(50).rows, Rows::Threads(_)));

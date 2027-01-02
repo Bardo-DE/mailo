@@ -1,15 +1,16 @@
-//! What the window is asked to open: one conversation, one account's inbox, a reply, an archive,
-//! a `mailto:` link, or the window itself.
+//! What the window is asked to open: one conversation, one account's inbox or drafts, a reply, an
+//! archive, a `mailto:` link, or the window itself.
 //!
 //! Each ask is one type that says how it is written as a URI and as a command line, which
-//! Space it arrives in, what it shows and what it does there ([`Ask`]). The same six answer
+//! Space it arrives in, what it shows and what it does there ([`Ask`]). The same seven answer
 //! everywhere an ask comes from: the command line (`mailo open <thread>`, [`parse_args`]), a
 //! second process or a notification server over the bus (a URI, [`parse_uri`]),
 //! and the window's own launch. A click's activation token goes with the ask once, in
 //! an [`Open`].
 //!
 //! `mailo open --reply <thread>` and `--archive <thread>` are a banner's buttons;
-//! `mailo open --inbox <account>` is a summary's click. `mailo mailto:…` is how the desktop
+//! `mailo open --inbox <account>` is a summary's click, and `--drafts <account>` that of a
+//! message not sent. `mailo mailto:…` is how the desktop
 //! runs the scheme's handler (`packaging/io.github.PoHsuanLai.mailo.desktop`, `%u`). Everything else on the
 //! command line is the CLI's, and [`parse_args`] says so by answering `None`.
 //!
@@ -46,13 +47,14 @@ pub trait Ask: Send + Sync + std::fmt::Debug {
     fn kind(&self) -> Kind<'_>;
 }
 
-/// The six asks, as a window tells them apart.
+/// The seven asks, as a window tells them apart.
 #[derive(Debug, Clone, Copy)]
 pub enum Kind<'a> {
     Thread(ThreadId),
     Reply(ThreadId),
     Archive(ThreadId),
     Inbox(&'a AccountId),
+    Drafts(&'a AccountId),
     Mailto(&'a Mailto),
     Raise,
 }
@@ -101,6 +103,7 @@ pub fn parse_uri(uri: &str) -> Option<Arc<dyn Ask>> {
         .or_else(|| Reply::from_uri(uri).map(shared))
         .or_else(|| Archive::from_uri(uri).map(shared))
         .or_else(|| Inbox::from_uri(uri).map(shared))
+        .or_else(|| Drafts::from_uri(uri).map(shared))
         .or_else(|| Mailto::parse(uri).map(shared))
         .or_else(|| Raise::from_uri(uri).map(shared))
 }
@@ -123,6 +126,10 @@ pub fn parse_args(args: &[String]) -> Option<Result<Arc<dyn Ask>, String>> {
                 .map(|account| shared(Inbox(account)))
                 .map_err(|_| errors::not_an_account_id(account)),
             [inbox] if inbox == "--inbox" => Err(errors::OPEN_INBOX_NEEDS_ACCOUNT.to_owned()),
+            [drafts, account] if drafts == "--drafts" => AccountId::parse(account)
+                .map(|account| shared(Drafts(account)))
+                .map_err(|_| errors::not_an_account_id(account)),
+            [drafts] if drafts == "--drafts" => Err(errors::OPEN_DRAFTS_NEEDS_ACCOUNT.to_owned()),
             [reply, thread] if reply == "--reply" => {
                 thread_arg(thread).map(|thread| shared(Reply(thread)))
             }
@@ -298,6 +305,41 @@ impl Ask for Inbox {
 
     fn kind(&self) -> Kind<'_> {
         Kind::Inbox(&self.0)
+    }
+}
+
+/// The drafts, in a Space that shows this account: the click of a message not sent.
+#[derive(Debug, Clone)]
+pub struct Drafts(pub AccountId);
+
+impl Drafts {
+    /// The scheme and path of an account's drafts: `mailo:drafts/<account>`.
+    pub const PREFIX: &'static str = "mailo:drafts/";
+
+    /// The account whose drafts `uri` names, or `None` for one that is not drafts of ours.
+    pub fn from_uri(uri: &str) -> Option<Drafts> {
+        // A garbled account is no account's drafts.
+        AccountId::parse(uri.strip_prefix(Self::PREFIX)?)
+            .ok()
+            .map(Drafts)
+    }
+}
+
+impl Ask for Drafts {
+    fn uri(&self) -> String {
+        format!("{}{}", Self::PREFIX, self.0.as_str())
+    }
+
+    fn args(&self) -> Vec<String> {
+        vec!["open".to_owned(), "--drafts".to_owned(), self.0.to_string()]
+    }
+
+    fn account<'a>(&'a self, _client: &'a Client) -> Answer<'a, Option<AccountId>> {
+        Box::pin(std::future::ready(Some(self.0.clone())))
+    }
+
+    fn kind(&self) -> Kind<'_> {
+        Kind::Drafts(&self.0)
     }
 }
 

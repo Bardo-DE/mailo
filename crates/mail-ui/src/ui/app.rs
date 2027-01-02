@@ -490,6 +490,7 @@ fn Opened(boot: Booted) -> Element {
     let ListView {
         threads,
         messages,
+        above,
         opened,
         read,
         top,
@@ -962,6 +963,7 @@ fn Opened(boot: Booted) -> Element {
     // so a conversation nobody answered comes back to the top of the inbox
     // (`mail_logic::follow_up`).
     super::follow_up::use_reminders();
+    super::follow_up::use_unsent_notices();
     super::follow_up::use_snooze_wake();
     // The copies Open wrote, removed once their message is deleted when the setting says so.
     mail_ui_kit::downloads::unedited::use_remove_unedited();
@@ -1001,7 +1003,7 @@ fn Opened(boot: Booted) -> Element {
                 least_rest: if single { Px(0.0) } else { READER_LEAST },
                 panes: vec![SplitPane::new(LIST, rsx! {
                     ThreadList {
-                        shell, pages, threads, messages, opened, drafts, nothing, more,
+                        shell, pages, threads, messages, above, opened, drafts, nothing, more,
                         marking, top, paging, current, side, question: asked, failed,
                     }
                 })],

@@ -30,6 +30,8 @@ pub struct ListView {
     /// Which message each row is, row for row, while the place lists a message to a row; empty
     /// while it lists conversations.
     pub messages: Memo<Vec<MessageId>>,
+    /// Those of the rows that came back and are on top, out of the list's order.
+    pub above: Memo<Vec<On>>,
     /// In History, the listing the rows are of, with when each was opened; `None` elsewhere.
     pub opened: Memo<Option<Arc<[Opened]>>>,
     /// How many rows were read, those a write on its way has taken out of [`Self::threads`]
@@ -239,6 +241,7 @@ pub fn use_list(mut shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
                 .cloned()
                 .collect()
         }),
+        above: use_memo(move || drawn.read().above.clone()),
         opened: use_memo(move || drawn.read().opened.clone()),
         read: use_memo(move || drawn.read().threads.len()),
         marking: use_memo(move || drawn.read().marking.clone()),
@@ -486,6 +489,7 @@ mod tests {
         Listed {
             threads: threads.to_vec(),
             messages: Vec::new(),
+            above: Vec::new(),
             opened: None,
             top: top.to_vec(),
             marking: Default::default(),

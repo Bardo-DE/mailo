@@ -31,6 +31,8 @@
   `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
   POP3.
 - Send later (`mailo send --at`, taken back with `mailo unsend`), snooze, and follow-up reminders.
+  A snooze that ends puts the conversation back on top of the inbox and says so once; a message
+  that could not be sent is said once too.
   A message leaves only while mailo is running: the window, `mailo watch`, or, on macOS and Windows,
   **Check for mail when quit**.
 - One-click and mailto `List-Unsubscribe`.

@@ -64,7 +64,10 @@ impl Request {
             return Self::Place(place.listing(limit));
         }
         let page = match place.listing(limit).rows {
-            Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. } => {
+            Rows::Threads(query)
+            | Rows::Messages(query)
+            | Rows::InboxMessages(query)
+            | Rows::Inbox { query, .. } => {
                 // A pattern matches within the place's rows, in the order the search is in.
                 let sort = match shell.found_in {
                     Order::By(sort) => sort,
@@ -124,6 +127,8 @@ pub struct Listed {
     /// Which message each of [`Self::threads`] is, in the same order, when the place lists a
     /// message to a row (`Rows::Messages`). Empty when it lists conversations.
     pub messages: Vec<MessageId>,
+    /// Those of the rows that came back and are on top, out of the list's order.
+    pub above: Vec<On>,
     /// In History, the listing the rows were read from, with when each was opened: what its
     /// headings and times are of. `None` in every other list.
     pub opened: Option<Arc<[Opened]>>,
@@ -158,7 +163,11 @@ impl Request {
     pub fn order(&self) -> Option<Order> {
         match self {
             Request::Place(Listing {
-                rows: Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. },
+                rows:
+                    Rows::Threads(query)
+                    | Rows::Messages(query)
+                    | Rows::InboxMessages(query)
+                    | Rows::Inbox { query, .. },
                 ..
             }) => Some(Order::By(query.sort)),
             Request::Search(search) => Some(search.order),
@@ -174,6 +183,7 @@ impl Request {
                 which: match listing.rows.clone() {
                     Rows::Threads(query) => Which::Matching(query),
                     Rows::Messages(query) => Which::Singles(query),
+                    Rows::InboxMessages(query) => Which::InboxSingles(query),
                     Rows::Inbox { query, returned } => Which::WithReturned { query, returned },
                     Rows::Waiting => Which::Waiting,
                     Rows::History(held) => Which::Opened(held),
@@ -209,6 +219,7 @@ impl From<&Found> for Listed {
             threads: found.threads.clone(),
             top: found.top.clone(),
             messages: found.messages.clone(),
+            above: found.above.clone(),
             opened: found.opened.clone(),
             marking: Marking {
                 highlight: found.highlight.clone(),

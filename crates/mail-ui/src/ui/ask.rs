@@ -63,6 +63,7 @@ pub fn show(ask: &dyn Ask, shell: &mut Shell) {
     match ask.kind() {
         Kind::Thread(thread) | Kind::Reply(thread) => open_thread(shell, thread),
         Kind::Archive(_) | Kind::Inbox(_) => select_inbox(shell),
+        Kind::Drafts(_) => select_drafts(shell),
         Kind::Mailto(_) | Kind::Raise => {}
     }
 }
@@ -76,6 +77,9 @@ pub async fn run(ask: &dyn Ask, window: Window) {
         }
         Kind::Inbox(account) => {
             log::info!(target: mail_ui_kit::TRACE, "opened the inbox of {account}");
+        }
+        Kind::Drafts(account) => {
+            log::info!(target: mail_ui_kit::TRACE, "opened the drafts of {account}");
         }
         Kind::Reply(thread) => reply(thread, window).await,
         Kind::Archive(thread) => archive(thread, window).await,
@@ -168,6 +172,17 @@ fn select_inbox(shell: &mut Shell) {
             ))
     }) {
         shell.select(inbox);
+    }
+}
+
+/// Show Drafts, as a click on the sidebar's Drafts does.
+fn select_drafts(shell: &mut Shell) {
+    if let Some(drafts) = shell
+        .places
+        .iter()
+        .position(|place| place.source == mail_ui_kit::view::Source::Drafts)
+    {
+        shell.select(drafts);
     }
 }
 

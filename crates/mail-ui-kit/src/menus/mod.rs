@@ -26,7 +26,7 @@ use ui_components::components::content::avatar::AvatarSize;
 use ui_components::host::measure::{Anchor, MountedRef};
 use ui_components::prelude::*;
 
-/// The four times the snooze menu offers, as `(what it says, the phrase it means)`.
+/// The times the snooze menu can offer, as `(what it says, the phrase it means)`.
 const SNOOZE: &[(&str, &str)] = &[
     (copy::menus::LATER_TODAY, "later"),
     (copy::menus::TOMORROW, "tomorrow"),
@@ -77,8 +77,9 @@ pub fn when_in_sentence(
     words
 }
 
-/// The snooze menu's rows: the four times, each with [`snooze_hint`] of
-/// [`mail_logic::snooze::snooze_until`] at its end, then Choose Time….
+/// The snooze menu's rows: those of the four times that mean what they say at `now`
+/// ([`mail_logic::snooze::offered`]), each with [`snooze_hint`] of its time at its end, then
+/// Choose Time….
 pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<MenuItem> {
     let row = |key: &str, name: &str, right: Right| MenuItem {
         right,
@@ -87,7 +88,7 @@ pub fn snooze_items(now: Timestamp, zone: &TimeZone, clock: HourCycle) -> Vec<Me
     SNOOZE
         .iter()
         .filter_map(|(says, phrase)| {
-            let at = mail_logic::snooze::snooze_until(phrase, now, zone).ok()?;
+            let at = mail_logic::snooze::offered(phrase, now, zone)?;
             Some(row(
                 phrase,
                 says,
@@ -145,7 +146,7 @@ pub fn label_items(
     items
 }
 
-/// When to bring a conversation back, anchored to the button that asked: four times, and
+/// When to bring a conversation back, anchored to the button that asked: up to four times, and
 /// Choose Time… for any other, picked where the menu stood.
 #[component]
 pub(crate) fn SnoozeMenu(
