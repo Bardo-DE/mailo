@@ -299,6 +299,11 @@ fn is_offered(term: &Filter) -> bool {
     is_toggle(term) || is_date(term) || is_mailbox(term) || is_account(term)
 }
 
+/// Whether the search `line` says itself where it looks: an account or a mailbox.
+pub fn says_where(line: &str, names: &dyn Names) -> bool {
+    !terms_like(line, names, |term| is_mailbox(term) || is_account(term)).is_empty()
+}
+
 /// Whether the search `line` holds anything the menu offers: the list is narrowed.
 pub fn is_active(line: &str, names: &dyn Names) -> bool {
     !terms_like(line, names, is_offered).is_empty()
@@ -491,6 +496,9 @@ mod tests {
         assert_eq!(two, "lunch account:b@x.test");
         assert_eq!(flip_account(&two, &id(2), "b@x.test", &names), "lunch");
         assert!(is_active(&two, &names));
+        assert!(says_where(&two, &names));
+        assert!(says_where("lunch in:sent", &names));
+        assert!(!says_where("lunch is:unread", &names));
         assert_eq!(cleared(&two, &names), "lunch");
     }
 }

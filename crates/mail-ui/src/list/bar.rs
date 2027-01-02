@@ -108,9 +108,13 @@ pub fn SearchHead(
     asked: Signal<Vec<Asked>>,
     hits: Memo<Vec<ThreadId>>,
 ) -> Element {
-    let Terms { chips, words } = {
+    let (Terms { chips, words }, says_where) = {
         let shell = shell.read();
-        terms(&shell.search, &shell.known())
+        let known = shell.known();
+        (
+            terms(&shell.search, &known),
+            mail_ui_kit::quick::says_where(&shell.search, &known),
+        )
     };
     rsx! {
         div {
@@ -138,7 +142,10 @@ pub fn SearchHead(
                     span { class: css::search_words, "{words}" }
                 }
             }
-            span { class: if bad { format!("{} {}", css::search_scope, css::bad) } else { css::search_scope.to_owned() }, "{scope}" }
+            // A chip that says where it looks says it better.
+            if bad || !says_where {
+                span { class: if bad { format!("{} {}", css::search_scope, css::bad) } else { css::search_scope.to_owned() }, "{scope}" }
+            }
         }
         // Where the server can be asked, its button.
         crate::list::server_search::ServerStrip { input: line, accounts: servers, asked, hits }
