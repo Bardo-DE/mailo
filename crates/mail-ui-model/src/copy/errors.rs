@@ -239,6 +239,10 @@ pub fn not_a_thread_id(given: &str) -> String {
 pub const OPEN_INBOX_NEEDS_ACCOUNT: &str =
     "open --inbox needs an account id: mailo open --inbox <account>";
 
+/// `mailo open --drafts` with no account after it.
+pub const OPEN_DRAFTS_NEEDS_ACCOUNT: &str =
+    "open --drafts needs an account id: mailo open --drafts <account>";
+
 /// `mailo open --inbox` with something after it that is not an account id.
 pub fn not_an_account_id(given: &str) -> String {
     format!("{given:?} isn’t an account id")

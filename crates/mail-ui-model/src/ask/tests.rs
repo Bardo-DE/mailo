@@ -1,8 +1,8 @@
 //! What an ask is, and how it is written and read back.
 
 use super::{
-    ActivationToken, Archive, Ask, Inbox, Mailto, Open, Raise, Reply, Thread, opens_of, parse_args,
-    parse_uri,
+    ActivationToken, Archive, Ask, Drafts, Inbox, Mailto, Open, Raise, Reply, Thread, opens_of,
+    parse_args, parse_uri,
 };
 use mail_domain::ThreadId;
 
@@ -41,6 +41,11 @@ fn the_window_reads_no_arguments_open_and_a_lone_mailto_link_and_leaves_the_rest
         (&["open", "--archive"], Some(Err(()))),
         (&["open", "--archive", "not an id!"], Some(Err(()))),
         (&["open", "--inbox"], Some(Err(()))),
+        (
+            &["open", "--drafts", account.as_str()],
+            Some(Ok(Drafts(account.clone()).uri())),
+        ),
+        (&["open", "--drafts"], Some(Err(()))),
         (&["open", "--inbox", "not an id!"], Some(Err(()))),
         (
             &["mailto:someone@example.org"],
@@ -79,7 +84,8 @@ fn every_ask_reads_back_from_the_command_line_it_writes() {
         Box::new(Thread(one)),
         Box::new(Reply(one)),
         Box::new(Archive(one)),
-        Box::new(Inbox(account)),
+        Box::new(Inbox(account.clone())),
+        Box::new(Drafts(account)),
         Box::new(Mailto::parse("mailto:someone@example.org").expect("a link")),
         Box::new(Raise),
     ];
@@ -126,7 +132,8 @@ fn every_ask_round_trips_through_its_uri_and_nothing_else_is_ours() {
         Box::new(Thread(thread)),
         Box::new(Reply(thread)),
         Box::new(Archive(thread)),
-        Box::new(Inbox(account)),
+        Box::new(Inbox(account.clone())),
+        Box::new(Drafts(account)),
         Box::new(Mailto::parse("mailto:someone@example.org").expect("a link")),
         Box::new(Raise),
     ];

@@ -160,8 +160,10 @@ or a server or sign-in page without TLS is refused, and then none of the file is
 
 ## Notifications
 
-`mailo watch` and the window raise a notification for new mail in the inbox that is still unread.
-Do Not Disturb is the system's.
+`mailo watch` and the window raise a notification for new mail in the inbox that is still unread,
+for a conversation whose snooze has ended, and for a message that could not be sent (the window
+not while you are working in it). A conversation back from a snooze is also on top of the inbox,
+in newest-first order, until you open it or move it out. Do Not Disturb is the system's.
 
 - **Linux:** freedesktop notifications. Clicking one opens that conversation in the running window
   (or starts it), passing the click's activation token so a Wayland compositor lets it take focus.

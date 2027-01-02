@@ -12,7 +12,10 @@ use crate::search::StoreSource;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::Term;
-use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, Sort, ThreadId, ThreadSummary};
+use mail_domain::{
+    Filter, LabelId, MessageId, On, PageReq, Property, Query, Sort, SortDir, ThreadId,
+    ThreadSummary,
+};
 use mail_logic::history::Opened;
 use mail_logic::scope::Scope;
 use mail_logic::search::{self, Highlight, Source};
@@ -35,9 +38,13 @@ pub enum Which {
     /// The messages `Query` matches, each a row of its own with the conversation it is of
     /// ([`crate::single::listed`]).
     Singles(Query),
-    /// The ones `query` matches, under those `returned` fits whose follow-up reminder came back
-    /// with no reply.
+    /// The ones `query` matches, under those that came back: the ones `returned` fits whose
+    /// follow-up reminder did with no reply, and the ones `query` matches whose snooze ended and
+    /// has not been seen. A query in any order but newest first has only the reminders on top.
     WithReturned { query: Query, returned: Filter },
+    /// [`Which::Singles`] of the inbox: the newest message of each conversation back from its
+    /// snooze on top, while the query lists newest first.
+    InboxSingles(Query),
     /// The ones waiting on a reply.
     Waiting,
     /// Every one opened, newest first: the listing held, in its order ([`Found::opened`] of an
@@ -71,6 +78,8 @@ pub struct Found {
     /// Which message each of [`Self::threads`] is, in the same order, when the rows are
     /// messages ([`Which::Singles`]). Empty when they are conversations.
     pub messages: Vec<MessageId>,
+    /// Those of the rows that came back and are on top, out of the list's order.
+    pub above: Vec<On>,
     /// For [`Which::Opened`]: the listing the rows were read from, with when each was opened.
     /// `None` for every other list.
     pub opened: Option<Arc<[Opened]>>,
@@ -133,11 +142,50 @@ impl Asked for Conversations {
             }
             Which::WithReturned { query, returned } => {
                 let returned = scope.over(returned.clone());
-                let returned = crate::follow_up::returned(read, &returned, now).await;
-                listed(mail_logic::follow_up::on_top(
-                    returned,
-                    matching(read, scope, query, now).await?,
-                ))
+                let reminded = crate::follow_up::returned(read, &returned, now).await;
+                let woken = if newest_first(query) {
+                    crate::snooze::back(read, &over(scope, query), now).await?
+                } else {
+                    Vec::new()
+                };
+                let top = mail_logic::follow_up::came_back(reminded, woken);
+                let above = top.iter().map(|row| On::Conversation(row.id)).collect();
+                Found {
+                    threads: mail_logic::follow_up::on_top(
+                        top,
+                        matching(read, scope, query, now).await?,
+                    ),
+                    above,
+                    ..Found::default()
+                }
+            }
+            Which::InboxSingles(query) => {
+                let query = over(scope, query);
+                let top = if newest_first(&query) {
+                    crate::single::back(read, &query, now).await?
+                } else {
+                    Vec::new()
+                };
+                let above: Vec<On> = top
+                    .iter()
+                    .map(|single| On::Message(single.summary.id, single.message))
+                    .collect();
+                let moved: Vec<MessageId> = top.iter().map(|single| single.message).collect();
+                let rest = crate::single::listed(read, &query, now).await?.items;
+                let (threads, messages) = top
+                    .into_iter()
+                    .chain(
+                        rest.into_iter()
+                            .filter(|single| !moved.contains(&single.message)),
+                    )
+                    .map(|single| (single.summary, single.message))
+                    .unzip();
+                Found {
+                    threads,
+                    messages,
+                    above,
+                    ..Found::default()
+                }
             }
             Which::Waiting => {
                 let every = scope.over(Filter::All);
@@ -156,6 +204,11 @@ impl Asked for Conversations {
             Which::None => Found::default(),
         })
     }
+}
+
+/// Whether `query` lists the newest first, the one order that what came back is put on top of.
+fn newest_first(query: &Query) -> bool {
+    query.sort.property == Property::Date && query.sort.dir == SortDir::Desc
 }
 
 /// `query`, over the accounts of `scope`.
@@ -207,6 +260,7 @@ async fn searched(
         return Ok(Found {
             threads,
             messages: Vec::new(),
+            above: Vec::new(),
             opened: None,
             top: Vec::new(),
             highlight,
@@ -242,6 +296,7 @@ async fn searched(
         top: searched.top_results(),
         threads: searched.rows,
         messages: Vec::new(),
+        above: Vec::new(),
         opened: None,
         highlight,
         how: How::Searched {

@@ -5,7 +5,7 @@
 use crate::own::Own;
 use crate::snooze::TimeError;
 use jiff::{Span, Timestamp};
-use mail_domain::{Filter, FollowUp, MatchCtx, Message, Op, ThreadId, ThreadSummary};
+use mail_domain::{Filter, FollowUp, MatchCtx, Message, Op, Snooze, ThreadId, ThreadSummary};
 
 /// The times a reminder offers by name, as `(key, what it says)`. Any other is picked in the window or typed at the command line.
 pub const CHOICES: [(&str, &str); 3] = [
@@ -78,6 +78,27 @@ pub fn on_top(top: Vec<ThreadSummary>, rows: Vec<ThreadSummary>) -> Vec<ThreadSu
                 .filter(|summary| !ids.contains(&summary.id)),
         )
         .collect()
+}
+
+/// The conversations that came back, for the top of the inbox: those whose reminder did
+/// (`reminded`) and those whose snooze ended (`woken`), the one back last first, each once.
+pub fn came_back(reminded: Vec<ThreadSummary>, woken: Vec<ThreadSummary>) -> Vec<ThreadSummary> {
+    let at = |summary: &ThreadSummary| {
+        let reminder = match summary.follow_up {
+            FollowUp::Returned { at, .. } => Some(at),
+            FollowUp::Until { .. } | FollowUp::Inactive => None,
+        };
+        let snooze = match summary.snooze {
+            Snooze::Until(at) => Some(at),
+            Snooze::Inactive => None,
+        };
+        reminder.max(snooze)
+    };
+    let mut all: Vec<ThreadSummary> = reminded.into_iter().chain(woken).collect();
+    all.sort_by_key(|summary| std::cmp::Reverse(at(summary)));
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|summary| seen.insert(summary.id));
+    all
 }
 
 /// What a row says about its reminder, when it says anything: the one words a returned
@@ -177,6 +198,25 @@ mod tests {
                 Err(()) => assert!(got.is_err(), "{choice:?} should be refused: {got:?}"),
             }
         }
+    }
+
+    #[test]
+    fn what_came_back_last_is_first_and_each_is_there_once() {
+        let made = |n: u128, snooze, follow_up| ThreadSummary {
+            id: ThreadId::from_uuid(uuid::Uuid::from_u128(n)),
+            snooze,
+            follow_up,
+            ..mail_domain::testing::summary()
+        };
+        let back = |at| FollowUp::Returned { at, set: day(0) };
+        let both = made(3, Snooze::Until(day(4)), back(day(1)));
+        let reminded = vec![made(1, Snooze::Inactive, back(day(3))), both.clone()];
+        let woken = vec![made(2, Snooze::Until(day(2)), FollowUp::Inactive), both];
+        let ids: Vec<u128> = came_back(reminded, woken)
+            .iter()
+            .map(|summary| summary.id.as_uuid().as_u128())
+            .collect();
+        assert_eq!(ids, [3, 1, 2]);
     }
 
     #[test]

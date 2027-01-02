@@ -54,7 +54,8 @@ pub(crate) async fn announce_new(
 ///
 /// The pass is told first, so a notification never announces mail the caller has not yet heard
 /// was fetched. A failure to announce is told and does not stop the watch: mail that cannot be
-/// announced is still mail worth fetching. Only a pass that ran announces; the follow-up
+/// announced is still mail worth fetching. A snooze that has ended and a message that was not
+/// sent are said after any pass, however it ended. Only a pass that ran announces mail; the follow-up
 /// reminders are swept after it, because what it fetched may be the reply one was waiting for or
 /// the Sent copy a composer's reminder was waiting to join, and one may simply have come due.
 /// Only a watch that announces sweeps, so that a reminder coming back is said by whoever brings
@@ -66,15 +67,25 @@ pub async fn told(
     tell: &(dyn Fn(Watched) + Sync),
 ) {
     tell(Watched::Pass(end.clone()));
-    let PassEnd::Finished(report) = end else {
-        return;
-    };
     let Announce::To {
         store,
         notifier,
         whom,
     } = announce
     else {
+        return;
+    };
+    let said = async {
+        crate::snooze::announce_back(store, Some(notifier), whom(), at).await?;
+        crate::not_sent::announce(store, Some(notifier)).await?;
+        Ok::<(), CoreError>(())
+    };
+    if let Err(why) = said.await {
+        tell(Watched::RemindersFailed {
+            why: why.to_string(),
+        });
+    }
+    let PassEnd::Finished(report) = end else {
         return;
     };
     if let Err(why) = announce_new(store, report, notifier, whom(), at).await {

@@ -5,12 +5,18 @@
 //!
 //! Nothing is written when a snooze expires. `SnoozeDue` is resolved against `now` at query time,
 //! so a conversation returns to the inbox on the stroke whether the client was running or not;
-//! a window that is open asks again at [`next_wake`], so its list shows it come back.
+//! a window that is open asks again at [`next_wake`], so its list shows it come back. Until it is
+//! opened, or leaves the inbox, it is on top of the inbox ([`back`]), and its coming back is said
+//! once ([`announce_back`]).
 
 use crate::error::CoreError;
 use jiff::Timestamp;
-use mail_domain::{Filter, On, Op, PageReq, Property, Query, Snooze, Sort, SortDir, ThreadId};
+use mail_domain::{
+    Filter, MailboxRole, On, Op, PageReq, Property, Query, Snooze, Sort, SortDir, ThreadId,
+    ThreadSummary,
+};
 use mail_logic::act::Refused;
+use mail_logic::notify::{Heard, Notifier, Whom, back_from_snooze};
 use mail_logic::snooze::snooze_until;
 use mail_store::{Reads, Store, StoreError, Write};
 
@@ -65,6 +71,95 @@ pub async fn next_wake(
         }
     }
 }
+
+/// The conversations `query` fits whose snooze has ended and has not been seen, whatever page of
+/// the list they would fall on.
+pub async fn back(
+    reads: &mut impl Reads,
+    query: &Query,
+    now: Timestamp,
+) -> Result<Vec<ThreadSummary>, StoreError> {
+    // Found by their own index first: with none, the list's filter is not read through.
+    if mail_store::thread::snoozed_due(reads, now)
+        .await?
+        .is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let mut asked = Query {
+        filter: Filter::And(vec![query.filter.clone(), Filter::SnoozeDue]),
+        sort: query.sort,
+        page: PageReq {
+            after: None,
+            limit: 500,
+        },
+    };
+    let mut found = Vec::new();
+    loop {
+        let page = crate::read::threads(reads, &asked, now).await?;
+        found.extend(page.items);
+        match page.next {
+            Some(cursor) => asked.page.after = Some(cursor),
+            None => return Ok(found),
+        }
+    }
+}
+
+/// Claim every snooze that has ended and is not yet said, and say through `notifier` which
+/// conversations are back in the inbox, to whom `whom` says and for the accounts that are not
+/// muted. With no notifier they are claimed and nothing is shown.
+///
+/// The claim is kept with the conversation, so each ending is said once, by whichever sweep of
+/// whichever process comes first, and never after a restart.
+pub async fn announce_back(
+    store: &Store,
+    notifier: Option<&dyn Notifier>,
+    whom: Whom,
+    now: Timestamp,
+) -> Result<(), CoreError> {
+    // Looked for first without the writer, which this is asked for far more often than it finds.
+    let mut read = store.read().await?;
+    if mail_store::thread::unsaid_wakes(&mut read, now)
+        .await?
+        .is_empty()
+    {
+        return Ok(());
+    }
+    drop(read);
+    let mut write = store.write().await?;
+    let ids = mail_store::thread::unsaid_wakes(&mut write, now).await?;
+    for id in &ids {
+        mail_store::thread::set_wake_said(&mut write, *id).await?;
+    }
+    let mut said = Vec::new();
+    if let Some(notifier) = notifier {
+        let interest = notifier.interest();
+        let heard = crate::notify::heard_of(whom, &mut write).await;
+        for summary in crate::read::summaries_of(&mut write, &ids).await? {
+            let from_heard = matches!(heard, Heard::Everyone)
+                || summary
+                    .participants
+                    .iter()
+                    .any(|from| heard.hears(&from.email));
+            if summary.mailboxes.contains(MailboxRole::Inbox)
+                && from_heard
+                && crate::notify::account_heard(&mut write, &summary.account, &interest).await?
+            {
+                said.push(summary);
+            }
+        }
+    }
+    write.commit().await?;
+    if let Some(notifier) = notifier {
+        for notification in back_from_snooze(&said) {
+            notifier.show(&notification);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
 
 /// Bring one back now.
 pub async fn wake(store: &Store, thread: ThreadId, now: Timestamp) -> Result<(), CoreError> {

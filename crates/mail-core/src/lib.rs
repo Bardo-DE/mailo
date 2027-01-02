@@ -48,6 +48,7 @@ pub mod list_mail;
 pub(crate) mod lock;
 pub mod mail;
 pub mod message;
+pub mod not_sent;
 pub mod notify;
 pub mod offline;
 pub mod pgp;

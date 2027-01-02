@@ -45,6 +45,8 @@ const SET_PIN: &str = include_str!("../sql/thread/set_pin.sql");
 const SET_MUTE: &str = include_str!("../sql/thread/set_mute.sql");
 const SET_FOLLOW_UP: &str = include_str!("../sql/thread/set_follow_up.sql");
 const SNOOZED_DUE: &str = include_str!("../sql/thread/snoozed_due.sql");
+const UNSAID_WAKES: &str = include_str!("../sql/thread/unsaid_wakes.sql");
+const SET_WAKE_SAID: &str = include_str!("../sql/thread/set_wake_said.sql");
 
 /// A thread as the list shows it: the person's state and the aggregates of its messages, with
 /// what the newest message says for the row.
@@ -233,6 +235,31 @@ pub async fn snoozed_due(
     rows.iter()
         .map(|row| thread_id(&row.try_get::<Vec<u8>, _>("id")?))
         .collect()
+}
+
+/// The threads whose snooze has ended by `now` and whose ending nobody has claimed to say
+/// ([`set_wake_said`]), soonest first.
+pub async fn unsaid_wakes(
+    reads: &mut impl Reads,
+    now: Timestamp,
+) -> Result<Vec<ThreadId>, StoreError> {
+    let rows = sqlx::query(UNSAID_WAKES)
+        .bind(codec::millis(now))
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| thread_id(&row.try_get::<Vec<u8>, _>("id")?))
+        .collect()
+}
+
+/// Claims the ending of a thread's snooze as said. A snooze set again to another time is
+/// unclaimed. Nothing a person is shown changes.
+pub async fn set_wake_said(write: &mut Write, thread: ThreadId) -> Result<(), StoreError> {
+    sqlx::query(SET_WAKE_SAID)
+        .bind(codec::id_blob(thread.as_uuid()))
+        .execute(write.connection())
+        .await?;
+    Ok(())
 }
 
 /// The senders and recipients of these threads' messages, for the rows of a page. A thread with

@@ -56,6 +56,8 @@ const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
 const UNSENT_REPLIES: &str = include_str!("../sql/draft/unsent_replies.sql");
 const STRANDED: &str = include_str!("../sql/draft/stranded.sql");
+const UNSAID_FAILURES: &str = include_str!("../sql/draft/unsaid_failures.sql");
+const SET_FAILURE_SAID: &str = include_str!("../sql/draft/set_failure_said.sql");
 
 /// A file attached to a draft or a template: bytes in the blob store, named by their hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +145,27 @@ pub async fn stranded(
     rows.iter()
         .map(|row| id_of(row, "id", DraftId::from_uuid, "draft"))
         .collect()
+}
+
+/// The drafts the person wrote whose send failed and whose failure nobody has claimed to say
+/// ([`set_failure_said`]), the longest ago first.
+pub async fn unsaid_failures(reads: &mut impl Reads) -> Result<Vec<DraftId>, StoreError> {
+    let rows = sqlx::query(UNSAID_FAILURES)
+        .fetch_all(reads.connection())
+        .await?;
+    rows.iter()
+        .map(|row| id_of(row, "id", DraftId::from_uuid, "draft"))
+        .collect()
+}
+
+/// Claims a draft's failure as said. Failing again the same way stays claimed until the draft is
+/// taken up again or sent; failing another way does not. Nothing a person is shown changes.
+pub async fn set_failure_said(write: &mut Write, draft: DraftId) -> Result<(), StoreError> {
+    sqlx::query(SET_FAILURE_SAID)
+        .bind(codec::id_blob(draft.as_uuid()))
+        .execute(write.connection())
+        .await?;
+    Ok(())
 }
 
 /// The conversations of `account` with a reply that has not left, from whichever account, and how

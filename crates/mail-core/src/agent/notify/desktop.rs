@@ -304,7 +304,7 @@ pub struct Launch {
 
 impl Launch {
     /// The arguments that start the program: `open <thread>`, or `open --inbox <account>` for a
-    /// summary's account's inbox, `open --archive <thread>` for the Archive button, and
+    /// summary's account's inbox, `open --drafts <account>` for a message not sent, `open --archive <thread>` for the Archive button, and
     /// `open --reply <thread>` for Reply: each button runs in the window, where its result is
     /// seen and an Undo is offered. For a Profile other than the default, `--profile <id>` goes
     /// ahead of the verb.
@@ -341,7 +341,12 @@ impl Launch {
                 "--inbox".to_owned(),
                 account.as_str().to_owned(),
             ],
-            (Act::Archive | Act::Reply, Opens::Inbox(_)) => Vec::new(),
+            (Act::Open, Opens::Drafts(account)) => vec![
+                "open".to_owned(),
+                "--drafts".to_owned(),
+                account.as_str().to_owned(),
+            ],
+            (Act::Archive | Act::Reply, Opens::Inbox(_) | Opens::Drafts(_)) => Vec::new(),
         }
     }
 }

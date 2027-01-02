@@ -17,7 +17,8 @@ use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::Property;
 use mail_domain::{
-    Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, ThreadSummary, Via,
+    Filter, MatchCtx, Message, MessageId, Page, PageReq, Placed, Query, Snooze, Sort, SortDir,
+    ThreadSummary, Via,
 };
 use mail_store::message::{self, MessageOrder};
 use mail_store::thread::{Place, Scope};
@@ -151,6 +152,56 @@ pub async fn listed(
             return Ok(Page { items, next: None });
         }
     }
+}
+
+/// For each conversation whose snooze has ended and has not been seen, the newest of the
+/// messages `query` lists of it, the conversation back last first.
+pub async fn back(
+    reads: &mut impl Reads,
+    query: &Query,
+    now: Timestamp,
+) -> Result<Vec<Single>, CoreError> {
+    // Found by their own index first: with none, the list's filter is not read through.
+    if mail_store::thread::snoozed_due(reads, now)
+        .await?
+        .is_empty()
+    {
+        return Ok(Vec::new());
+    }
+    let mut asked = Query {
+        filter: Filter::And(vec![query.filter.clone(), Filter::SnoozeDue]),
+        sort: Sort {
+            property: Property::Date,
+            dir: SortDir::Desc,
+        },
+        page: PageReq {
+            after: None,
+            limit: 500,
+        },
+    };
+    let mut newest: Vec<Single> = Vec::new();
+    loop {
+        let page = listed(reads, &asked, now).await?;
+        for single in page.items {
+            if !newest
+                .iter()
+                .any(|kept| kept.summary.id == single.summary.id)
+            {
+                newest.push(single);
+            }
+        }
+        match page.next {
+            Some(cursor) => asked.page.after = Some(cursor),
+            None => break,
+        }
+    }
+    newest.sort_by_key(|single| {
+        std::cmp::Reverse(match single.summary.snooze {
+            Snooze::Until(at) => Some(at),
+            Snooze::Inactive => None,
+        })
+    });
+    Ok(newest)
 }
 
 /// The place `filter` starts in: the conversations a list of messages is drawn from.

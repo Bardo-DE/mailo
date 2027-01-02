@@ -16,7 +16,8 @@ use mail_domain::{
     AccountCaps, ArchiveMeans, Change, ChangeId, Commit, Condstore, ExpungeMeans, Filing,
     FolderRoles, Judged, Label, LabelId, LabelOrigin, MailboxRole, MailboxSet, Membership, Message,
     MessageId, MoveExt, Op, OpKind, OutboxId, Patch, ProtoOp, Queue, RemoteIntent, Resolve, Row,
-    ServerLabels, ServerThreads, Supported, Target, Thread, ThreadSummary, Unplaced, WatchMode,
+    ServerLabels, ServerThreads, Snooze, Supported, Target, Thread, ThreadSummary, Unplaced,
+    WatchMode,
 };
 use std::collections::BTreeMap;
 
@@ -445,9 +446,10 @@ pub(crate) fn applied(
     now: Timestamp,
 ) -> Option<Acted> {
     let account = view.messages.first().map(|m| m.account.clone())?;
-    let applied = act
+    let mut applied = act
         .op
         .apply(&act.target, &view.thread, &view.messages, caps, now);
+    end_passed_snooze(view, &mut applied.forward, &mut applied.inverse, now);
     let mut inverse = applied.inverse.clone();
     inverse
         .changes
@@ -470,6 +472,34 @@ pub(crate) fn applied(
             .all(|queue| queue.unplaced == Unplaced::Skip)
     );
     Some(Acted { commit, undo })
+}
+
+/// Ends a snooze whose time has passed when `forward` takes the last of the conversation out of the
+/// inbox: the person has answered its coming back, so new mail in it later does not count as back
+/// from that snooze. `inverse` gets the time again.
+fn end_passed_snooze(view: &ThreadView, forward: &mut Patch, inverse: &mut Patch, now: Timestamp) {
+    let snooze = view.thread.summary.snooze;
+    if !matches!(snooze, Snooze::Until(at) if at <= now) {
+        return;
+    }
+    let leaves = |message: &Message| {
+        forward.changes.iter().any(|change| {
+            matches!(change, Change::MessageMailbox(m, role)
+                if *m == message.id && *role != MailboxRole::Inbox)
+        })
+    };
+    let mut held = view
+        .messages
+        .iter()
+        .filter(|message| message.mailbox == MailboxRole::Inbox)
+        .peekable();
+    if held.peek().is_some() && held.all(leaves) {
+        let id = view.thread.summary.id;
+        forward
+            .changes
+            .push(Change::ThreadSnooze(id, Snooze::Inactive));
+        inverse.changes.push(Change::ThreadSnooze(id, snooze));
+    }
 }
 
 /// The labels of the messages `op` moves to Trash or Spam, as changes that put them on again.
@@ -916,6 +946,45 @@ mod tests {
             changes: vec![Change::MessageMailbox(id, role)],
         });
         view
+    }
+
+    #[test]
+    fn a_snooze_that_ended_goes_when_the_conversation_leaves_the_inbox() {
+        use mail_domain::Snooze;
+        let accounts = accounts_with_server();
+        let hour = jiff::SignedDuration::from_hours(1);
+        // (its snooze, what is done, whether the snooze ends with it)
+        let cases = [
+            (now() - hour, Op::Archive, true),
+            (now() - hour, Op::Trash, true),
+            (now() - hour, Op::SetRead(ReadState::Unread), false),
+            (now() + hour, Op::Archive, false),
+        ];
+        for (at, op, ends) in cases {
+            let mut view = view(1);
+            view.thread.summary.snooze = Snooze::Until(at);
+            view.messages[0].read = ReadState::Read;
+            let id = view.thread.summary.id;
+            let acted = decide(&accounts, &view, &[], op.clone()).unwrap();
+            assert_eq!(
+                acted
+                    .commit
+                    .forward
+                    .changes
+                    .contains(&Change::ThreadSnooze(id, Snooze::Inactive)),
+                ends,
+                "{op:?} at {at}"
+            );
+            assert_eq!(
+                acted
+                    .undo
+                    .inverse
+                    .changes
+                    .contains(&Change::ThreadSnooze(id, Snooze::Until(at))),
+                ends,
+                "undo of {op:?} at {at}"
+            );
+        }
     }
 
     #[test]

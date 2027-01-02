@@ -111,6 +111,9 @@ First public release.
 - Send later (`mailo send --at`) and unsend before the time, snooze, and follow-up reminders. A day
   and a time are picked on wheels, wherever one is asked for. A message leaves only while mailo is
   running: the window, `mailo watch`, or, on macOS and Windows, Check for mail when quit.
+- A snooze that ends puts the conversation back on top of the inbox and says so; a message that
+  could not be sent raises a notification; and Later Today and This Weekend are offered only while
+  they mean it.
 
 ### Search and rules
 

@@ -163,7 +163,7 @@ pub async fn announce(
 }
 
 /// Whether `interest` wants to hear about `account`'s mail.
-async fn account_heard(
+pub(crate) async fn account_heard(
     reads: &mut impl Reads,
     account: &AccountId,
     interest: &Interest,

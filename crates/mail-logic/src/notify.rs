@@ -7,7 +7,7 @@ use crate::vip::Vips;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
-use mail_domain::{MailboxRole, Message, ReadState, Snooze};
+use mail_domain::{MailboxRole, Message, ReadState, Snooze, ThreadSummary};
 
 /// Whether `mailo watch` raises notifications. On unless someone turned it off.
 ///
@@ -192,6 +192,8 @@ pub enum Opens {
     /// A summary of several: there is no one conversation to open, so the inbox, with the
     /// account the summary was about, so the window can show it where that account's mail is.
     Inbox(AccountId),
+    /// This account's drafts: a message that was not sent is one of them.
+    Drafts(AccountId),
 }
 
 /// One desktop notification, before any transport has touched it.
@@ -302,6 +304,56 @@ pub fn batch(account: AccountId, announced: &[&Message]) -> Vec<Notification> {
     }]
 }
 
+/// The conversations whose snooze just ended, as notifications, an account's together: one each
+/// for a few, naming the conversation, and one summary past [`ONE_BY_ONE`].
+pub fn back_from_snooze(back: &[ThreadSummary]) -> Vec<Notification> {
+    let mut accounts: Vec<&AccountId> = Vec::new();
+    for summary in back {
+        if !accounts.contains(&&summary.account) {
+            accounts.push(&summary.account);
+        }
+    }
+    accounts
+        .into_iter()
+        .flat_map(|account| {
+            let own: Vec<&ThreadSummary> = back
+                .iter()
+                .filter(|summary| summary.account == *account)
+                .collect();
+            if own.len() > ONE_BY_ONE {
+                return vec![Notification {
+                    account: account.clone(),
+                    summary: format!("{} conversations are back from snooze", own.len()),
+                    body: String::new(),
+                    opens: Opens::Inbox(account.clone()),
+                    reply: false,
+                }];
+            }
+            own.into_iter()
+                .map(|summary| Notification {
+                    account: account.clone(),
+                    summary: "Back from snooze".to_owned(),
+                    body: mail_domain::subject_or_none(&summary.subject).into_owned(),
+                    opens: Opens::Thread(summary.id),
+                    reply: false,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The notification of a message of `account` that was not sent and will not be without the
+/// person.
+pub fn not_sent(account: AccountId, subject: &str) -> Notification {
+    Notification {
+        opens: Opens::Drafts(account.clone()),
+        account,
+        summary: "Message not sent".to_owned(),
+        body: mail_domain::subject_or_none(subject).into_owned(),
+        reply: false,
+    }
+}
+
 /// The name a person would recognise: the display name where there is one, else the address.
 ///
 /// Empty for a message that names no sender; a banner is then headed by its subject.
@@ -373,6 +425,30 @@ mod tests {
             body: Body::Absent,
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_few_conversations_back_are_said_each_and_more_as_one() {
+        let back = |n: u128| ThreadSummary {
+            id: ThreadId::from_uuid(uuid::Uuid::from_u128(n)),
+            account: account(),
+            subject: format!("subject {n}"),
+            ..mail_domain::testing::summary()
+        };
+        let few = back_from_snooze(&[back(1), back(2)]);
+        assert_eq!(few.len(), 2);
+        assert_eq!(few[0].summary, "Back from snooze");
+        assert_eq!(few[0].body, "subject 1");
+        assert_eq!(
+            few[0].opens,
+            Opens::Thread(ThreadId::from_uuid(uuid::Uuid::from_u128(1)))
+        );
+        let many: Vec<ThreadSummary> = (1..=4).map(back).collect();
+        let one = back_from_snooze(&many);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].summary, "4 conversations are back from snooze");
+        assert_eq!(one[0].opens, Opens::Inbox(account()));
+        assert!(back_from_snooze(&[]).is_empty());
     }
 
     #[test]

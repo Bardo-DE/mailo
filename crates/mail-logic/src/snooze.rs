@@ -19,6 +19,22 @@ pub fn back_since(summary: &ThreadSummary, now: Timestamp) -> Option<Timestamp> 
     }
 }
 
+/// When the menu's row for `phrase` (one of [`snooze_until`]'s words) would bring a conversation
+/// back, or `None` where the row would not mean what it says and is left out: "Later Today" when
+/// three hours on is tomorrow, and "This Weekend" on a Saturday or Sunday, when the coming
+/// Saturday is next week's. A typed phrase is read by [`snooze_until`] whatever the day.
+pub fn offered(phrase: &str, now: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
+    // A phrase that names no time has no row.
+    let at = snooze_until(phrase, now, zone).ok()?;
+    let today = now.to_zoned(zone.clone()).date();
+    let means_it = match phrase {
+        "later" => at.to_zoned(zone.clone()).date() == today,
+        "weekend" => !matches!(today.weekday(), Weekday::Saturday | Weekday::Sunday),
+        _ => true,
+    };
+    means_it.then_some(at)
+}
+
 /// When a conversation should come back.
 ///
 /// The vocabulary is small on purpose. "Snooze until a quarter past four on the third Tuesday"
@@ -390,6 +406,43 @@ mod snoozing {
             "nor is backwards"
         );
         assert!(snooze_until("", now(), &taipei()).is_err());
+    }
+
+    #[test]
+    fn a_row_is_offered_only_while_it_means_what_it_says() {
+        let zone = taipei();
+        let local = |day: i8, hour: i8, minute: i8| {
+            zone.to_timestamp(jiff::civil::date(2026, 9, day).at(hour, minute, 0, 0))
+                .unwrap()
+        };
+        // 2026-09-25 is a Friday.
+        let cases = [
+            ("later", local(22, 20, 59), Some(local(22, 23, 59))),
+            ("later", local(22, 21, 0), None),
+            ("later", local(22, 22, 0), None),
+            ("later", local(23, 0, 30), Some(local(23, 3, 30))),
+            ("weekend", local(25, 22, 0), Some(local(26, 9, 0))),
+            ("weekend", local(26, 8, 0), None),
+            ("weekend", local(27, 12, 0), None),
+            (
+                "weekend",
+                local(28, 9, 0),
+                Some(
+                    jiff::civil::date(2026, 10, 3)
+                        .at(9, 0, 0, 0)
+                        .to_zoned(taipei())
+                        .unwrap()
+                        .timestamp(),
+                ),
+            ),
+            ("tomorrow", local(26, 23, 0), Some(local(27, 9, 0))),
+        ];
+        for (phrase, now, want) in cases {
+            assert_eq!(offered(phrase, now, &zone), want, "{phrase} at {now}");
+        }
+        // Typed, the words mean what they did.
+        assert!(snooze_until("later", local(22, 22, 0), &zone).is_ok());
+        assert!(snooze_until("weekend", local(26, 8, 0), &zone).is_ok());
     }
 
     #[test]
