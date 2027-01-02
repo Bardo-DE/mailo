@@ -80,6 +80,31 @@ async fn offered(store: &Store, typed: &str) -> Vec<String> {
         .collect()
 }
 
+#[tokio::test]
+async fn a_dismissed_address_is_not_suggested_until_it_is_written_to_again() {
+    let (_dir, store, ada) = ada().await;
+    let typo = [addr(None, "grcae@example.test")];
+    sent(&store, &ada, 0, &typo, "one").await;
+    assert_eq!(offered(&store, "grc").await, ["grcae@example.test"]);
+
+    committed!(store, w => assert!(
+        dismiss(&mut w, "grcae@example.test", day(1)).await.unwrap()
+    ));
+    assert!(offered(&store, "grc").await.is_empty());
+    // Hearing from it is not writing to it, and nor is mail sent before it was dismissed,
+    // synced afterwards.
+    received(&store, &ada, 2, addr(None, "grcae@example.test")).await;
+    sent(&store, &ada, 0, &typo, "an old one").await;
+    assert!(offered(&store, "grc").await.is_empty());
+    assert!(
+        contact(&store, "grcae@example.test").await.is_some(),
+        "the entry stays"
+    );
+
+    sent(&store, &ada, 3, &typo, "again").await;
+    assert_eq!(offered(&store, "grc").await, ["grcae@example.test"]);
+}
+
 async fn contact(store: &Store, address: &str) -> Option<Contact> {
     let mut read = store.read().await.unwrap();
     get(&mut read, address).await.unwrap()

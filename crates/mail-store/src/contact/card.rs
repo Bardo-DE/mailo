@@ -8,7 +8,7 @@ use mail_logic::contact::learn;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use super::{BATCH, Home};
+use super::{BATCH, Edit, Home};
 use crate::transaction::sealed::Sealed;
 use crate::{Areas, Reads, StoreError, Write};
 
@@ -117,6 +117,7 @@ pub async fn put_card(write: &mut Write, card: &Card) -> Result<(), StoreError> 
         .bind(&card.name)
         .bind(&card.vcard)
         .bind(edit)
+        .bind(card.home.is_unsent())
         .execute(write.connection())
         .await?;
     sqlx::query(ADDRESSES_DELETE)
@@ -200,11 +201,17 @@ fn card_of_row(row: &SqliteRow) -> Result<Card, StoreError> {
         vcard: row.try_get("vcard")?,
         uid: row.try_get("uid")?,
         etag: row.try_get("etag")?,
-        home: Home::from_columns(
-            "card",
-            row.try_get("book")?,
-            row.try_get("href")?,
-            row.try_get("edit")?,
-        )?,
+        home: {
+            let home = Home::from_columns(
+                "card",
+                row.try_get("book")?,
+                row.try_get("href")?,
+                row.try_get("edit")?,
+            )?;
+            match row.try_get("unsent")? {
+                true => home.marked(Edit::New),
+                false => home,
+            }
+        },
     })
 }

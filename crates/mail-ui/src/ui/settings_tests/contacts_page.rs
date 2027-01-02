@@ -2,9 +2,12 @@
 //! row and deleted after asking; a group made from New Group and given a member.
 
 use crate::settings::contacts::page::key_of;
-use crate::ui::fixtures::{Seen, click, type_into, work};
+use crate::ui::fixtures::{Seen, Work, click, dispatching, rebuild_into, type_into, work};
+use crate::ui::settings::settings_root;
 use crate::ui::settings_tests::window::{opened_on, settled};
 use dioxus::core::VirtualDom;
+use mail_core::client::contacts::people::Details;
+use mail_ui_kit::settings_at::{SettingsAsked, SettingsAt};
 use mail_ui_kit::view::PageId;
 use mail_ui_model::copy;
 
@@ -293,4 +296,66 @@ async fn add_address_book_says_which_field_is_empty() {
         !page.contains(copy::errors::TYPE_A_BOOK_ADDRESS),
         "a filled field was called empty: {page}"
     );
+}
+
+/// The Settings window asked onto a new card's page for `name` at `address`, as Edit Contact…
+/// asks, with all it has drawn.
+async fn asked_for_new(built: &Work, name: &str, address: &str) -> (VirtualDom, Seen) {
+    dispatching();
+    let asked = SettingsAsked::default();
+    asked.ask(SettingsAt::NewCard(Details::of(name, address)));
+    let mut dom = VirtualDom::new(settings_root)
+        .with_root_context(crate::ui::fixtures::client(&built.store))
+        .with_root_context(built.dirs.clone())
+        .with_root_context(asked);
+    let mut seen = rebuild_into(&mut dom);
+    let filled = format!("value=\"{name}\"");
+    crate::ui::fixtures::settle_until(
+        &mut dom,
+        &mut seen,
+        std::time::Duration::from_millis(80),
+        std::time::Duration::from_secs(10),
+        |dom| dioxus_ssr::render(dom).contains(&filled),
+    )
+    .await;
+    let seen = seen.merge(settled(&mut dom).await);
+    (dom, seen)
+}
+
+#[tokio::test]
+async fn a_new_card_filled_in_for_a_sender_is_made_only_when_saved() {
+    let (name, address) = ("Nadia Farouk", "nadia@example.test");
+    let built = work().await;
+    let client = crate::ui::fixtures::client(&built.store);
+
+    // Left as it opened: no question, and nothing kept.
+    let (mut dom, seen) = asked_for_new(&built, name, address).await;
+    let page = dioxus_ssr::render(&dom);
+    assert!(page.contains(&format!("value=\"{address}\"")), "{page}");
+    let back = click(&mut dom, seen.one("id", "contacts-pane-back-detail"));
+    let seen = seen.merge(back).merge(settled(&mut dom).await);
+    assert!(
+        !dioxus_ssr::render(&dom).contains("id=\"contacts-pane-back-detail\""),
+        "leaving an unchanged page was held up"
+    );
+    drop(seen);
+    assert_eq!(client.stored().card_of(address).await.unwrap(), None);
+    assert_eq!(client.stored().contact(address).await.unwrap(), None);
+
+    // Saved: the card has the name and the address.
+    let (mut dom, seen) = asked_for_new(&built, name, address).await;
+    assert_eq!(client.stored().card_of(address).await.unwrap(), None);
+    let mut seen = click(&mut dom, seen.one("id", "contact-save")).onto(seen);
+    until(&mut dom, &mut seen, async || {
+        client.stored().card_of(address).await.unwrap().is_some()
+    })
+    .await;
+    let card = client
+        .stored()
+        .card_of(address)
+        .await
+        .unwrap()
+        .expect("Add Contact kept the card");
+    assert_eq!(card.name, name);
+    assert_eq!(card.addresses, [address]);
 }

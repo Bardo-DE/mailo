@@ -585,6 +585,17 @@ pub enum CardPut {
     Refused(u16),
 }
 
+/// How deleting a card went, where the server answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardDelete {
+    /// It is not there any more.
+    Deleted,
+    /// The card changed on the server since its etag was read. Nothing was deleted.
+    Changed,
+    /// The server does not do it, with this HTTP status.
+    Refused(u16),
+}
+
 /// Address books. An account may keep them on another server than its mail.
 pub trait Books: Send + Sync {
     /// Every address book reachable from the address a person typed.
@@ -611,4 +622,15 @@ pub trait Books: Send + Sync {
         etag: Option<&'a str>,
         vcard: String,
     ) -> Answer<'a, Result<CardPut, Error>>;
+
+    /// Make a card at `url`, where there is none. [`CardPut::Changed`] when something is there.
+    fn create<'a>(&'a self, url: &'a str, vcard: String) -> Answer<'a, Result<CardPut, Error>>;
+
+    /// Delete the card at `url` if it still has `etag`; whatever it has, with none. A card
+    /// already gone is [`CardDelete::Deleted`].
+    fn delete<'a>(
+        &'a self,
+        url: &'a str,
+        etag: Option<&'a str>,
+    ) -> Answer<'a, Result<CardDelete, Error>>;
 }

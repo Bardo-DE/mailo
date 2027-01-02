@@ -217,6 +217,7 @@ pub const NEW_CONTACT: &str = "New Contact…";
 pub const ADD_CONTACT: &str = "Add Contact";
 pub const DELETE_CONTACT: &str = "Delete Contact\u{2026}";
 pub const NEW_GROUP: &str = "New Group";
+pub const MERGE: &str = "Merge";
 pub const DELETE_GROUP: &str = "Delete Group\u{2026}";
 pub const CHOOSE_PHOTO: &str = "Choose Photo\u{2026}";
 pub const REMOVE_PHOTO: &str = "Remove Photo";

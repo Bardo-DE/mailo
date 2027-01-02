@@ -253,6 +253,9 @@ pub struct Row {
     pub name_rank: NameRank,
     /// When the current name was seen, for "the most recent name wins" among equals.
     pub name_at: Option<Timestamp>,
+    /// When the person took the address out of the suggestions; `None` while it is offered.
+    /// Writing to it after that puts it back.
+    pub dismissed_at: Option<Timestamp>,
 }
 
 impl Row {
@@ -271,6 +274,7 @@ impl Row {
             score: None,
             name_rank: NameRank::Unnamed,
             name_at: None,
+            dismissed_at: None,
         }
     }
 }
@@ -291,6 +295,9 @@ pub fn apply(mut row: Row, account: Option<AccountId>, event: &Event) -> Row {
             (*at, name, NameRank::Received, RECEIVED_WEIGHT)
         }
         Event::Written { at, name } => {
+            if row.dismissed_at.is_some_and(|dismissed| *at > dismissed) {
+                row.dismissed_at = None;
+            }
             tally(&mut row.contact.written, *at);
             (*at, name, NameRank::Written, WRITTEN_WEIGHT)
         }

@@ -51,6 +51,9 @@ pdfrum.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.42"
 encoding_rs.workspace = true
+# The CSV that Google Contacts and Outlook export (`contacts/spreadsheet.rs`). Already in the lock
+# through anyview. Unlicense OR MIT.
+csv = "1.4"
 jiff.workspace = true
 serde.workspace = true
 # The words a one-time code is found by (`otp.toml`) and the reader's tracking words

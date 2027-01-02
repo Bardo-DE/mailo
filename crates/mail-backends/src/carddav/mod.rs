@@ -11,7 +11,7 @@
 mod changes;
 mod discover;
 
-use super::{Answer, BookChanges, Books, CardCopy, CardPut, Error, FoundBook, Login};
+use super::{Answer, BookChanges, Books, CardCopy, CardDelete, CardPut, Error, FoundBook, Login};
 use dav_proto::{ETag, Multistatus, WriteResponse, WriteStatus};
 use mail_domain::{Retry, Retryable};
 use mail_net::NetError;
@@ -196,6 +196,33 @@ impl Dav {
         let request = dav_proto::Put::card(url.as_str(), text)
             .if_match(etag.map(ETag::new))
             .build();
+        self.put_card(request, url).await
+    }
+
+    /// `PUT` the vCard `text` at `url` if nothing is there (`If-None-Match: *`).
+    async fn make(&self, url: &Url, text: String) -> Result<CardPut, Error> {
+        let request = dav_proto::Put::card(url.as_str(), text)
+            .create_only()
+            .build();
+        self.put_card(request, url).await
+    }
+
+    /// `DELETE` the card at `url` if it still has `etag`.
+    async fn unmake(&self, url: &Url, etag: Option<&str>) -> Result<CardDelete, Error> {
+        let request = dav_proto::Delete::new(url.as_str())
+            .if_match(etag.map(ETag::new))
+            .build();
+        let reply = self.send(&request, url).await?;
+        Ok(match reply.status {
+            StatusCode::PRECONDITION_FAILED => CardDelete::Changed,
+            // Already gone is what was asked.
+            StatusCode::NOT_FOUND | StatusCode::GONE => CardDelete::Deleted,
+            status if status.is_success() => CardDelete::Deleted,
+            status => CardDelete::Refused(status.as_u16()),
+        })
+    }
+
+    async fn put_card(&self, request: dav_proto::Request, url: &Url) -> Result<CardPut, Error> {
         let reply = self.send(&request, url).await?;
         let status = reply.status.as_u16();
         let etag = reply.etag.as_deref().map(|etag| ("ETag", etag));
@@ -236,6 +263,18 @@ impl Books for Dav {
         vcard: String,
     ) -> Answer<'a, Result<CardPut, Error>> {
         Box::pin(async move { self.write(&parse(url)?, etag, vcard).await })
+    }
+
+    fn create<'a>(&'a self, url: &'a str, vcard: String) -> Answer<'a, Result<CardPut, Error>> {
+        Box::pin(async move { self.make(&parse(url)?, vcard).await })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        url: &'a str,
+        etag: Option<&'a str>,
+    ) -> Answer<'a, Result<CardDelete, Error>> {
+        Box::pin(async move { self.unmake(&parse(url)?, etag).await })
     }
 }
 

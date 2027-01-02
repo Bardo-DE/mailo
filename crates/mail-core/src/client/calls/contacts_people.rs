@@ -2,7 +2,8 @@
 
 use crate::client::CallError;
 use crate::client::Client;
-use crate::client::book::{Added, PersonError};
+use crate::client::book::{Added, MergeError, PersonError};
+use crate::contacts::merge::Merged;
 use crate::error::Logged;
 use mail_domain::pim::vcard::Details;
 use mail_store::contact::{Card, CardId};
@@ -50,6 +51,19 @@ impl ContactsPeople<'_> {
                 }
                 .await;
                 done.map_err(PersonError::from)
+            })
+            .await
+    }
+
+    /// `crate::contacts::people::deletable`.
+    pub async fn deletable(&self, card: &Card) -> Result<bool, CallError> {
+        let card = card.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                crate::contacts::people::deletable(&mut read, &card)
+                    .await
+                    .map_err(crate::client::CallError::from)
             })
             .await
     }
@@ -112,6 +126,50 @@ impl ContactsPeople<'_> {
                 }
                 .await;
                 done.map_err(PersonError::from)
+            })
+            .await
+    }
+
+    /// `crate::contacts::merge::duplicates`.
+    pub async fn duplicates(&self) -> Result<Vec<Vec<Card>>, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                crate::contacts::merge::duplicates(&mut read)
+                    .await
+                    .map_err(crate::client::CallError::from)
+            })
+            .await
+    }
+
+    /// `crate::contacts::merge::merge`.
+    pub async fn merge(&self, ids: &[CardId]) -> Result<Merged, MergeError> {
+        let ids = ids.to_vec();
+        self.0
+            .on_runtime(async move |client| {
+                let done = async {
+                    let mut write = client.store().write().await?;
+                    let done = crate::contacts::merge::merge(&mut write, &ids).await?;
+                    write.commit().await?;
+                    Ok::<_, crate::contacts::merge::MergeError>(done)
+                }
+                .await;
+                done.map_err(MergeError::from)
+            })
+            .await
+    }
+
+    /// `crate::contacts::merge::unmerge`.
+    pub async fn unmerge(&self, done: &Merged) -> Result<(), CallError> {
+        let done = done.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::contacts::merge::unmerge(&mut write, &done)
+                    .await
+                    .map_err(crate::client::CallError::from)?;
+                write.commit().await?;
+                Ok(())
             })
             .await
     }

@@ -5,8 +5,9 @@
 //! A card is kept as vCard ([`Card::vcard`]), and an edit is made onto the card as it is:
 //! the fields the editor shows are replaced, and everything else on the card — a birthday, a
 //! property nothing here reads, an address's type — stays as it came. A synced card is marked
-//! edited, and the next sync of its book writes it back over the etag it came with; a synced card
-//! is its address book's to delete, as a synced group is.
+//! edited, and the next sync of its book writes it back over the etag it came with, and deletes
+//! it there when it was deleted here. A card made here goes to the address book set up for new
+//! ones, when there is one.
 //!
 //! The book autocomplete ranks follows: every address a card lists is an entry named as the card
 //! is, the user's for a card made here and its book's for a synced one, and an address taken off a
@@ -16,7 +17,7 @@ use crate::error::{CoreError, Logged};
 use mail_domain::filter::search_tokens;
 use mail_domain::pim::vcard::Details;
 use mail_domain::pim::vcard::{self, apply, details_of};
-use mail_store::contact::{self, Card, CardId, Contact, Edit, Home, Origin};
+use mail_store::contact::{self, Card, CardId, Contact, Edit, Gone, Home, Origin};
 use mail_store::{Reads, StoreError, Write};
 use sha2::Digest as _;
 
@@ -43,7 +44,7 @@ pub enum PersonError {
     BadAddress(String),
     /// There is no such card any more.
     Gone,
-    /// A synced card is its address book's to delete.
+    /// A card of a book only read is that book's to delete.
     InBook {
         name: String,
     },
@@ -67,7 +68,7 @@ impl From<StoreError> for PersonError {
 }
 
 /// The card's text, read.
-fn parsed(card: &Card) -> vcard::Card {
+pub(super) fn parsed(card: &Card) -> vcard::Card {
     vcard::parse(&card.vcard)
         .into_iter()
         .next()
@@ -104,17 +105,25 @@ fn origin_of(home: &Home) -> Origin {
 }
 
 /// Bring the book autocomplete ranks in step with `card`, which listed `before`: its addresses
-/// named as it is, and those it no longer lists let go of.
-async fn follow(write: &mut Write, card: &Card, before: &[String]) -> Result<(), StoreError> {
+/// named as it is, those new to it suggested again if they had been taken out, and those it no
+/// longer lists let go of.
+pub(super) async fn follow(
+    write: &mut Write,
+    card: &Card,
+    before: &[String],
+) -> Result<(), StoreError> {
     let origin = origin_of(&card.home);
     let name = parsed(card).display_name();
     for address in &card.addresses {
         let theirs = contact::get(write, address).await?;
-        // Typed by the user: a synced card does not take the entry over.
-        if origin != Origin::Manual && theirs.is_some_and(|c| c.origin == Origin::Manual) {
-            continue;
+        // Typed by the user: a synced card does not take the entry over, and the name just
+        // saved on it is typed by the user too.
+        let typed = theirs.is_some_and(|c| c.origin == Origin::Manual);
+        let as_origin = if typed { &Origin::Manual } else { &origin };
+        contact::put(write, address, name.as_deref(), as_origin).await?;
+        if !before.contains(address) {
+            contact::restore(write, address).await?;
         }
-        contact::put(write, address, name.as_deref(), &origin).await?;
     }
     for address in before.iter().filter(|a| !card.addresses.contains(a)) {
         let_go(write, address).await?;
@@ -160,10 +169,28 @@ pub async fn listed(reads: &mut impl Reads, filter: &str) -> Result<Vec<Card>, C
         .collect())
 }
 
-/// A new card made here, saying `details`.
+/// A new card made here, saying `details`. With an address book set up that can be written to,
+/// it is a card of that book ([`contact::book_for_new`]), which the next sync of the book
+/// creates on its server; else it stays on this computer.
 pub async fn create(write: &mut Write, details: &Details) -> Result<Card, PersonError> {
     check(details)?;
-    let uid = format!("urn:uuid:{}", uuid::Uuid::new_v4());
+    let name = uuid::Uuid::new_v4();
+    let uid = format!("urn:uuid:{name}");
+    let home = match contact::book_for_new(write).await? {
+        Some(url) => {
+            let href = format!("{}/{name}.vcf", url.trim_end_matches('/'));
+            Home::Book {
+                url,
+                href,
+                edit: Edit::New,
+            }
+        }
+        None => Home::Local,
+    };
+    let id = match &home {
+        Home::Local => CardId::local(&uid),
+        Home::Book { href, .. } => CardId(href.clone()),
+    };
     let card = apply(
         vcard::Card {
             uid: Some(uid.clone()),
@@ -171,7 +198,7 @@ pub async fn create(write: &mut Write, details: &Details) -> Result<Card, Person
         },
         details,
     );
-    let person = person_card(&card, vcard::write(&card), CardId::local(&uid), Home::Local);
+    let person = person_card(&card, vcard::write(&card), id, home);
     contact::put_card(write, &person).await?;
     follow(write, &person, &[]).await?;
     Ok(person)
@@ -193,7 +220,7 @@ pub async fn save(write: &mut Write, id: &CardId, details: &Details) -> Result<C
             &card,
             vcard::write(&card),
             id.clone(),
-            held.home.clone().marked(Edit::Edited),
+            held.home.clone().changed(),
         )
     };
     contact::put_card(write, &person).await?;
@@ -201,18 +228,39 @@ pub async fn save(write: &mut Write, id: &CardId, details: &Details) -> Result<C
     Ok(person)
 }
 
-/// Forget a card made here, and let go of its addresses. A synced card is its address book's to
-/// delete.
+/// Forget a card, and let go of its addresses. One its server has is deleted there by the next
+/// sync of its book; one of a book only read is that book's to delete.
 pub async fn forget(write: &mut Write, id: &CardId) -> Result<(), PersonError> {
     let held = contact::card(write, id).await?.ok_or(PersonError::Gone)?;
-    if held.home != Home::Local {
-        return Err(PersonError::InBook { name: held.name });
+    if let Home::Book { url, href, edit } = &held.home {
+        match edit {
+            // Never on the server: there is nothing to delete there.
+            Edit::New => {}
+            Edit::Synced | Edit::Edited | Edit::Refused => {
+                if super::read_only(write, &held.home).await? {
+                    return Err(PersonError::InBook { name: held.name });
+                }
+                let gone = Gone {
+                    href: href.clone(),
+                    book: url.clone(),
+                    name: held.name.clone(),
+                    etag: held.etag.clone(),
+                    into: None,
+                };
+                contact::put_gone(write, &gone).await?;
+            }
+        }
     }
     contact::remove_card(write, id).await?;
     for address in &held.addresses {
         let_go(write, address).await?;
     }
     Ok(())
+}
+
+/// Whether [`forget`] deletes `card`: every card but one its server has in a book only read.
+pub async fn deletable(reads: &mut impl Reads, card: &Card) -> Result<bool, CoreError> {
+    Ok(card.home.is_unsent() || !super::read_only(reads, &card.home).await?)
 }
 
 /// What Add to Contacts came to.
@@ -267,29 +315,47 @@ pub(crate) fn uid_of(card: &str) -> String {
     )
 }
 
+/// What importing one card came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// A card the book did not have.
+    Added,
+    /// One it had under the same `UID`, saying something else, replaced.
+    Updated,
+    /// One it had already, word for word.
+    Held,
+    /// It says neither a name nor an address: not kept.
+    Nothing,
+}
+
 /// `card` as a person's card made here, for an import: its `UID` kept, or one given it, and a
 /// card imported before with that `UID` replaced. A card that says nothing — no name, no
 /// address — is not kept.
-pub(crate) async fn import_card(write: &mut Write, card: &vcard::Card) -> Result<bool, StoreError> {
+pub(crate) async fn import_card(write: &mut Write, card: &vcard::Card) -> Result<Kept, StoreError> {
     if card.display_name().is_none() && card.addresses().is_empty() {
-        return Ok(false);
+        return Ok(Kept::Nothing);
     }
     let unnamed = vcard::write(card);
     let mut card = card.clone();
     let uid = card.uid.get_or_insert_with(|| uid_of(&unnamed)).clone();
     let id = CardId::local(&uid);
     // A re-import replaces its own card; the addresses it no longer lists are let go of.
-    let before = contact::card(write, &id)
-        .await?
-        .map(|held| held.addresses)
-        // A card gone from the store lists no addresses.
-        .unwrap_or_default();
+    let held = contact::card(write, &id).await?;
     let person = person_card(&card, vcard::write(&card), id, Home::Local);
+    let kept = match &held {
+        None => Kept::Added,
+        Some(held) if held.vcard == person.vcard => Kept::Held,
+        Some(_) => Kept::Updated,
+    };
+    let before = held
+        .map(|held| held.addresses)
+        // A card not held lists no addresses.
+        .unwrap_or_default();
     contact::put_card(write, &person).await?;
     for address in before.iter().filter(|a| !person.addresses.contains(a)) {
         let_go(write, address).await?;
     }
-    Ok(true)
+    Ok(kept)
 }
 
 #[cfg(test)]

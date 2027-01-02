@@ -8,6 +8,7 @@ use crate::motion::{Follow, tell};
 use crate::space::{Handle, Mail, Pinned};
 use crate::view::Shell;
 use dioxus::prelude::*;
+use mail_core::client::contacts::people::Details;
 use mail_domain::Address;
 use mail_ui_model::copy;
 use ui_components::prelude::Icon;
@@ -208,6 +209,29 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
                 crate::vip::set(crate::vip::Marking { shell }, &person.address, name, mark);
             }
         }
+    }
+}
+
+/// Edit Contact…: the card listing `address` opened in Settings › Contacts, or, when no card
+/// does, a new card's page filled in with the address and the name the book has for it, else
+/// `in_mail`, the name the mail gave. Nothing is made until that page is saved.
+pub async fn edit_card(address: &str, in_mail: &str) {
+    let client = crate::live::client();
+    let stored = client.stored();
+    match stored.card_of(address).await {
+        Ok(Some(card)) => crate::settings_at::open_card(card.id),
+        Ok(None) => {
+            let known = stored
+                .contact(address)
+                .await
+                // A book that cannot be read has no name for them: the mail's is used.
+                .ok()
+                .flatten()
+                .and_then(|contact| contact.name);
+            let name = known.as_deref().unwrap_or(in_mail);
+            crate::settings_at::open_new_card(Details::of(name, address));
+        }
+        Err(why) => tell(why.to_string(), Follow::Nothing),
     }
 }
 

@@ -12,9 +12,11 @@ use super::page::{Float, Misread, Page, person};
 use mail_core::client::contacts::groups::Offer;
 use mail_domain::Address;
 use mail_logic::editor::Person;
-use mail_ui_kit::book::suggest;
+use mail_ui_kit::book::{self, suggest};
 use mail_ui_kit::lines::List;
 use mail_ui_kit::menu::MenuItem;
+use mail_ui_kit::motion::{Follow, Restore, tell};
+use mail_ui_model::copy;
 
 /// Someone typed into `list`'s field. A comma commits what came before it, and stays where that is
 /// no address, so what is typed next is not run together with it.
@@ -210,6 +212,45 @@ pub fn commit_ahead(page: &mut Page, list: List) {
     } else {
         page.awaiting = Some(list);
     }
+}
+
+/// The address of the person highlighted at `active` under `list`: what can be taken out of the
+/// suggestions. A group is not one.
+pub fn suggested(page: &Page, list: List, active: usize) -> Option<String> {
+    let items = people_items(page, list);
+    items
+        .get(active.min(items.len().saturating_sub(1)))
+        .filter(|item| !item.key.starts_with(GROUP_KEY))
+        .map(|item| item.key.clone())
+}
+
+/// Remove from Suggestions: `address` is not offered again until it is written to, said with an
+/// Undo. A contact's card stays.
+pub async fn dismiss(mut page: Signal<Page>, list: List, address: String, client: Client) {
+    if let Err(why) = book::dismiss(&client, &address).await {
+        tell(why, Follow::Nothing);
+        return;
+    }
+    {
+        let mut write = page.write();
+        write.people.retain(|person| person.address != address);
+        let left = people_items(&write, list).len();
+        if let Float::People { list: open, active } = write.float
+            && open == list
+        {
+            write.float = match left {
+                0 => Float::Closed,
+                _ => Float::People {
+                    list,
+                    active: active.min(left - 1),
+                },
+            };
+        }
+    }
+    tell(
+        copy::toasts::suggestion_removed(&address),
+        Follow::Restore(Restore::Suggestion(address)),
+    );
 }
 
 /// What a group's row in the menu is keyed by: nothing an address can be, since an address's

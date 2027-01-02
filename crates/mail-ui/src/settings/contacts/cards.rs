@@ -1,4 +1,5 @@
-//! The book in and out as vCard, from ⌘K's Import Contacts… and Export Contacts….
+//! The book in and out: contacts imported from vCard or CSV files, from Settings › Contacts' Import…
+//! and ⌘K's Import Contacts…, and exported as vCard by ⌘K's Export Contacts….
 //!
 //! Import takes files through the native dialog Attach uses (`ui::pick`), each read on a blocking
 //! thread; export writes `contacts.vcf` into the downloads directory the way Save writes an
@@ -11,7 +12,7 @@ use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_model::copy;
 
-/// Ask for vCard files and read each into the book, in order, saying what the last one did.
+/// Ask for vCard or CSV files and read each into the book, in order, saying what the last one did.
 pub fn import_cards() {
     choose(Ask::Cards, None, |paths| {
         spawn(async move {

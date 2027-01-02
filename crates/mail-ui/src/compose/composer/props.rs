@@ -15,6 +15,7 @@ use ui_components::components::content::avatar::{
 
 use jiff::tz::TimeZone;
 use mail_ui_kit::press::on_primary;
+use ui_components::base::press::{PointerButton, Press};
 use ui_components::components::controls::button_marks::Leading;
 use ui_components::components::controls::button_model::Bezel;
 use ui_components::components::controls::chip::{Chip, ChipVariant};
@@ -36,8 +37,8 @@ use super::page::{Float, Guard, Notice, Page, PageKind, When, day_of};
 use super::protection::ProtectionRow;
 use super::receipt::ReceiptRow;
 use super::recipients::{
-    commit_ahead, commit_typed, menu_is_current, name_from_book, people_items, pick_person,
-    pop_last, remove, typed,
+    commit_ahead, commit_typed, dismiss, menu_is_current, name_from_book, people_items,
+    pick_person, pop_last, remove, suggested, typed,
 };
 use super::remind::RemindRow;
 use mail_core::client::provider::provider;
@@ -489,6 +490,9 @@ pub fn pick_sends(page: &mut Page, key: &str) {
     page.float = Float::Closed;
 }
 
+/// The key of the menu's Remove from Suggestions.
+const REMOVE_KEY: &str = "remove-suggestion";
+
 /// The chips of one list, the field beside them, and the people menu under it.
 #[component]
 fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
@@ -509,6 +513,9 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
     );
     // The field's box, which the people menu floats under.
     let mut field_at = use_signal(|| None::<MountedRef>);
+    // The person right-clicked in the menu: it offers Remove from Suggestions in place of the
+    // people until that is picked or the menu is left.
+    let mut removing = use_signal(|| None::<String>);
     let read = page.read();
     let people = read.list(list).to_vec();
     let value = read.typed(list).to_owned();
@@ -517,6 +524,8 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
         _ => None,
     };
     let items = people_items(&read, list);
+    // A person no longer offered is not one to ask about.
+    let asked = removing().filter(|address| items.iter().any(|item| item.key == *address));
     // What is typed that is not an address says so first: mended, the field may still be the
     // empty To a send was refused for.
     let validity = match (read.misread(list), refused) {
@@ -587,6 +596,31 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 // every key the field types would race the text the field is editing.
                 let key = event.key().to_string();
                 let chosen = menu.filter(|_| menu_is_current(&page.peek(), list));
+                // Over Remove from Suggestions, Return does it and Escape goes back to the
+                // people; any other key is about the people again.
+                let asking = removing.peek().clone().filter(|_| menu.is_some());
+                if let Some(address) = asking {
+                    removing.set(None);
+                    if key == "Enter" {
+                        event.prevent_default();
+                        spawn(dismiss(page, list, address, mail_ui_kit::live::client()));
+                        return;
+                    }
+                    if key == "Escape" {
+                        event.stop_propagation();
+                        return;
+                    }
+                }
+                // Shift+Delete takes the highlighted person out of the suggestions.
+                if key == "Delete"
+                    && event.modifiers().shift()
+                    && let Some(active) = chosen
+                    && let Some(address) = suggested(&page.peek(), list, active)
+                {
+                    event.prevent_default();
+                    spawn(dismiss(page, list, address, mail_ui_kit::live::client()));
+                    return;
+                }
                 // Tab takes the highlighted person and goes on to the next field; the menu never
                 // stays behind over another one.
                 if key == "Tab"
@@ -656,6 +690,7 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
                 validity,
                 value,
                 oninput: move |value: String| {
+                    removing.set(None);
                     spawn(typed(page, list, value, mail_ui_kit::live::client()));
                 },
                 onblur: move |_| {
@@ -677,23 +712,55 @@ fn Recipients(page: Signal<Page>, list: List, refused: Option<u32>) -> Element {
             if let Some(active) = menu {
                 if !items.is_empty() {
                     // the UI kit's menu under the field, its cursor the field's: the field keeps the
-                    // keyboard and picks with the row it knows.
-                    Menu::<String> {
-                        placement: MenuPlacement::Popup,
-                        anchor: anchor_at(field_at()),
-                        items: menu_items("From your contacts", &items, false),
-                        onpick: move |key: String| pick_person(&mut page.write(), list, &key),
-                        onclose: move |()| {
-                            if matches!(page.peek().float, Float::People { list: open, .. } if open == list) {
-                                page.write().float = Float::Closed;
-                            }
-                        },
-                        active: MenuCursor::Controlled(Some(active.min(items.len().saturating_sub(1)))),
-                        on_active: move |to: Option<usize>| {
-                            if let Some(to) = to {
-                                page.write().float = Float::People { list, active: to };
-                            }
-                        },
+                    // keyboard and picks with the row it knows. After a right click on a person it
+                    // holds Remove from Suggestions alone.
+                    if let Some(address) = asked.clone() {
+                        Menu::<String> {
+                            placement: MenuPlacement::Popup,
+                            anchor: anchor_at(field_at()),
+                            items: menu_items(
+                                &address,
+                                &[MenuItem::icon(
+                                    REMOVE_KEY,
+                                    Icon::Trash,
+                                    copy::menus::REMOVE_SUGGESTION,
+                                )],
+                                false,
+                            ),
+                            onpick: move |_| {
+                                removing.set(None);
+                                spawn(dismiss(page, list, address.clone(), mail_ui_kit::live::client()));
+                            },
+                            onclose: move |()| removing.set(None),
+                            active: MenuCursor::Controlled(Some(0)),
+                        }
+                    } else {
+                        Menu::<String> {
+                            placement: MenuPlacement::Popup,
+                            anchor: anchor_at(field_at()),
+                            items: menu_items("From your contacts", &items, false),
+                            onpick: move |key: String| pick_person(&mut page.write(), list, &key),
+                            onclose: move |()| {
+                                // Closing to ask about one person is not closing the menu.
+                                if removing.peek().is_none()
+                                    && matches!(page.peek().float, Float::People { list: open, .. } if open == list)
+                                {
+                                    page.write().float = Float::Closed;
+                                }
+                            },
+                            // A right click on a person asks about removing them.
+                            on_release: move |press: Press| {
+                                if press.button == PointerButton::Secondary {
+                                    removing.set(suggested(&page.peek(), list, active));
+                                }
+                            },
+                            active: MenuCursor::Controlled(Some(active.min(items.len().saturating_sub(1)))),
+                            on_active: move |to: Option<usize>| {
+                                if let Some(to) = to {
+                                    page.write().float = Float::People { list, active: to };
+                                }
+                            },
+                        }
                     }
                 }
             }

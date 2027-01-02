@@ -11,14 +11,17 @@ use mail_auth::{Credential, Held, SecretText};
 use mail_backends::carddav::{CardDavFailure, Dav};
 use mail_backends::{Books, How, Login};
 use mail_core::Store;
+use mail_core::contacts::{merge, people};
 use mail_core::fixtures::{in_read, in_write, seed};
 use mail_core::runtime::RuntimeError;
 use mail_core::runtime::books;
 use mail_domain::id::account_id_from_uuid;
+use mail_domain::pim::vcard::Details;
 use mail_domain::{HttpAuth, Retry, Retryable};
 use mail_net::testing::tls::{header, read_request, reply, root, serve_tls};
 use mail_store::contact::{
-    self, AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Origin,
+    self, AddressBook, Card, CardId, Contact, Edit, Group, GroupId, Home, Origin, Source,
+    SourceKind,
 };
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -47,6 +50,10 @@ struct Server {
     auth: Vec<Option<String>>,
     /// The `If-Match` header of the request being answered.
     if_match: Option<String>,
+    /// The `If-None-Match` header of the request being answered.
+    if_none_match: Option<String>,
+    /// Every `DELETE`: its path and its `If-Match`.
+    deletes: Vec<(String, Option<String>)>,
     /// Every `PUT`: its path, its `If-Match`, its body.
     puts: Vec<(String, Option<String>, String)>,
     /// Answer every `PUT` `412`, as a server does whose card changed after the listing.
@@ -153,6 +160,7 @@ impl Server {
                 multistatus(&all)
             }
             ("PUT", path) => self.store_put(path, body),
+            ("DELETE", path) => self.store_delete(path),
             _ => status("404 Not Found", ""),
         }
     }
@@ -166,7 +174,10 @@ impl Server {
         if self.read_only {
             return status("403 Forbidden", "");
         }
-        if self.stale_on_put || (if_match.is_some() && if_match != current) {
+        if self.stale_on_put
+            || (if_match.is_some() && if_match != current)
+            || (self.if_none_match.is_some() && current.is_some())
+        {
             return status("412 Precondition Failed", "");
         }
         let etag = format!("\"{}\"", self.log.len() + 1);
@@ -177,6 +188,24 @@ impl Server {
             "HTTP/1.1 204 No Content\r\nETag: {etag}\r\nContent-Length: 0\r\n\
              Connection: close\r\n\r\n"
         )
+    }
+
+    /// A `DELETE` of a card, only of the etag it names.
+    fn store_delete(&mut self, path: &str) -> String {
+        let if_match = self.if_match.clone();
+        self.deletes.push((path.to_owned(), if_match.clone()));
+        let Some(current) = self.cards.get(path).map(|(etag, _)| etag.clone()) else {
+            return status("404 Not Found", "");
+        };
+        if self.read_only {
+            return status("403 Forbidden", "");
+        }
+        if if_match.is_some_and(|etag| etag != current) {
+            return status("412 Precondition Failed", "");
+        }
+        self.cards.remove(path);
+        self.log.push((path.to_owned(), false));
+        "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
     }
 
     /// Changes since the token in `body`, or everything for an empty one.
@@ -307,6 +336,7 @@ async fn serve(server: Shared) -> SocketAddr {
             let answer = {
                 let mut server = server.lock().unwrap();
                 server.if_match = header(head, "if-match");
+                server.if_none_match = header(head, "if-none-match");
                 server.answer(method, path, header(head, "authorization").as_deref(), body)
             };
             reply(&mut stream, answer.as_bytes()).await;
@@ -1312,4 +1342,221 @@ async fn an_edited_card_is_sent_over_the_servers_newer_one_not_over_the_one_edit
         body.contains("met at the society"),
         "the edit was lost:\n{body}"
     );
+}
+
+/// `store` set up to keep the book at `addr` in step, as adding a server does.
+async fn set_up(store: &Store, addr: SocketAddr) {
+    let url = base(addr, BOOK).to_string();
+    let source = Source {
+        id: "5a0d1c9e".to_owned(),
+        kind: SourceKind::Server {
+            url: url.clone(),
+            account: None,
+            login: Some("ada".to_owned()),
+        },
+        enabled: true,
+        ran_at: None,
+        done_at: None,
+        failure: None,
+        failures: 0,
+    };
+    let book = AddressBook {
+        url,
+        source: Some(source.id.clone()),
+        ..AddressBook::default()
+    };
+    in_write!(store, |write| {
+        contact::put_source(&mut write, &source).await.unwrap();
+        contact::put_book(&mut write, &book).await.unwrap();
+    });
+}
+
+async fn made(store: &Store, name: &str, address: &str) -> Card {
+    in_write!(store, |write| people::create(
+        &mut write,
+        &Details::of(name, address)
+    )
+    .await
+    .unwrap())
+}
+
+async fn synced(dav: &Dav, store: &Store, addr: SocketAddr) -> books::Synced {
+    books::sync(dav, store, book_at(addr, store).await)
+        .await
+        .unwrap()
+}
+
+/// What was on this computer before a book was set up stays on it: neither setting the book up,
+/// nor syncing it, nor editing or importing afterwards sends any of it.
+#[tokio::test]
+async fn setting_up_a_book_uploads_nothing_that_was_here_already() {
+    let server: Shared = Arc::default();
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    let old = made(&store, "Old", "old@example.test").await;
+    assert_eq!(old.home, Home::Local);
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    synced(&dav, &store, addr).await;
+
+    let mut details = people::details(&old);
+    details.note = "edited since".to_owned();
+    let file = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:From A File\r\n\
+                EMAIL:file@example.test\r\nEND:VCARD\r\n";
+    in_write!(store, |write| {
+        people::save(&mut write, &old.id, &details).await.unwrap();
+        mail_core::contacts::import(&mut write, file.as_bytes())
+            .await
+            .unwrap();
+    });
+    let done = synced(&dav, &store, addr).await;
+
+    assert_eq!(done.written, 0);
+    let server = server.lock().unwrap();
+    assert!(server.puts.is_empty(), "{:?}", server.puts);
+    assert!(server.cards.is_empty());
+}
+
+#[tokio::test]
+async fn a_contact_made_here_is_created_on_the_server_and_deleted_there() {
+    let server: Shared = Arc::default();
+    // By etags every listing is the whole book: a card not there yet must not be dropped.
+    server.lock().unwrap().no_sync = true;
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    let new = made(&store, "New", "new@example.test").await;
+    assert!(new.home.is_unsent());
+
+    let done = synced(&dav, &store, addr).await;
+    assert_eq!((done.written, done.unwritten.len()), (1, 0));
+    let held = card_of_id(&store, &new.id).await.expect("still here");
+    assert!(!held.home.is_edited());
+    assert_eq!(server.lock().unwrap().cards.len(), 1);
+    // The next sync finds the card it made, and sends nothing.
+    synced(&dav, &store, addr).await;
+    assert_eq!(server.lock().unwrap().puts.len(), 1);
+
+    in_write!(store, |write| people::forget(&mut write, &new.id)
+        .await
+        .unwrap());
+    let done = synced(&dav, &store, addr).await;
+    assert_eq!((done.written, done.unwritten.len()), (1, 0));
+    assert!(server.lock().unwrap().cards.is_empty());
+    assert!(server.lock().unwrap().deletes[0].1.is_some(), "If-Match");
+    assert_eq!(card_of_id(&store, &new.id).await, None);
+}
+
+#[tokio::test]
+async fn a_merge_reaches_the_server_as_one_update_and_a_delete_and_can_be_undone() {
+    let server: Shared = Arc::default();
+    {
+        let mut server = server.lock().unwrap();
+        server.put(
+            "a",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:a\r\nFN:Ada\r\nEMAIL:ada@example.test\r\n\
+             END:VCARD\r\n",
+        );
+        server.put(
+            "b",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:b\r\nFN:Ada K\r\nEMAIL:ada@example.test\r\n\
+             TEL:2\r\nURL:https://example.test\r\nEND:VCARD\r\n",
+        );
+    }
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    synced(&dav, &store, addr).await;
+    let id = |name: &str| CardId(base(addr, &format!("{BOOK}{name}.vcf")).to_string());
+
+    let done = in_write!(store, |write| merge::merge(&mut write, &[id("a"), id("b")])
+        .await
+        .unwrap());
+    assert!(
+        server.lock().unwrap().puts.is_empty(),
+        "nothing before a sync"
+    );
+    let sync = synced(&dav, &store, addr).await;
+    assert_eq!((sync.written, sync.unwritten.len()), (2, 0));
+    {
+        let server = server.lock().unwrap();
+        assert_eq!(server.cards.len(), 1);
+        let (_, kept) = &server.cards[&format!("{BOOK}a.vcf")];
+        for said in [
+            "ada@example.test",
+            "TEL",
+            "URL:https://example.test",
+            "Ada K",
+        ] {
+            assert!(kept.contains(said), "{said:?} missing from {kept}");
+        }
+        assert!(!kept.contains("X-MAILO"), "{kept}");
+    }
+
+    in_write!(store, |write| merge::unmerge(&mut write, &done)
+        .await
+        .unwrap());
+    let sync = synced(&dav, &store, addr).await;
+    assert_eq!(sync.unwritten.len(), 0);
+    let server = server.lock().unwrap();
+    assert_eq!(server.cards.len(), 2, "{:?}", server.cards);
+    let (_, first) = &server.cards[&format!("{BOOK}a.vcf")];
+    assert!(!first.contains("https://example.test"), "{first}");
+    assert!(server.cards[&format!("{BOOK}b.vcf")].1.contains("Ada K"));
+}
+
+#[tokio::test]
+async fn undoing_a_merge_keeps_what_the_server_changed_since() {
+    let server: Shared = Arc::default();
+    {
+        let mut server = server.lock().unwrap();
+        server.put(
+            "a",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:a\r\nFN:Ada\r\nEMAIL:ada@example.test\r\n\
+             END:VCARD\r\n",
+        );
+        server.put(
+            "b",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:b\r\nFN:Ada K\r\nEMAIL:ada@example.test\r\n\
+             TEL:2\r\nURL:https://example.test\r\nEND:VCARD\r\n",
+        );
+    }
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    synced(&dav, &store, addr).await;
+    let id = |name: &str| CardId(base(addr, &format!("{BOOK}{name}.vcf")).to_string());
+    let done = in_write!(store, |write| merge::merge(&mut write, &[id("a"), id("b")])
+        .await
+        .unwrap());
+    synced(&dav, &store, addr).await;
+
+    // Another device adds a number, which a sync brings in, and then a nickname, which none
+    // has yet.
+    let added = |line: &str| {
+        let mut server = server.lock().unwrap();
+        let (_, kept) = &server.cards[&format!("{BOOK}a.vcf")];
+        let changed = kept.replace("END:VCARD", &format!("{line}\r\nEND:VCARD"));
+        server.put("a", &changed);
+    };
+    added("TEL:9");
+    synced(&dav, &store, addr).await;
+    added("NICKNAME:Countess");
+
+    in_write!(store, |write| merge::unmerge(&mut write, &done)
+        .await
+        .unwrap());
+    let sync = synced(&dav, &store, addr).await;
+    assert_eq!(sync.unwritten.len(), 0);
+    let server = server.lock().unwrap();
+    let (_, first) = &server.cards[&format!("{BOOK}a.vcf")];
+    for said in ["TEL:9", "NICKNAME:Countess"] {
+        assert!(first.contains(said), "{said:?} was undone too: {first}");
+    }
+    for brought in ["TEL:2", "https://example.test", "X-MAILO"] {
+        assert!(!first.contains(brought), "{brought:?} left in {first}");
+    }
 }

@@ -46,7 +46,9 @@ async fn as_version_21_left_it(write: &mut crate::Write) {
          DROP INDEX message_heard; \
          DROP TABLE junk_sender; DROP TABLE junk_judged; \
          ALTER TABLE draft DROP COLUMN failure_said; \
-         ALTER TABLE thread DROP COLUMN snooze_said;",
+         ALTER TABLE thread DROP COLUMN snooze_said; \
+         DROP TABLE card_gone; ALTER TABLE card DROP COLUMN unsent; \
+         ALTER TABLE contact DROP COLUMN dismissed_at;",
     )
     .execute(write.connection())
     .await
@@ -99,7 +101,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 25);
+    assert_eq!(migrate::MIGRATIONS.len(), 26);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();

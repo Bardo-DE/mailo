@@ -164,6 +164,10 @@ First public release.
 
 - Local address book with vCard import and export, kept in step with Google, Microsoft or any
   CardDAV server, set up in Settings.
+- Import contacts from vCard files or the CSV that Google Contacts and Outlook export, and merge
+  duplicate cards, with Undo.
+- Contacts you make reach the CardDAV address book you set up; ones already on this computer stay
+  on it. A mistyped address can be removed from the suggestions.
 - Calendar invitations are shown in the reader, answered on request with an iTIP reply, and saved
   as `.ics`. There is no CalDAV sync.
 

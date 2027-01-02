@@ -6,7 +6,8 @@
 //! this reads the words and says the result.
 
 use mail_core::Mail;
-use mail_core::contacts::{self, BookSync, How, Synced};
+use mail_core::contacts::merge::MergeError;
+use mail_core::contacts::{self, BookSync, ContactError, How, Synced};
 use mail_core::error::CoreError;
 use mail_os::said::contacts::imported;
 use std::path::PathBuf;
@@ -26,9 +27,14 @@ pub struct Contacts {
 pub enum ContactsCommand {
     /// Add or rename a contact
     Add { address: String, name: Vec<String> },
-    /// Remove a contact
+    /// Stop suggesting an address, until it is written to again; a contact's card stays
     Remove { address: String },
-    /// Read a .vcf file into the book: vCard 2.1, 3.0 or 4.0, as phones and webmail export them
+    /// Make the cards listing these addresses one, keeping what each says
+    Merge {
+        #[arg(num_args = 2.., required = true)]
+        addresses: Vec<String>,
+    },
+    /// Read contacts into the book: a .vcf file, or the CSV Google Contacts or Outlook exports
     Import { path: PathBuf },
     /// Write the book as vCard 4.0, to standard output when no file is named
     Export { path: Option<PathBuf> },
@@ -75,9 +81,32 @@ pub async fn run(mail: &Mail, command: &Contacts) -> Result<String, CoreError> {
         }
         ContactsCommand::Remove { address } => {
             let mut write = store.write().await?;
-            contacts::remove(&mut write, address).await?;
+            contacts::dismiss(&mut write, address).await?;
             write.commit().await?;
-            Ok(format!("removed {address}\n"))
+            Ok(format!(
+                "{address} is no longer suggested, until you write to it again\n"
+            ))
+        }
+        ContactsCommand::Merge { addresses } => {
+            let mut write = store.write().await?;
+            let mut ids = Vec::new();
+            for address in addresses {
+                let card = contacts::card_of(&mut write, address)
+                    .await?
+                    .ok_or_else(|| ContactError::NoContact(address.clone()))?;
+                ids.push(card.id);
+            }
+            let done =
+                contacts::merge::merge(&mut write, &ids)
+                    .await
+                    .map_err(|error| match error {
+                        MergeError::Fewer => ContactError::OneCard.into(),
+                        MergeError::Gone => ContactError::NoContact(addresses.join(" ")).into(),
+                        MergeError::ReadOnly { name } => ContactError::ReadOnlyCard(name).into(),
+                        MergeError::Core(error) => error,
+                    })?;
+            write.commit().await?;
+            Ok(format!("merged into {}\n", done.card.name))
         }
         ContactsCommand::Import { path } => {
             let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
@@ -143,7 +172,7 @@ fn book_synced(book: &BookSync) -> String {
         book.done.removed
     );
     if book.done.written > 0 {
-        putln!(out, "  {} edited groups written back", book.done.written);
+        putln!(out, "  {} changes written back", book.done.written);
     }
     for unwritten in &book.done.unwritten {
         putln!(
@@ -208,6 +237,12 @@ mod tests {
                 }),
             ),
             (
+                "merge ada@example.test grace@example.test",
+                verb(ContactsCommand::Merge {
+                    addresses: words("ada@example.test grace@example.test"),
+                }),
+            ),
+            (
                 "import cards.vcf",
                 verb(ContactsCommand::Import {
                     path: "cards.vcf".into(),
@@ -243,6 +278,7 @@ mod tests {
             "add",
             "remove",
             "import",
+            "merge ada@example.test",
             "sync --user",
             "sync a b",
             "sync --bogus",
@@ -259,18 +295,26 @@ mod tests {
             groups: 0,
             people: 2,
             empty: 1,
+            added: 1,
+            updated: 0,
+            skipped: 1,
         });
         assert!(
             said.starts_with("Imported 1 address from 2 cards"),
             "{said}"
         );
         assert!(said.contains("1 card had no email address"), "{said}");
+        assert!(said.contains("Added 1 contact"), "{said}");
+        assert!(said.contains("Skipped 1"), "{said}");
         let said = imported(&Imported {
             cards: 2,
             addresses: 1,
             groups: 1,
             people: 1,
             empty: 0,
+            added: 1,
+            updated: 0,
+            skipped: 0,
         });
         assert!(said.contains("Imported 1 group"), "{said}");
         assert_eq!(
@@ -280,6 +324,9 @@ mod tests {
                 groups: 0,
                 people: 0,
                 empty: 0,
+                added: 0,
+                updated: 0,
+                skipped: 0,
             }),
             "No contacts were found in the file\n"
         );

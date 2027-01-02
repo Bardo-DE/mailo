@@ -177,11 +177,6 @@ pub fn flagged(hue: mail_domain::Hue) -> String {
     format!("Flagged {}", super::menus::hue(hue))
 }
 
-/// The contact editor's Save, for the person it names.
-pub fn save_contact(address: &str) -> String {
-    format!("Save the Name for {address}")
-}
-
 /// Remove, beside a sender the person said is fine.
 pub fn warn_about_again(sender: &str) -> String {
     format!("Warn About {sender} Again")

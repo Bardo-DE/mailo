@@ -1,13 +1,11 @@
 //! A person named in the reader's header — the sender, and each of whom it went to. A click on
 //! their name opens their card, and a right click the same list at the pointer: what can be done
-//! with them (`mail_ui_kit::person`, the list ⌘K's person offers), and Edit Contact…, whose
-//! popover hangs from the name. It holds the one thing a person writes into the book by hand,
-//! the name; Return or Save keeps it ([`book::name`]), and the entry is then the user's, so mail
-//! never renames it. Escape or a click outside leaves the book as it was.
+//! with them (`mail_ui_kit::person`, the list ⌘K's person offers). Edit Contact… there opens
+//! their card in Settings › Contacts, the one place a person's details are kept, or a new card's
+//! page filled in when they have none.
 
 use crate::reader::{css, pressed};
 use dioxus::prelude::*;
-use mail_core::client::Client;
 use mail_domain::Address;
 use mail_ui_kit::style as shared;
 use ui_components::base::geometry::placement::{Align, Side};
@@ -19,9 +17,7 @@ use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-use mail_ui_kit::book;
-use mail_ui_kit::menu::{MenuItem, MenuKey, anchor_at, menu_key};
-use mail_ui_kit::motion::{Follow, tell};
+use mail_ui_kit::menu::{MenuItem, anchor_at};
 use mail_ui_kit::person::{Act, Person};
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::copy;
@@ -29,146 +25,37 @@ use ui_components::components::content::avatar::{
     AvatarFace, AvatarShape, AvatarSize, AvatarTone, person_hue,
 };
 
-/// The name the field starts with: the book's, else the one the mail gave.
-pub async fn starting_name(client: &Client, address: &str, in_mail: &str) -> String {
-    client
-        .stored()
-        .contact(address)
-        .await
-        // A book that cannot be read has no name for them: the mail's is used.
-        .ok()
-        .flatten()
-        .and_then(|contact| contact.name)
-        .unwrap_or_else(|| in_mail.to_owned())
-}
-
-/// Keep `typed` as `address`'s name, saying only a failure, then close.
-fn keep(address: &str, typed: &str, on_close: EventHandler<()>) {
-    let (address, typed) = (address.to_owned(), typed.to_owned());
-    spawn(async move {
-        let client = mail_ui_kit::live::client();
-        if let Err(why) = book::name(&client, &address, &typed).await {
-            tell(why, Follow::Nothing);
-        }
-        on_close.call(());
-    });
-}
-
-/// The editor for `address`, hung from `anchor`; `in_mail` is the name the message gave. Drawn
-/// once the name it starts with is read.
-#[component]
-pub fn ContactEditor(
-    address: String,
-    in_mail: String,
-    anchor: Option<MountedRef>,
-    on_close: EventHandler<()>,
-) -> Element {
-    let starting = use_resource({
-        let address = address.clone();
-        move || {
-            let (address, in_mail) = (address.clone(), in_mail.clone());
-            let client = mail_ui_kit::live::client();
-            async move { starting_name(&client, &address, &in_mail).await }
-        }
-    });
-    let Some(start) = starting.read().clone() else {
-        return rsx! {};
-    };
-    rsx! { ContactForm { address, start, anchor, on_close } }
-}
-
-/// [`ContactEditor`] once the name it starts with is read.
-#[component]
-fn ContactForm(
-    address: String,
-    start: String,
-    anchor: Option<MountedRef>,
-    on_close: EventHandler<()>,
-) -> Element {
-    let mut typed = use_signal(|| start.clone());
-    let on_enter = address.clone();
-    rsx! {
-        Popover {
-            anchor: anchor_at(anchor),
-            placement: Placement::new(Side::Bottom, Align::Start),
-            gap: Px(4.0),
-            arrow: false,
-            onclose: move |()| on_close.call(()),
-            div {
-                class: shared::popover_form,
-    "data-ask": "contact",
-                onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
-                    // Return that takes an input method's candidate keeps nothing yet.
-                    _ if event.is_composing() => {}
-                    Some(MenuKey::Enter) => {
-                        event.prevent_default();
-                        keep(&on_enter, &typed.peek(), on_close);
-                    }
-                    Some(MenuKey::Escape) => {
-                        event.stop_propagation();
-                        on_close.call(());
-                    }
-                    _ => {}
-                },
-                Label { text: address.clone(), role: LabelRole::Secondary, style: LabelStyle::Footnote }
-                TextField {
-                    label: copy::fields::NAME.to_owned(),
-                    placeholder: copy::fields::NAME.to_owned(),
-                    value: typed(),
-                    focus: FieldFocus::OnMount,
-                    oninput: move |value: String| typed.set(value),
-                }
-                Button {
-                    label: copy::controls::SAVE,
-                    common: Common { aria_label: Some(copy::aria::save_contact(&address)), ..Common::default() },
-                    onclick: on_primary({
-                        let address = address.clone();
-                        move || keep(&address, &typed.peek(), on_close)
-                    }),
-                }
-            }
-        }
-    }
-}
-
-/// Where a person's name is: at rest, its card open under it, its menu open at the pointer, or
-/// its editor open.
+/// Where a person's name is: at rest, its card open under it, or its menu open at the pointer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Asked {
     Resting,
     Card,
     Menu(Rect),
-    Editing,
 }
 
-/// The key of Edit Contact…, the one row a name offers past the shared list.
+/// The key of Edit Contact….
 const EDIT: &str = "edit-contact";
 
 /// What a name offers, in its card and its menu: [`mail_ui_kit::person::rows`], with Edit
-/// Contact… after the card's row.
+/// Contact… ([`mail_ui_kit::person::edit_card`]) in the card's row.
 fn offered(
     person: &Person,
-    has_card: bool,
     shell: Option<&mail_ui_kit::view::Shell>,
     space: Option<&mail_ui_kit::space::Mail>,
 ) -> Vec<MenuItem> {
-    let mut rows = mail_ui_kit::person::rows(person, has_card, shell, space);
-    let card = rows
-        .iter()
-        .position(|row| row.key == Act::Card.key())
-        .map_or(rows.len(), |at| at + 1);
-    rows.insert(
-        card,
-        MenuItem::icon(EDIT, Icon::Pen, copy::menus::EDIT_CONTACT),
-    );
-    rows
+    mail_ui_kit::person::rows(person, false, shell, space)
+        .into_iter()
+        .map(|row| match Act::of_key(&row.key) {
+            Some(Act::Card) => MenuItem::icon(EDIT, Icon::Pen, copy::menus::EDIT_CONTACT),
+            Some(Act::Write | Act::Copy | Act::Search | Act::MailWith | Act::Vip) | None => row,
+        })
+        .collect()
 }
 
 /// A person's name in the reader's header: the sender's in the headline type, a recipient's
 /// (`quiet`) in the body's, and the VIP mark after it when they are one. A click opens their
 /// card under it — who they are, then what can be done with them, the list ⌘K's person offers —
-/// and a right click the same list at the pointer. Edit Contact… opens [`ContactEditor`] hung
-/// from the name. The acts that need the window (writing, a search, the VIP mark) are there
+/// and a right click the same list at the pointer. The acts that need the window (writing, a search, the VIP mark) are there
 /// where the reader says where its shell is ([`mail_ui_kit::vip::Marking`]).
 #[component]
 pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
@@ -177,33 +64,10 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
     let marking = try_use_context::<mail_ui_kit::vip::Marking>();
     let vip = marking.is_some_and(|marking| marking.shell.read().vips.includes(&person.address));
     let open = !matches!(asked(), Asked::Resting);
-    // Whether the book has a card for them, read while the card or menu is open. A window with no
-    // client (a lone component in a test) knows no cards.
-    let carded = use_resource({
-        let address = person.address.clone();
-        move || {
-            let client = mail_ui_kit::live::try_client();
-            if client.is_some() {
-                let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
-            }
-            let open = !matches!(asked(), Asked::Resting);
-            let address = address.clone();
-            async move {
-                match (open, client) {
-                    (true, Some(client)) => mail_ui_kit::book::card_of(&client, &address)
-                        .await
-                        .is_some(),
-                    _ => false,
-                }
-            }
-        }
-    });
-    let has_card = (*carded.read()).unwrap_or(false);
     let spaces = try_use_context::<mail_ui_kit::space::Handle>();
     let items = if open {
         offered(
             &person,
-            has_card,
             marking.map(|marking| marking.shell.read().clone()).as_ref(),
             spaces
                 .map(|handle| handle.spaces().read().current().payload.clone())
@@ -215,11 +79,12 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
     let on_pick = {
         let person = person.clone();
         move |key: String| {
+            asked.set(Asked::Resting);
             if key == EDIT {
-                asked.set(Asked::Editing);
+                let (address, name) = (person.address.clone(), person.name.clone());
+                spawn(async move { mail_ui_kit::person::edit_card(&address, &name).await });
                 return;
             }
-            asked.set(Asked::Resting);
             let Some(act) = Act::of_key(&key) else {
                 return;
             };
@@ -295,14 +160,6 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
                             asked.set(Asked::Resting);
                         }
                     },
-                }
-            },
-            Asked::Editing => rsx! {
-                ContactEditor {
-                    address: person.address.clone(),
-                    in_mail: person.name.clone(),
-                    anchor: at(),
-                    on_close: move |()| asked.set(Asked::Resting),
                 }
             },
         }

@@ -72,8 +72,17 @@
 
 ## Contacts and calendar
 
-- Contacts: a local address book, vCard import and export, and sync with Google, Microsoft and any
-  CardDAV server.
+- Contacts: a local address book, import from vCard or from the CSV Google Contacts and Outlook
+  export, vCard export, and sync with Google, Microsoft and any CardDAV server. Google and
+  Microsoft accounts' contacts are only read.
+- A contact you make (New Contact, a new card saved from Edit Contact… on a sender,
+  `mailo contacts add` with a name) goes to the CardDAV address book set up first, at its next sync; without one it stays on this
+  computer, as do contacts imported or made before. Deleting or editing a synced card reaches its
+  server the same way.
+- Merge cards of one person from Settings › Contacts: nothing a card said is dropped, and Undo
+  takes the merge back.
+- A recipient suggestion can be removed (Shift+Delete, or a right click); it returns once you write
+  to that address again.
 - Calendar invitations in mail: shown in the reader, answered on request with an iTIP `REPLY`,
   saved as `.ics`, added to a calendar, and countered with a proposed new time (`COUNTER`).
   Add to Calendar goes to EventKit on a Mac and to the default calendar application elsewhere; an

@@ -323,8 +323,10 @@ pub enum SpacesPage {
 pub enum ContactsPage {
     List,
     Person(mail_core::client::contacts::CardId),
-    /// A new card, before there is one: it is added by its page's Add Contact.
-    NewPerson,
+    /// A new card, before there is one: it is added by its page's Add Contact. The page starts
+    /// filled in with these: nothing from New Contact, a sender's name and address from Edit
+    /// Contact….
+    NewPerson(mail_core::client::contacts::people::Details),
     Group(mail_core::client::contacts::GroupId),
     /// The address books added on their own.
     Books,

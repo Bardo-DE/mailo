@@ -1,46 +1,23 @@
-//! A person edited from their name in mail: the name the field starts with, and the whole way
-//! from a right click on the sender's name to the book holding what was typed.
+//! A person's name in the reader's header: what a click and a right click on it offer, and what
+//! Edit Contact… there asks for.
 
 use std::sync::Arc;
 
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
+use mail_core::client::contacts::people::Details;
 use mail_core::client::testing::Store;
 use ui_components::prelude::*;
 
-use crate::reader::sender::{PersonName, starting_name};
+use crate::reader::sender::PersonName;
 use crate::ui::fixtures::{
-    Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click, settle_until,
-    type_into,
+    Seen, click, dispatching, drain_seen, pick_named, rebuild_into, right_click,
 };
-use crate::ui::settings_tests::contacts::{ADDED, HEARD, the_book};
+use crate::ui::settings_tests::contacts::{HEARD, the_book};
 use mail_ui_kit::person::Person;
 use mail_ui_model::copy;
 
-#[tokio::test]
-async fn the_field_starts_with_the_books_name_else_the_one_the_mail_gave() {
-    let (store, _dir) = the_book().await;
-    let client = crate::ui::fixtures::client(&store);
-    let kept = client
-        .stored()
-        .contact(ADDED)
-        .await
-        .unwrap()
-        .and_then(|contact| contact.name);
-    assert_eq!(
-        starting_name(&client, ADDED, "Someone Else").await,
-        kept.unwrap_or_else(|| "Someone Else".to_owned()),
-        "the book's name is not the one offered"
-    );
-    assert_eq!(
-        starting_name(&client, "nobody@example.test", "Nobody").await,
-        "Nobody",
-        "a stranger's name is not the mail's"
-    );
-}
-
-/// A sender's name, inside a the UI kit root as the reader has it: the menu and the editor float in
-/// its overlay.
+/// A sender's name, inside a the UI kit root as the reader has it: the menu floats in its overlay.
 #[component]
 fn Named() -> Element {
     rsx! {
@@ -65,51 +42,42 @@ async fn settled(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     seen.merge(drain_seen(dom))
 }
 
+/// Edit Contact… on someone with no card asks for a new card's page filled in with their name
+/// and address, and makes nothing ([`crate::ui::settings_tests::contacts_page`] has what that
+/// page then does).
 #[tokio::test]
-async fn edit_contact_from_the_senders_name_keeps_the_typed_name_in_the_book() {
+async fn edit_contact_from_the_senders_name_asks_for_their_page_and_makes_nothing() {
+    use crate::ui::settings_tests::window::Asked;
+    use mail_ui_kit::settings_at::{SettingsAt, SettingsWindows};
     dispatching();
     let (store, _dir): (Arc<Store>, _) = the_book().await;
     let client = crate::ui::fixtures::client(&store);
-    let mut dom = VirtualDom::new(Named).with_root_context(client.clone());
+    let asked = Arc::new(Asked::default());
+    let mut dom = VirtualDom::new(Named)
+        .with_root_context(client.clone())
+        .with_root_context(SettingsWindows(asked.clone()));
     let seen = rebuild_into(&mut dom);
     let seen = settled(&mut dom, seen).await;
 
     let opened = right_click(&mut dom, seen.all("class", "person-name")[0]);
     let opened = settled(&mut dom, opened).await;
     let editing = pick_named(&mut dom, &opened, copy::menus::EDIT_CONTACT).await;
-    let editing = settled(&mut dom, editing).await;
-    let page = dioxus_ssr::render(&dom);
-    assert!(page.contains("data-ask=\"contact\""), "no editor: {page}");
-
-    type_into(
+    let mut seen = settled(&mut dom, editing).await;
+    // Asked from a task, however long the store takes over it.
+    crate::ui::fixtures::settle_until_read(
         &mut dom,
-        editing.one("aria-label", copy::fields::NAME),
-        "Dana Whitfield",
-    );
-    click(
-        &mut dom,
-        editing.one("aria-label", &copy::aria::save_contact(HEARD)),
-    );
-    // Closed once the name is written, however long the store takes over it.
-    settle_until(
-        &mut dom,
-        &mut Seen::default(),
+        &mut seen,
         std::time::Duration::from_millis(20),
         crate::ui::fixtures::WAIT_BOUND,
-        |dom| !dioxus_ssr::render(dom).contains("data-ask=\"contact\""),
+        async |_| !asked.asks().is_empty(),
     )
     .await;
-    let kept = client
-        .stored()
-        .contact(HEARD)
-        .await
-        .unwrap()
-        .and_then(|contact| contact.name);
     assert_eq!(
-        kept.as_deref(),
-        Some("Dana Whitfield"),
-        "the name was not kept"
+        asked.asks(),
+        [Some(SettingsAt::NewCard(Details::of("Dana Okafor", HEARD)))],
+        "the book's name over the one the reader was given"
     );
+    assert_eq!(client.stored().card_of(HEARD).await.unwrap(), None);
 }
 
 /// A click on a name opens their card: their address, then what can be done with them, Edit

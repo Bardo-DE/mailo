@@ -22,7 +22,7 @@ use mail_backends::{Books, Login};
 use mail_domain::providers::Contacts;
 use mail_domain::{AccountId, AuthPlan, HttpAuth, Retry, Retryable};
 use mail_logic::accounts::Configured;
-use mail_store::contact::{self, AddressBook, Card, CardId, Failure, Home, Origin};
+use mail_store::contact::{self, AddressBook, Failure, Home};
 use mail_store::contact::{GroupId, Source, SourceKind};
 use mail_store::{Store, Write};
 use std::sync::Arc;
@@ -380,35 +380,8 @@ fn origin(url: &str) -> String {
 /// Every card and group of the book at `url`, made a card made here, and its addresses the
 /// person's own entries.
 async fn keep_contacts(write: &mut Write, url: &str) -> Result<(), CoreError> {
-    let from = Origin::Book(origin(url));
     for card in contact::cards_in_book(write, url).await? {
-        let uid = card
-            .uid
-            .clone()
-            .unwrap_or_else(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()));
-        // A card made here under the same `UID` is left as it is.
-        let id = match contact::card(write, &CardId::local(&uid)).await? {
-            Some(_) => CardId::local(&format!("urn:uuid:{}", uuid::Uuid::new_v4())),
-            None => CardId::local(&uid),
-        };
-        contact::remove_card(write, &card.id).await?;
-        for address in &card.addresses {
-            let held = contact::get(write, address).await?;
-            if held.is_some_and(|held| held.origin == from) {
-                contact::put(write, address, None, &Origin::Manual).await?;
-            }
-        }
-        contact::put_card(
-            write,
-            &Card {
-                id,
-                uid: Some(uid),
-                etag: None,
-                home: Home::Local,
-                ..card
-            },
-        )
-        .await?;
+        books::make_local(write, url, card).await?;
     }
     for group in contact::groups(write).await? {
         if group.home.book() != Some(url) {
@@ -436,6 +409,12 @@ async fn keep_contacts(write: &mut Write, url: &str) -> Result<(), CoreError> {
 
 /// Every card and group of the book at `url` gone, and the addresses only it listed let go of.
 async fn discard(write: &mut Write, url: &str) -> Result<(), CoreError> {
+    // A card the server never had was made here, and removing the server's contacts keeps it.
+    for card in contact::cards_in_book(write, url).await? {
+        if card.home.is_unsent() {
+            books::make_local(write, url, card).await?;
+        }
+    }
     let mut hrefs: Vec<String> = contact::cards_in_book(write, url)
         .await?
         .into_iter()

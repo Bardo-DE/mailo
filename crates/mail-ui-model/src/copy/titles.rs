@@ -143,3 +143,6 @@ pub const SIGNATURE_USED: &str = "Start messages with";
 
 /// The question before History is cleared.
 pub const CLEAR_HISTORY: &str = "Clear History?";
+
+/// The file dialog's name for the files contacts are imported from.
+pub const CONTACT_FILES: &str = "Contacts";

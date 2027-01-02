@@ -9,7 +9,12 @@
 //! the card as it is, so what the page does not show stays on the card, and a synced card goes
 //! back to its address book on the next sync. A field left empty at the end of a list is how a
 //! person adds one more address or number. Delete Contact… asks first, and is there only for a
-//! card made here: a synced card is its address book's to delete.
+//! card made here or one whose address book can be written to: a card of a book only read is that
+//! book's to delete.
+//!
+//! Merge Contacts… in that button's menu turns the rows into ones to choose from, and Merge makes
+//! the chosen cards one, with Undo in the toast; Merge Duplicates… offers the same, already
+//! chosen, when cards share an address.
 //!
 //! A group's page is written as it is used: its name when the field is left or on Return, a
 //! member added from the field under the members, one taken out by its row's Remove. Every
@@ -42,6 +47,7 @@ use mail_ui_kit::book;
 use mail_ui_kit::debounce::use_debounced_text;
 use mail_ui_kit::escape::clear_on_escape;
 use mail_ui_kit::key_list::KeyList;
+use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::pick::{Ask, choose, file_name};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::view::{ContactsPage, Shell};
@@ -63,7 +69,7 @@ fn row_id(page: &ContactsPage) -> Option<String> {
     match page {
         ContactsPage::List => None,
         ContactsPage::Person(id) => Some(format!("contacts-pane-card-{}", key_of(&id.0))),
-        ContactsPage::NewPerson => Some(NEW_BUTTON.to_owned()),
+        ContactsPage::NewPerson(_) => Some(NEW_BUTTON.to_owned()),
         ContactsPage::Group(id) => Some(format!("contacts-pane-group-{}", key_of(&id.0))),
         ContactsPage::Books => Some(BOOKS_ROW.to_owned()),
     }
@@ -138,14 +144,14 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
             let name = match &top {
                 ContactsPage::Person(id) => book::card(&client, id).await.map(|card| card.name),
                 ContactsPage::Group(id) => book::group(&client, id).await.map(|group| group.name),
-                ContactsPage::List | ContactsPage::NewPerson | ContactsPage::Books => None,
+                ContactsPage::List | ContactsPage::NewPerson(_) | ContactsPage::Books => None,
             };
             (top, name)
         }
     });
     let title = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => copy::titles::CONTACTS.to_owned(),
-        ContactsPage::NewPerson => copy::titles::NEW_CONTACT.to_owned(),
+        ContactsPage::NewPerson(_) => copy::titles::NEW_CONTACT.to_owned(),
         ContactsPage::Books => copy::titles::ADDRESS_BOOKS.to_owned(),
         ContactsPage::Person(_) | ContactsPage::Group(_) => named
             .read()
@@ -158,7 +164,11 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
     let page = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => rsx! { ContactList { shell, edits, made } },
         ContactsPage::Person(id) => rsx! { CardPage { key: "{id}", shell, edits, id: Some(id) } },
-        ContactsPage::NewPerson => rsx! { CardPage { shell, edits, id: None } },
+        // Keyed by what it starts with: asked for another person, it is another page.
+        ContactsPage::NewPerson(prefill) => {
+            let key = format!("new-{}-{}", prefill.name, prefill.emails.join(","));
+            rsx! { CardPage { key: "{key}", shell, edits, id: None, prefill } }
+        }
         ContactsPage::Group(id) => rsx! { GroupPage { key: "{id}", shell, edits, made, id } },
         ContactsPage::Books => rsx! { BooksPage { edits } },
     });
@@ -180,6 +190,8 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
 #[component]
 fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) -> Element {
     let mut filter = use_signal(String::new);
+    // The cards chosen to be merged, while they are being chosen.
+    let mut chosen = use_signal(|| None::<Vec<CardId>>);
     // The store is asked once the box has been still, not once per keystroke; a write
     // elsewhere on the pane (`edits`) lists again.
     let quiet = use_debounced_text(filter);
@@ -201,23 +213,31 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                 };
                 cards.push((card, photo));
             }
-            (text, cards, book::every_group(&client).await)
+            let same = book::duplicates(&client).await;
+            (text, cards, book::every_group(&client).await, same)
         }
     });
     // Nothing is listed, and nothing said to be missing, until the first read is in.
     let read = found.read().clone();
     let no_people = read
         .as_ref()
-        .filter(|(_, cards, _)| cards.is_empty())
-        .map(|(text, _, _)| match text.trim().is_empty() {
+        .filter(|(_, cards, _, _)| cards.is_empty())
+        .map(|(text, _, _, _)| match text.trim().is_empty() {
             true => copy::empty::NO_CONTACTS,
             false => copy::empty::NO_RESULTS,
         });
     // An unread book lists nobody.
-    let (_, cards, every_group) = read.unwrap_or_default();
-    let people_pages: Vec<ContactsPage> = cards
+    let (_, cards, every_group, same) = read.unwrap_or_default();
+    // The first set of cards sharing an address, which the offer to merge starts with.
+    let shared: Option<Vec<CardId>> = same
+        .first()
+        .map(|set| set.iter().map(|card| card.id.clone()).collect());
+    let merging = chosen();
+    let picked = merging.clone();
+    let listed: Vec<CardId> = cards.iter().map(|(card, _)| card.id.clone()).collect();
+    let people_pages: Vec<ContactsPage> = listed
         .iter()
-        .map(|(card, _)| ContactsPage::Person(card.id.clone()))
+        .map(|id| ContactsPage::Person(id.clone()))
         .collect();
     let group_pages: Vec<ContactsPage> = every_group
         .iter()
@@ -230,6 +250,13 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
             let id = row_id(&page).unwrap_or_default();
             let name = card.name.clone();
             let address = card.addresses.first().cloned();
+            let accessory = match &picked {
+                None => Accessory::Chevron,
+                Some(picked) if picked.contains(&card.id) => Accessory::Check(Check::On),
+                Some(_) => Accessory::Check(Check::Off),
+            };
+            let this = card.id.clone();
+            let choosing = picked.is_some();
             ListItem::row(
                 id.clone(),
                 name.clone(),
@@ -238,9 +265,12 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                         leading: face(&card, photo, AvatarSize::Size28),
                         title: name.clone(),
                         detail: address.filter(|a| *a != name).map(TextLine::from),
-                        accessory: Accessory::Chevron,
+                        accessory,
                         size: RowSize::Settings,
-                        onclick: move |_| push(shell, page.clone()),
+                        onclick: move |_| match choosing {
+                            true => toggle(chosen, &this),
+                            false => push(shell, page.clone()),
+                        },
                         common: Common {
                             id: Some(id),
                             aria_label: Some(copy::aria::details_for(&name)),
@@ -313,7 +343,7 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                     },
                     common: Common { id: Some("contacts-pane-find".to_owned()), ..Common::default() },
                 }
-                Add { shell, edits, made }
+                Add { shell, edits, made, chosen }
             }
             FormSection {
                 KeyList {
@@ -322,12 +352,60 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
                     onpick: move |_| push(shell, ContactsPage::Books),
                 }
             }
+            if let Some(picked) = merging.clone() {
+                div { class: css::acct_actions,
+                    Button {
+                        label: copy::controls::MERGE,
+                        availability: if picked.len() > 1 { Availability::Enabled } else { Availability::Disabled },
+                        onclick: on_primary(move || merge(edits, chosen)),
+                        common: Common { id: Some("contacts-pane-merge".to_owned()), ..Common::default() },
+                    }
+                    Button {
+                        label: copy::controls::CANCEL,
+                        onclick: on_primary(move || chosen.set(None)),
+                    }
+                }
+            } else if let Some(set) = shared {
+                FormSection {
+                    KeyList {
+                        label: copy::menus::MERGE_DUPLICATES,
+                        items: vec![ListItem::row(
+                            "contacts-pane-duplicates".to_owned(),
+                            copy::menus::MERGE_DUPLICATES.to_owned(),
+                            rsx! {
+                                Row {
+                                    leading: RowLeading::Icon(Icon::Group),
+                                    title: copy::menus::MERGE_DUPLICATES,
+                                    size: RowSize::Settings,
+                                    onclick: {
+                                        let set = set.clone();
+                                        move |_| chosen.set(Some(set.clone()))
+                                    },
+                                    common: Common { id: Some("contacts-pane-duplicates".to_owned()), ..Common::default() },
+                                }
+                            },
+                        )],
+                        onpick: move |_| chosen.set(Some(set.clone())),
+                    }
+                }
+            }
             FormSection { title: Some(copy::headers::PEOPLE.to_owned()),
                 if !people.is_empty() {
                     KeyList {
                         label: copy::headers::PEOPLE,
                         items: people,
-                        onpick: move |key: String| push_keyed(shell, &people_pages, &key),
+                        onpick: move |key: String| {
+                            if chosen.peek().is_none() {
+                                push_keyed(shell, &people_pages, &key);
+                                return;
+                            }
+                            let picked = listed.iter().find(|id| {
+                                row_id(&ContactsPage::Person((*id).clone())).as_deref() == Some(key.as_str())
+                            });
+                            if let Some(id) = picked {
+                                toggle(chosen, id);
+                            }
+                        },
                     }
                 }
                 if let Some(none) = no_people {
@@ -347,24 +425,64 @@ fn ContactList(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<Gro
     }
 }
 
-/// What the button beside the search makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum New {
-    Contact,
-    Group,
+/// Choose `id` to be merged, or take it back.
+fn toggle(mut chosen: Signal<Option<Vec<CardId>>>, id: &CardId) {
+    if let Some(picked) = chosen.write().as_mut() {
+        match picked.iter().position(|held| held == id) {
+            Some(at) => {
+                picked.remove(at);
+            }
+            None => picked.push(id.clone()),
+        }
+    }
 }
 
-/// The button beside the search field, whose menu makes a contact or a group.
+/// Make the chosen cards one, saying so with an Undo.
+fn merge(mut edits: Signal<u64>, mut chosen: Signal<Option<Vec<CardId>>>) {
+    let Some(ids) = chosen.peek().clone() else {
+        return;
+    };
+    spawn(async move {
+        match book::merge(&client(), &ids).await {
+            Ok(done) => {
+                edits += 1;
+                chosen.set(None);
+                let said = copy::toasts::merged_contacts(&done.card.name);
+                tell(said, Follow::Restore(Restore::Merged(Box::new(done))));
+            }
+            Err(why) => crate::settings::refused::say(copy::titles::NOT_SAVED, why),
+        }
+    });
+}
+
+/// What the button beside the search does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Does {
+    Contact,
+    Group,
+    Import,
+    Merge,
+}
+
+/// The button beside the search field, whose menu makes a contact or a group, imports a file of
+/// contacts, or starts choosing cards to merge.
 #[component]
-fn Add(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) -> Element {
+fn Add(
+    shell: Signal<Shell>,
+    edits: Signal<u64>,
+    made: Signal<Option<GroupId>>,
+    chosen: Signal<Option<Vec<CardId>>>,
+) -> Element {
     let mut button = use_signal(|| None::<MountedRef>);
     rsx! {
         // The button's own tip would say "Menu".
         Tooltip { text: copy::aria::ADD_CONTACT_OR_GROUP.to_owned(),
-            PullDownButton::<New> {
+            PullDownButton::<Does> {
                 items: vec![
-                    MenuItem::new(New::Contact, copy::controls::NEW_CONTACT),
-                    MenuItem::new(New::Group, copy::controls::NEW_GROUP),
+                    MenuItem::new(Does::Contact, copy::controls::NEW_CONTACT),
+                    MenuItem::new(Does::Group, copy::controls::NEW_GROUP),
+                    MenuItem::new(Does::Import, copy::menus::IMPORT_FILE),
+                    MenuItem::new(Does::Merge, copy::menus::MERGE_CONTACTS),
                 ],
                 icon: Icon::Plus,
                 // A window with no renderer (the tests) has no rect to hang the menu from.
@@ -377,9 +495,14 @@ fn Add(shell: Signal<Shell>, edits: Signal<u64>, made: Signal<Option<GroupId>>) 
                     })),
                     ..Common::default()
                 },
-                onpick: move |new: New| match new {
-                    New::Contact => push(shell, ContactsPage::NewPerson),
-                    New::Group => make_group(shell, edits, made),
+                onpick: move |does: Does| match does {
+                    Does::Contact => push(shell, ContactsPage::NewPerson(Details::default())),
+                    Does::Group => make_group(shell, edits, made),
+                    Does::Import => super::import_cards(),
+                    Does::Merge => {
+                        let mut chosen = chosen;
+                        chosen.set(Some(Vec::new()));
+                    }
                 },
             }
         }
@@ -428,22 +551,33 @@ fn typed_into(lines: &mut Vec<String>, at: usize, typed: String) {
 }
 
 /// A card's page: its photo, name, addresses, numbers, postal addresses, organisation and note,
-/// kept by Save; a new card's (`id` none) by Add Contact.
+/// kept by Save; a new card's (`id` none) by Add Contact, starting as `prefill`, which leaving
+/// unchanged loses nothing of.
 #[component]
-fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Element {
+fn CardPage(
+    shell: Signal<Shell>,
+    edits: Signal<u64>,
+    id: Option<CardId>,
+    #[props(default)] prefill: Details,
+) -> Element {
     let read = use_resource({
         let id = id.clone();
         move || {
             let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
             let id = id.clone();
+            let prefill = prefill.clone();
             async move {
                 let client = client();
                 match &id {
-                    Some(id) => (
-                        book::details(&client, id).await,
-                        book::card(&client, id).await,
-                    ),
-                    None => (Details::default(), None),
+                    Some(id) => {
+                        let card = book::card(&client, id).await;
+                        let deletable = match &card {
+                            Some(card) => book::deletable(&client, card).await,
+                            None => false,
+                        };
+                        (book::details(&client, id).await, card, deletable)
+                    }
+                    None => (prefill, None, false),
                 }
             }
         }
@@ -454,7 +588,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
     let mut kept = use_signal(Details::default);
     let mut started = use_signal(|| false);
     use_effect(move || {
-        if let Some((details, _)) = read.read().clone()
+        if let Some((details, _, _)) = read.read().clone()
             && !*started.peek()
         {
             started.set(true);
@@ -469,8 +603,20 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
         },
     );
     let mut deleting = use_signal(|| Deleting::Showing);
-    let held = read.read().clone().and_then(|(_, card)| card);
-    let local = held.as_ref().is_some_and(|card| card.home == Home::Local);
+    // A card not read yet offers no deleting.
+    let (held, deletable) = read
+        .read()
+        .clone()
+        .map(|(_, card, deletable)| (card, deletable))
+        .unwrap_or_default();
+    // One its server has is deleted there too, which the question says.
+    let on_server = held
+        .as_ref()
+        .is_some_and(|card| card.home != Home::Local && !card.home.is_unsent());
+    let deletes = match on_server {
+        true => copy::confirm::DELETE_SYNCED_CONTACT,
+        false => copy::confirm::DELETE_CONTACT_KEEPS,
+    };
     let shown = draft();
     let name = shown.name.clone();
     let emails: Vec<String> = shown
@@ -607,7 +753,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                     onclick: on_primary(save),
                     common: Common { id: Some("contact-save".to_owned()), ..Common::default() },
                 }
-                if local {
+                if deletable {
                     Button {
                         label: copy::controls::DELETE_CONTACT,
                         destructive: true,
@@ -620,7 +766,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
         if deleting() == Deleting::Asking {
             Alert {
                 title: copy::confirm::delete_contact(&name),
-                message: Some(TextLine::from(copy::confirm::DELETE_CONTACT_KEEPS)),
+                message: Some(TextLine::from(deletes)),
                 style: AlertStyle::Critical,
                 buttons: vec![
                     AlertButton::new(copy::controls::DELETE, AlertRole::Destructive, EventHandler::new({

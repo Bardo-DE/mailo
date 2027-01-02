@@ -20,9 +20,9 @@ pub mod socket;
 
 pub use error::{Error, proto_retry};
 pub use interface::{
-    Action, Answer, AutoReply, BookChanges, Books, Bytes, CardCopy, CardPut, Depth, Described, Did,
-    DraftFolder, Drafts, FoundBook, Gone, Got, Heard, Hits, How, Letter, Listing, Message, Named,
-    Next, Page, Parts, Pull, Push, Put, Quota, Recheck, Remote, Removed, Search, Seen, Start,
-    Submit,
+    Action, Answer, AutoReply, BookChanges, Books, Bytes, CardCopy, CardDelete, CardPut, Depth,
+    Described, Did, DraftFolder, Drafts, FoundBook, Gone, Got, Heard, Hits, How, Letter, Listing,
+    Message, Named, Next, Page, Parts, Pull, Push, Put, Quota, Recheck, Remote, Removed, Search,
+    Seen, Start, Submit,
 };
 pub use login::Login;
