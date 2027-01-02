@@ -129,13 +129,13 @@ fn a_right_click_on_selected_words_in_a_message_offers_copy() {
 
         let on = on_line(&window.harness, "p + p", 60.0).expect("drawn");
         window.harness.press(on, PointerButton::Secondary);
-        // The message's menu: Copy and Search… for the selected words, then the headers, the source and the report.
+        // The message's menu: Copy and Search… for the selected words, then what is done with it.
         let copy_row = format!("{MENU}[aria-label=\"{}\"]", copy::menus::COPY);
         window.until("the selection's menu", |h| h.count(&copy_row) == 1);
         assert_eq!(
             window.harness.count(MENU),
-            5,
-            "Copy, Search…, Show All Headers, View Source, Report Phishing"
+            10,
+            "Copy, Search…, Reply, Reply All, Forward, Move to Trash, Print…, Show All Headers, View Source, Report Phishing"
         );
         window.menu_item(copy::menus::COPY);
         window.until("the menu closes", |h| h.count(MENU) == 0);
@@ -164,8 +164,8 @@ fn a_right_click_on_selected_words_in_a_message_offers_copy() {
         );
         assert_eq!(
             window.harness.count(MENU),
-            3,
-            "the headers, the source and the report remain"
+            8,
+            "what is done with the message remains"
         );
     });
 }

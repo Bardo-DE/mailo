@@ -284,6 +284,7 @@ mod tests {
             uidvalidity: 1,
             uid: 1,
         };
+        seed::folders(&store, &ada, &["INBOX"]).await;
         seed::remote_at(&store, &ada, &remote, message).await;
         (folder, store, ada, travel)
     }
