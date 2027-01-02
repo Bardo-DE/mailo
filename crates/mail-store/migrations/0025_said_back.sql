@@ -5,9 +5,3 @@ UPDATE thread SET snooze_said = snoozed_until WHERE snoozed_until <= unixepoch()
 
 ALTER TABLE draft ADD COLUMN failure_said TEXT;
 UPDATE draft SET failure_said = failed_retry WHERE state = 'failed';
--- A draft taken up again, or sent, has its next failure to say.
-CREATE TRIGGER draft_failure_unsaid AFTER UPDATE OF state ON draft
-WHEN new.state IN ('editing','queued','scheduled','sent')
-BEGIN
-  UPDATE draft SET failure_said = NULL WHERE id = new.id;
-END;

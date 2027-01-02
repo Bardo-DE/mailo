@@ -75,8 +75,9 @@ pub async fn told(
     else {
         return;
     };
+    let heard = whom();
     let said = async {
-        crate::snooze::announce_back(store, Some(notifier), whom(), at).await?;
+        crate::snooze::announce_back(store, Some(notifier), heard, at).await?;
         crate::not_sent::announce(store, Some(notifier)).await?;
         Ok::<(), CoreError>(())
     };
@@ -88,7 +89,7 @@ pub async fn told(
     let PassEnd::Finished(report) = end else {
         return;
     };
-    if let Err(why) = announce_new(store, report, notifier, whom(), at).await {
+    if let Err(why) = announce_new(store, report, notifier, heard, at).await {
         tell(Watched::AnnounceFailed {
             address: report.address.clone(),
             why: why.to_string(),

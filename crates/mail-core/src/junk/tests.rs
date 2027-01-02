@@ -506,12 +506,15 @@ async fn mail_already_here_teaches_once_from_spam_and_from_what_was_wanted_and_s
 async fn not_spam_spares_the_sender_whatever_the_server_says_until_called_spam_again() {
     let (_dir, store) = trained().await;
     let arrive = async |n: u128| {
-        let m = message(n, "promo@prizes.example", "Hello", SPAMMY);
+        let mut m = message(n, "promo@prizes.example", "Hello", SPAMMY);
+        // Not to the person's full name, which spares it by itself.
+        m.to = Vec::new();
         let m = stored(&store, m, b"X-Spam-Flag: YES\r\n\r\n").await;
         let sifted = sift(&store, account(), &caps(), &[m.id], &on(), at(1000))
             .await
             .unwrap();
-        (m, sifted.junk.contains(&m.id))
+        let junk = sifted.junk.contains(&m.id);
+        (m, junk)
     };
     let act = async |thread, op| {
         crate::act::perform(

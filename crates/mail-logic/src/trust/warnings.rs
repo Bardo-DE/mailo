@@ -347,7 +347,7 @@ fn claimed(name: &str) -> Vec<&str> {
         .filter(|word| !word.is_empty())
         .filter(|word| {
             let lower = word.to_lowercase();
-            !list.notice_words.iter().any(|w| *w == lower)
+            !list.notice_words.contains(&lower)
         })
         .collect()
 }
@@ -461,7 +461,7 @@ fn name_borrowed(name: &str, known: &Known, second: impl Fn(&str) -> bool) -> Op
         let read = read_as(&real.domain);
         let label = label_of(&read).0.replace('-', "");
         let by_label = label.chars().count() >= NAME_FROM
-            && !words().notice_words.iter().any(|w| *w == label)
+            && !words().notice_words.contains(&label)
             && looks_like(&label) == key;
         let shown = own_name.or_else(|| by_label.then(|| borrowed.join(" ")))?;
         second(&real.domain).then_some(shown)

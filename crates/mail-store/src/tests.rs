@@ -40,12 +40,12 @@ async fn accounts(reads: &mut impl Reads) -> i64 {
 }
 
 /// Takes out what the versions after 21 made, for a test that puts a store back to an older one.
-async fn as_version_21_left_it(write: &mut Write) {
+async fn as_version_21_left_it(write: &mut crate::Write) {
     sqlx::raw_sql(
         "DROP TABLE draft_original_picture; DROP TABLE draft_original; \
          DROP INDEX message_heard; \
          DROP TABLE junk_sender; DROP TABLE junk_judged; \
-         DROP TRIGGER draft_failure_unsaid; ALTER TABLE draft DROP COLUMN failure_said; \
+         ALTER TABLE draft DROP COLUMN failure_said; \
          ALTER TABLE thread DROP COLUMN snooze_said;",
     )
     .execute(write.connection())

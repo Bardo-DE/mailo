@@ -8,4 +8,6 @@ ON CONFLICT (id) DO UPDATE SET
   failed_retry = excluded.failed_retry, sent_message = excluded.sent_message,
   updated_at = excluded.updated_at, receipt = excluded.receipt, openpgp = excluded.openpgp,
   smime = excluded.smime, priority = excluded.priority, delivery = excluded.delivery,
-  automatic = excluded.automatic
+  automatic = excluded.automatic,
+  -- A draft taken up again, or sent, has its next failure to say.
+  failure_said = CASE WHEN excluded.state IN ('editing','queued','scheduled','sent') THEN NULL ELSE failure_said END
