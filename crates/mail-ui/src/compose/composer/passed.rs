@@ -17,13 +17,11 @@ use crate::compose::css;
 #[component]
 pub(super) fn PassedBlock(page: Signal<Page>) -> Element {
     let draws = use_hook(try_consume_context::<DrawsPassed>);
-    let passed = {
-        let page = page.read();
-        page.passed.clone().filter(|_| page.original.is_some())
-    };
-    let Some(passed) = passed else {
+    if page.read().original.is_none() {
         return rsx! {};
-    };
+    }
+    // One whose HTML could not be read is not drawn, and can still be left out.
+    let passed = page.read().passed.clone();
     rsx! {
         div { class: css::passed_on,
             div { class: css::passed_head,
@@ -40,7 +38,7 @@ pub(super) fn PassedBlock(page: Signal<Page>) -> Element {
                     onclick: on_primary(move || leave_out(page)),
                 }
             }
-            {draws.map(|draws| (draws.0)(passed))}
+            {draws.zip(passed).map(|(draws, passed)| (draws.0)(passed))}
         }
     }
 }

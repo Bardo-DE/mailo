@@ -93,11 +93,12 @@ impl Edit {
             (given, false) => given,
         };
         // Text typed here is all the message says: the composer's HTML of what it said before
-        // goes with it. Kept as `format=flowed`, as every draft's text is.
-        let (text, html) = if self.read_text {
-            (mail_logic::editor::plain_to_flowed(&self.text), None)
+        // goes with it, and so does the message it passed on, whose text was printed with the
+        // draft's. Kept as `format=flowed`, as every draft's text is.
+        let (text, html, original) = if self.read_text {
+            (mail_logic::editor::plain_to_flowed(&self.text), None, None)
         } else {
-            (draft.text, draft.html)
+            (draft.text, draft.html, draft.original)
         };
         Draft {
             to: list(named.to, false, draft.to),
@@ -106,6 +107,7 @@ impl Edit {
             subject: self.subject.clone().unwrap_or(draft.subject),
             text,
             html,
+            original,
             priority: self.priority.map_or(draft.priority, Priority::from),
             receipt: self.receipt.map_or(draft.receipt, |on| match on {
                 super::Switch::On => ReceiptRequest::Requested,

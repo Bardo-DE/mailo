@@ -322,7 +322,8 @@ impl Draft {
     ///
     /// A message the person sent themselves, its `From` one of `own`, `identity` among them, is
     /// answered to the people it went to: its `To`, and under [`ReplyScope::All`] its `Cc`. One
-    /// sent to nobody else is answered to its `To` as it is, which is the person.
+    /// sent to nobody else is answered to its `Reply-To` when that is someone else, else to its
+    /// `To` as it is, which is the person.
     ///
     /// The person's own addresses are otherwise left off both.
     ///
@@ -366,8 +367,14 @@ impl Draft {
         // reason, and on a received message the field is our own address anyway.
         dedup_addresses(&mut to, identity, own);
         dedup_addresses(&mut cc, identity, own);
+        if sent_by_us && to.is_empty() && cc.is_empty() {
+            // Nobody else was written to. A form on the person's own site writes as them, to them,
+            // and names who filled it in as the one to answer.
+            to.extend(msg.reply_to.iter().cloned());
+            dedup_addresses(&mut to, identity, own);
+        }
         if sent_by_us && to.is_empty() {
-            // Nobody else was written to: the person wrote to themselves.
+            // The person wrote to themselves.
             for addr in &msg.to {
                 if !to.iter().any(|kept| same_mailbox(kept, addr)) {
                     to.push(addr.clone());
@@ -733,6 +740,16 @@ mod tests {
                 &["list@example.test"],
                 Sender,
                 &["bea@example.test"],
+                &[],
+            ),
+            // A form on the person's own site, filled in by someone else.
+            (
+                "me@example.test",
+                &["me@example.test"],
+                &[],
+                &["customer@example.test"],
+                Sender,
+                &["customer@example.test"],
                 &[],
             ),
             // Only to oneself.

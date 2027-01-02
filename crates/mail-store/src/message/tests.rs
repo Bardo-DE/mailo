@@ -872,6 +872,42 @@ async fn what_was_heard_leaves_out_spam_and_trash_and_is_read_from_its_index() {
 }
 
 #[tokio::test]
+async fn mail_that_comes_later_is_heard_when_it_came_whatever_date_it_gives() {
+    let (_dir, store, ada) = account().await;
+    let day = 24 * 60 * 60 * 1_000;
+    let from = |n: u32, address: &str| {
+        let mut message = record(&ada, ThreadId::generate(), n);
+        message.from = Some(Address::named("Shop", address.parse().unwrap()));
+        message
+    };
+    committed!(store, w => {
+        // `record` dates the nth a second later than the one before.
+        for (n, address, stored) in [
+            (1, "a@first-week.test", day),
+            (5, "a@first-week.test", day),
+            (2, "a@later.test", 40 * day),
+            (9_000, "a@later.test", 41 * day),
+        ] {
+            put(&mut w, &from(n, address), at(stored)).await.unwrap();
+        }
+    });
+    let mut read = store.read().await.unwrap();
+    let spans: Vec<_> = heard(&mut read)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.address, h.first, h.last))
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            ("a@first-week.test".to_owned(), at(1_000), at(5_000)),
+            ("a@later.test".to_owned(), at(40 * day), at(41 * day)),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn an_ingest_is_written_in_chunks_one_transaction_each_and_a_chunk_not_committed_is_not_there()
  {
     let (_dir, store, ada) = account().await;

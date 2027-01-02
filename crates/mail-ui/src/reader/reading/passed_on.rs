@@ -1,6 +1,6 @@
 //! The message a forward passes on, drawn under what is written as the reader draws a message:
 //! in the sealed frame, its remote images blocked unless the person's settings load them for its
-//! sender. There is no offer to load them here, and nothing can be edited.
+//! sender. There is no offer to load them here, no link is followed, and nothing can be edited.
 
 use super::{blocks, images, tone};
 use dioxus::prelude::*;
@@ -84,11 +84,22 @@ fn PassedOn(passed: Passed) -> Element {
             (consent, holder)
         })
     });
+    let menus = use_hook(try_consume_context::<mail_ui_kit::original::FrameMenus>);
+    // What the frame is tagged by when the message it is of is gone.
+    let gone = use_hook(MessageId::generate);
+    let tagged = of.unwrap_or(gone);
+    if let (Some(menus), Some((_, holder))) = (&menus, &consent) {
+        // It is being written about, not read: no link in it is followed from here.
+        menus.shut(*holder, &[tagged]);
+    }
     {
         let consent = consent.clone();
         use_drop(move || {
             if let Some((consent, holder)) = consent {
                 consent.release(holder);
+                if let Some(menus) = menus {
+                    menus.shut(holder, &[]);
+                }
             }
         });
     }
@@ -114,7 +125,7 @@ fn PassedOn(passed: Passed) -> Element {
             fit: true,
             tone,
             drawing: Some(*drawing),
-            tag: consent.as_ref().zip(of).map(|((_, holder), of)| holder.tag(of)),
+            tag: consent.as_ref().map(|(_, holder)| holder.tag(tagged)),
         }
     }
 }
