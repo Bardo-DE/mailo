@@ -19,10 +19,10 @@ pub enum DraftError {
     AlreadySendsAs { address: String },
     #[error("that draft is on its way; what goes out was frozen when you sent it")]
     OnItsWay,
-    /// The attachments together are more than most servers take. Sizes are said in words.
+    /// The attachments together are more than the account sends. Sizes are said in words.
     #[error(
-        "that would make {total} of attachments, and most servers refuse above {limit}. Send a \
-         link instead, or split the message"
+        "that would make {total} of attachments, and a server would refuse above {limit}. Send \
+         a link instead, or split the message"
     )]
     AttachmentsTooBig { total: String, limit: String },
     #[error(
@@ -31,7 +31,7 @@ pub enum DraftError {
     NotAnInlineImage { name: String },
     #[error("the pictures in the body would come to more than {limit}. Attach this one instead")]
     InlineImagesTooBig { limit: String },
-    #[error("{} is {size}, and most servers refuse above {limit}", .path.display())]
+    #[error("{} is {size}, and a server would refuse above {limit}", .path.display())]
     FileTooBig {
         path: PathBuf,
         size: String,
@@ -69,7 +69,7 @@ pub enum DraftError {
          rather than the message as it came. Forward it instead"
     )]
     RebuiltNotRedirected,
-    #[error("that message is {size}, and most servers refuse above {limit}")]
+    #[error("that message is {size}, and a server would refuse above {limit}")]
     MessageTooBig { size: String, limit: String },
     #[error(
         "{address} sends through Microsoft Graph, which delivers a message to the people its own \

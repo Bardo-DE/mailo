@@ -53,6 +53,7 @@ async fn full(store: &Store, ada: &AccountId, identity: IdentityId) -> Record {
         smime: None,
         priority: Priority::High,
         delivery: DeliveryReport::Requested,
+        original: None,
         automatic: true,
         ..fixture::draft(ada, identity, "Re: the thing", 10)
     }
@@ -88,6 +89,49 @@ async fn a_draft_reads_back_whole_with_its_addresses_and_attachments_in_order() 
         Some(&b"notes"[..]),
         "the bytes are the blob store's"
     );
+}
+
+#[tokio::test]
+async fn the_message_a_draft_passes_on_is_kept_with_its_pictures_until_it_is_dropped() {
+    let (_dir, store, ada, identity) = composer().await;
+    let (original, _) = committed!(store, w => Original {
+        text: "what it said".to_owned(),
+        html: blob::put(&mut w, b"<p>what it said</p>").await.unwrap(),
+        pictures: vec![
+            attach(&mut w, "logo.png", "image/png", b"logo", ContentId::parse("<logo@x.test>"))
+                .await
+                .unwrap(),
+        ],
+    });
+    let kept = Record {
+        original: Some(original.clone()),
+        ..fixture::draft(&ada, identity, "Fwd: the thing", 10)
+    };
+    committed!(store, w => put(&mut w, &kept).await.unwrap());
+    // Long after: nothing but the draft names these bytes.
+    let later = at(0) + jiff::SignedDuration::from_hours(24 * 400);
+    committed!(store, w => blob::sweep(&mut w, later).await.unwrap());
+    let mut read = store.read().await.unwrap();
+    assert_eq!(get(&mut read, kept.id).await.unwrap(), Some(kept.clone()));
+    for hash in [original.html, original.pictures[0].blob] {
+        assert!(blob::exists(&mut read, &hash).await.unwrap());
+    }
+    drop(read);
+
+    // Dropped from the draft, it is gone from it.
+    let without = Record {
+        original: None,
+        ..kept.clone()
+    };
+    committed!(store, w => put(&mut w, &without).await.unwrap());
+    assert_eq!(count(&store, "draft_original").await, 0);
+    assert_eq!(count(&store, "draft_original_picture").await, 0);
+
+    // And it goes with a draft that is removed.
+    committed!(store, w => put(&mut w, &kept).await.unwrap());
+    committed!(store, w => remove(&mut w, kept.id).await.unwrap());
+    assert_eq!(count(&store, "draft_original").await, 0);
+    assert_eq!(count(&store, "draft_original_picture").await, 0);
 }
 
 #[tokio::test]
@@ -344,6 +388,7 @@ async fn a_conversation_says_how_the_reply_answering_it_stands_until_it_has_left
     let ruled = Record {
         id: DraftId::generate(),
         in_reply_to: Some(other.id),
+        original: None,
         automatic: true,
         ..reply.clone()
     };

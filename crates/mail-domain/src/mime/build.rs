@@ -1,6 +1,6 @@
 //! Domain values to RFC 5322 bytes.
 
-use crate::mime::MimeError;
+use crate::mime::{Delsp, MimeError, unflow};
 use crate::{
     Address, BlobHash, ContentId, DeliveryReport, Draft, DraftId, Identity, Message,
     PendingAttachment, ReceiptRequest,
@@ -268,22 +268,45 @@ fn write(
     parts: &[(BlobHash, Vec<u8>)],
     disclosure: Disclosure,
 ) -> Result<Vec<u8>, MimeError> {
-    let html = draft.html.as_deref();
+    let part = |blob: BlobHash| {
+        parts
+            .iter()
+            .find(|(id, _)| *id == blob)
+            .map(|(_, bytes)| bytes.as_slice())
+            .ok_or_else(|| MimeError::MissingPart(blob.to_string()))
+    };
+    // A message passed on as it was goes under what the person wrote, in both bodies.
+    let (text, html) = match &draft.original {
+        None => (draft.text.clone(), draft.html.clone()),
+        Some(original) => {
+            let passed_on = std::str::from_utf8(part(original.html)?)
+                .map_err(|err| MimeError::Unparseable(err.to_string()))?;
+            let above = draft
+                .html
+                .clone()
+                .unwrap_or_else(|| plain_as_html(&draft.text));
+            (
+                under(&draft.text, &original.text),
+                Some(format!("{above}{passed_on}")),
+            )
+        }
+    };
+    let html = html.as_deref();
     let mut resolved = Vec::with_capacity(draft.attachments.len());
     // An image the body no longer shows (deleted, or never put back after an undo) stays on the
     // draft so an undo can bring it back, and is not sent: a part nothing refers to would arrive
     // as a stray file.
+    let pictures = draft
+        .original
+        .iter()
+        .flat_map(|original| &original.pictures);
     for attachment in draft
         .attachments
         .iter()
+        .chain(pictures)
         .filter(|attachment| placement(attachment, html) != Placement::Dropped)
     {
-        let bytes = parts
-            .iter()
-            .find(|(id, _)| *id == attachment.blob)
-            .map(|(_, bytes)| bytes.as_slice())
-            .ok_or_else(|| MimeError::MissingPart(attachment.blob.to_string()))?;
-        resolved.push((attachment, bytes));
+        resolved.push((attachment, part(attachment.blob)?));
     }
 
     // `Date` is the draft's own timestamp. Leaving it unset makes mail-builder call
@@ -301,7 +324,7 @@ fn write(
             .attribute("charset", "utf-8")
             .attribute("format", "flowed")
             .attribute("delsp", "no"),
-        BodyPart::Text(draft.text.as_str().into()),
+        BodyPart::Text(text.as_str().into()),
     ));
 
     if let Some(reply_to) = &identity.reply_to {
@@ -339,7 +362,7 @@ fn write(
         builder = builder.header("Auto-Submitted", Raw::new("auto-replied"));
     }
     // No HTML part is a plain-text message: `text/plain` alone, not `multipart/alternative`.
-    if let Some(html) = draft.html.as_deref() {
+    if let Some(html) = html {
         builder = builder.html_body(html);
     }
     if let Some(parent) = in_reply_to {
@@ -403,6 +426,34 @@ fn write(
     builder
         .write_to_vec()
         .map_err(|err| MimeError::Unparseable(err.to_string()))
+}
+
+/// `passed_on` after what was `written`, a blank line between.
+fn under(written: &str, passed_on: &str) -> String {
+    match written.trim_end() {
+        "" => passed_on.to_owned(),
+        written => format!("{written}\r\n\r\n{passed_on}"),
+    }
+}
+
+/// `text`, `format=flowed`, as an HTML fragment that shows its lines: what a plain-text message
+/// says above an original that has HTML.
+fn plain_as_html(text: &str) -> String {
+    let unflowed = unflow(text, Delsp::No);
+    let mut escaped = String::with_capacity(unflowed.len());
+    for each in unflowed.trim_end().chars() {
+        match each {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '\r' => {}
+            other => escaped.push(other),
+        }
+    }
+    if escaped.is_empty() {
+        return escaped;
+    }
+    format!("<div style=\"white-space: pre-wrap\">{escaped}</div>")
 }
 
 /// Where one of a draft's attachments goes in the message.

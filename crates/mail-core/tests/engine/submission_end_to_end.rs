@@ -286,6 +286,7 @@ fn draft() -> Draft {
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Editing,
         updated: now(),
@@ -621,6 +622,7 @@ async fn a_delivery_receipt_reaches_rcpt_to_where_the_server_offers_dsn() {
         let it = open(port, 1, None).await;
         let asking = Draft {
             delivery: DeliveryReport::Requested,
+            original: None,
             automatic: false,
             ..it.draft.clone()
         };

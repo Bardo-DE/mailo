@@ -86,13 +86,12 @@ pub fn replied(draft: &Draft) -> String {
     putln!(out, "  subject {}", draft.subject);
     protection(&mut out, draft);
     if draft.to.is_empty() && draft.cc.is_empty() {
-        // `Draft::reply_to` drops your own address from the recipients, which is right — a reply
-        // to something you sent has nobody left to go to. Saying "send it with: …" anyway meant
-        // the next command failed with "cannot build a message with no recipients", and the CLI
-        // has no way to add one, so the advice was not merely useless but unfollowable.
+        // A message with no sender, or one of your own sent to blind recipients alone, names
+        // nobody to answer. "send it with: …" would be advice that cannot be followed: the CLI
+        // has no way to add a recipient.
         putln!(
             out,
-            "\nnobody to send this to: the only address on the original was your own. \
+            "\nnobody to send this to: the original names nobody to answer. \
              Open it in the composer to add a recipient."
         );
     } else {
@@ -101,13 +100,16 @@ pub fn replied(draft: &Draft) -> String {
     out
 }
 
-/// A forward, as `mailo forward` reports it.
-pub fn forwarded(draft: &Draft) -> String {
+/// A forward, as `mailo forward` reports it, and the files of the original it goes without.
+pub fn forwarded(draft: &Draft, left: &[String]) -> String {
     let mut out = format!("draft {}\n", draft.id);
     putln!(out, "  to      {}", addresses(&draft.to));
     putln!(out, "  subject {}", draft.subject);
     for attachment in &draft.attachments {
         putln!(out, "  attached {}", attachment.name);
+    }
+    for name in left {
+        putln!(out, "  not attached {name}");
     }
     putln!(out, "\nsend it with: mailo send {}", draft.id);
     out

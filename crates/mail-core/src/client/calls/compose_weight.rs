@@ -9,6 +9,7 @@ use crate::compose::*;
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Configured;
+use mail_logic::compose::ATTACHMENT_BUDGET;
 use mail_logic::compose::weight::{SendLimit, Weight};
 use mail_logic::editor::Doc;
 use mail_store::*;
@@ -24,6 +25,30 @@ impl super::compose::Compose<'_> {
                     None => SendLimit::USUAL,
                 },
             )
+            .await
+    }
+
+    /// `crate::compose::attach_cap`: [`ATTACHMENT_BUDGET`] when the store cannot be read.
+    pub async fn attach_cap(&self, account: &AccountId) -> u64 {
+        let account = account.clone();
+        self.0
+            .on_runtime(
+                async move |client| match super::compose::snapshot(&client).await {
+                    Some(mut read) => crate::compose::attach_cap(&mut read, &account).await,
+                    None => ATTACHMENT_BUDGET,
+                },
+            )
+            .await
+    }
+
+    /// `crate::compose::left_behind`.
+    pub async fn left_behind(&self, draft: &Draft) -> Result<Vec<String>, CallError> {
+        let draft = draft.clone();
+        self.0
+            .on_runtime(async move |client| {
+                let mut read = client.store().read().await?;
+                Ok(crate::compose::left_behind(&mut read, &draft).await?)
+            })
             .await
     }
 

@@ -92,8 +92,7 @@ pub async fn copy(
         None => None,
     };
     let mut parts = Vec::with_capacity(draft.attachments.len());
-    for attachment in &draft.attachments {
-        let blob = attachment.blob;
+    for blob in draft.blobs() {
         parts.push((blob, crate::read::blob(reads, &blob).await?));
     }
     Ok(Some(mail_domain::mime::draft_copy(

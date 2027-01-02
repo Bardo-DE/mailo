@@ -121,13 +121,18 @@ async fn answer(
     let identity = identity_of(write, original.account.clone(), answered).await?;
     let signature = signature::default_for(write, identity.id, SignatureUse::Replies).await?;
 
+    // Every address the account sends from is the person: none is copied on the reply, and a
+    // message from any of them is answered to whom it went.
+    let own = mail_store::account::identities(write, &original.account)
+        .await
+        .or_log_default("the account's identities could not be read");
     let mut draft = match to {
-        Answer::Scope(scope) => Draft::reply_to(&original, &identity, scope, now),
+        Answer::Scope(scope) => Draft::reply_to(&original, &identity, &own, scope, now),
         Answer::List => {
             let post = list_post(write, &original).await?;
             // A reply in every other respect, its subject and threading among them: only who
             // reads it changes.
-            let mut draft = Draft::reply_to(&original, &identity, ReplyScope::Sender, now);
+            let mut draft = Draft::reply_to(&original, &identity, &own, ReplyScope::Sender, now);
             draft.to = post;
             draft.cc.clear();
             draft.bcc.clear();
@@ -135,14 +140,6 @@ async fn answer(
         }
     };
     (draft.openpgp, draft.smime) = encryption_of(write, &original, now).await?;
-    // `Draft::reply_to` drops the address it answers from; the account's other addresses are the
-    // person too, and a reply-all from an alias would otherwise copy their own address on it.
-    let own = mail_store::account::identities(write, &original.account)
-        .await
-        .or_log_default("the account's identities could not be read");
-    let mine = |a: &Address| own.iter().any(|i| i.from.email == a.email);
-    draft.to.retain(|a| !mine(a));
-    draft.cc.retain(|a| !mine(a));
     // `Draft::reply_to` leaves the text empty on purpose — quoting is a rendering decision, not
     // a property of the draft — so the quoting happens here, where the renderer is.
     let quote_under = |above: &str| match quote {
@@ -208,10 +205,10 @@ pub async fn list_post(
 /// Create and persist a new message made from `message`: Edit as New, and Send Again.
 ///
 /// Its recipients (blind ones too, where the stored copy names them, as a Sent copy does), its
-/// subject as it was, its text, and the files it carried that are held here, within
-/// [`super::ATTACHMENT_BUDGET`]. Not a reply and not a forward: it answers nothing and threads
-/// under nothing, and its text is not signed again, because a message of the person's own already
-/// ends with the signature it went with.
+/// subject as it was, its text, and the files it carried that are held here, within what the
+/// account sends ([`super::carry_budget`]). Not a reply and not a forward: it answers nothing and
+/// threads under nothing, and its text is not signed again, because a message of the person's own
+/// already ends with the signature it went with.
 ///
 /// It leaves from the address the original was from, when that is one of the account's own (Send
 /// Again of something sent), else from the one it reached, else the default.

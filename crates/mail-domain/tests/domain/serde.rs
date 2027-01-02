@@ -283,6 +283,7 @@ fn draft() -> Draft {
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Failed {
             reason: "550 rejected".to_owned(),
@@ -1790,6 +1791,7 @@ fixtures! {
     "draft_priority.json" => Draft = Draft {
         priority: Priority::High,
         delivery: DeliveryReport::Requested,
+        original: None,
         automatic: false,
         ..draft()
     },

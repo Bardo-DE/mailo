@@ -416,13 +416,31 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             carry,
         } => {
             let to = groups::everyone(store, to).await?;
+            // Before the write, as for a reply. A message attached goes as its stored bytes, which
+            // the body's download gives; one forwarded inline takes its files one by one.
+            let fetched = match carry {
+                mail_core::compose::Carry::Inline => mail.sync().ensure_to_forward(*message).await,
+                mail_core::compose::Carry::Attached => mail.sync().ensure_body(*message).await,
+            };
+            if let Err((_, why)) = fetched {
+                log::warn!("the message could not be downloaded: {why}");
+            }
             let mut write = store.write().await.map_err(remedy::error)?;
             let draft =
                 mail_core::compose::forward(&mut write, *message, &to, body, *carry, now, &writing)
                     .await
                     .map_err(remedy::error)?;
+            let left = match carry {
+                mail_core::compose::Carry::Inline => {
+                    mail_core::compose::left_behind(&mut write, &draft)
+                        .await
+                        .map_err(remedy::error)?
+                }
+                // The message goes whole.
+                mail_core::compose::Carry::Attached => Vec::new(),
+            };
             write.commit().await.map_err(remedy::error)?;
-            Ok(compose::forwarded(&draft))
+            Ok(compose::forwarded(&draft, &left))
         }
         Command::Attach { draft, path } => {
             let mut write = store.write().await.map_err(remedy::error)?;

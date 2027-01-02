@@ -270,6 +270,7 @@ pub(in crate::ui) async fn seeded() -> (Arc<Store>, tempfile::TempDir) {
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Editing,
         updated: jiff::Timestamp::now(),

@@ -92,6 +92,7 @@ async fn queued(count: usize) -> (TempDir, Store, Vec<DraftId>) {
             smime: None,
             priority: Priority::Normal,
             delivery: DeliveryReport::Unrequested,
+            original: None,
             automatic: false,
             state: SendState::Editing,
             updated: start(),

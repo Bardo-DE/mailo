@@ -31,7 +31,8 @@
   what you replied to or forwarded.
 - Compose with signatures, templates, reply and forward, attachments, spell check, and
   `mailto:` links (RFC 6068). Drafts are shared with the server's Drafts folder, except on
-  POP3.
+  POP3. Replying to your own message writes to the people it went to, and a forward takes the
+  message's files, naming any it can't attach.
 - Send later (`mailo send --at`, taken back with `mailo unsend`), snooze, and follow-up reminders.
   A snooze that ends puts the conversation back on top of the inbox and says so once; a message
   that could not be sent is said once too.
