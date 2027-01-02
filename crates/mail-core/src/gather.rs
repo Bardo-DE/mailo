@@ -300,16 +300,22 @@ pub async fn sending(
 
     // Attachment bytes come from the blob store, because `posting` is pure and takes them as
     // an argument rather than reading anything.
-    let mut parts = Vec::with_capacity(draft.attachments.len());
-    for attachment in &draft.attachments {
-        let bytes = mail_store::blob::get(reads, &attachment.blob)
+    // Picture Size is for what the person attached: a message passed on goes as it was.
+    let chosen: Vec<_> = draft.attachments.iter().map(|file| file.blob).collect();
+    let mut parts = Vec::with_capacity(chosen.len());
+    for blob in draft.blobs() {
+        let bytes = mail_store::blob::get(reads, &blob)
             .await?
             .ok_or(StoreError::NotFound { what: "blob" })?;
-        let bytes = match crate::compose::sized(&bytes, pictures) {
-            std::borrow::Cow::Owned(smaller) => smaller,
-            std::borrow::Cow::Borrowed(_) => bytes,
+        let smaller = match chosen.contains(&blob) {
+            true => match crate::compose::sized(&bytes, pictures) {
+                std::borrow::Cow::Owned(smaller) => Some(smaller),
+                std::borrow::Cow::Borrowed(_) => None,
+            },
+            false => None,
         };
-        parts.push((attachment.blob, bytes));
+        // `None` is a part that goes as it is stored.
+        parts.push((blob, smaller.unwrap_or(bytes)));
     }
     Ok(crate::compose::freeze::Snapshot {
         draft,

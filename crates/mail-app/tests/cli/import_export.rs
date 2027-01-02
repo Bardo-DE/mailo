@@ -739,6 +739,7 @@ async fn sync_never_touches_the_local_account() {
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
     };
     mail_core::fixtures::in_write!(store, |write| mail_core::write::apply(

@@ -213,14 +213,34 @@ pub(crate) async fn start_composing_on(
                         .await
                 }
                 _ => {
+                    // The body, and the files still on the server: a forward passes them on.
                     client
+                        .net()
+                        .ensure_to_forward(target)
+                        .await
+                        .map_err(|(_, why)| why)?;
+                    let drafted = client
                         .compose()
                         .draft_forward(target, &[], "", jiff::Timestamp::now(), &writing)
-                        .await
+                        .await;
+                    if let Ok(draft) = &drafted {
+                        tell_left_behind(client, draft).await;
+                    }
+                    drafted
                 }
             };
             forwarded.map_err(String::from)
         }
+    }
+}
+
+/// Say which files of its original the forward `draft` goes without, if any.
+async fn tell_left_behind(client: &Client, draft: &Draft) {
+    match client.compose().left_behind(draft).await {
+        Ok(names) if names.is_empty() => {}
+        Ok(names) => tell(toasts::forwarded_without(&names), Follow::Nothing),
+        // The draft is made and shows what it does carry.
+        Err(why) => log::warn!("what the forward left behind could not be read: {why}"),
     }
 }
 

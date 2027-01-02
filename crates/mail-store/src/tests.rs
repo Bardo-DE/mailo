@@ -77,14 +77,15 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
          ALTER TABLE outbox DROP COLUMN parked; \
          DROP INDEX folder_role; \
          CREATE UNIQUE INDEX folder_role ON folder(account, role) WHERE role IS NOT NULL; \
-         DROP TABLE held_forward; PRAGMA user_version = 13",
+         DROP TABLE held_forward; DROP TABLE draft_original_picture; \
+         DROP TABLE draft_original; PRAGMA user_version = 13",
     )
     .execute(write.connection())
     .await
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 21);
+    assert_eq!(migrate::MIGRATIONS.len(), 22);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -116,7 +117,7 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
-         DROP TABLE server_owed; \
+         DROP TABLE server_owed; DROP TABLE draft_original_picture; DROP TABLE draft_original; \
          CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
          INSERT INTO vacation_off (account) VALUES ('{}'); \
          INSERT INTO vacation (account, vacation, updated_at) VALUES ('{}', '{{}}', 0); \
@@ -439,7 +440,7 @@ async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(
         "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
-         PRAGMA user_version = 19",
+         DROP TABLE draft_original_picture; DROP TABLE draft_original; PRAGMA user_version = 19",
     )
     .execute(write.connection())
     .await

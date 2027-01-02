@@ -442,6 +442,7 @@ pub fn draft(
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: mail_domain::SendState::Editing,
         updated: at(updated),

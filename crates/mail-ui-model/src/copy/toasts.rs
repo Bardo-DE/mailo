@@ -169,6 +169,12 @@ pub fn draft_not_opened(why: &str) -> String {
     because("Couldn’t open that draft", why)
 }
 
+/// A forward opened without some of its message's files: they are too large to send, or could
+/// not be downloaded.
+pub fn forwarded_without(names: &[String]) -> String {
+    format!("Couldn’t attach {}.", names.join(", "))
+}
+
 /// ⌘K's Forward as Attachment, when the message could not be made.
 pub fn not_forwarded_as_attachment(why: &str) -> String {
     because("Couldn’t forward that as an attachment", why)

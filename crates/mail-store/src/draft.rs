@@ -1,5 +1,6 @@
-//! Drafts and templates: the tables `draft`, `draft_address`, `draft_attachment`, `template`,
-//! `template_address` and `template_attachment`, and the reminders `follow_up_held` keeps for a
+//! Drafts and templates: the tables `draft`, `draft_address`, `draft_attachment`,
+//! `draft_original`, `draft_original_picture`, `template`, `template_address` and
+//! `template_attachment`, and the reminders `follow_up_held` keeps for a
 //! message that has not left, and the links `draft_copy` keeps to the copies on a server, with what a fetch of
 //! them leaves behind: `draft_successor` and `draft_refused`.
 //!
@@ -51,6 +52,11 @@ const ADDRESS_INSERT: &str = include_str!("../sql/draft/address_insert.sql");
 const ATTACHMENTS: &str = include_str!("../sql/draft/attachments.sql");
 const ATTACHMENT_CLEAR: &str = include_str!("../sql/draft/attachment_clear.sql");
 const ATTACHMENT_INSERT: &str = include_str!("../sql/draft/attachment_insert.sql");
+const ORIGINAL: &str = include_str!("../sql/draft/original.sql");
+const ORIGINAL_CLEAR: &str = include_str!("../sql/draft/original_clear.sql");
+const ORIGINAL_INSERT: &str = include_str!("../sql/draft/original_insert.sql");
+const ORIGINAL_PICTURES: &str = include_str!("../sql/draft/original_pictures.sql");
+const ORIGINAL_PICTURE_INSERT: &str = include_str!("../sql/draft/original_picture_insert.sql");
 const REMOVE: &str = include_str!("../sql/draft/remove.sql");
 const WITHDRAW: &str = include_str!("../sql/draft/withdraw.sql");
 const SET_STATE: &str = include_str!("../sql/draft/set_state.sql");
@@ -67,6 +73,14 @@ pub struct Attachment {
     /// The `Content-ID` of an image the HTML body shows by `cid:`, for a part that goes out
     /// inline.
     pub content_id: Option<ContentId>,
+}
+
+/// The message a forward passes on as it was written, as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Original {
+    pub text: String,
+    pub html: BlobHash,
+    pub pictures: Vec<Attachment>,
 }
 
 /// A draft as stored.
@@ -87,6 +101,7 @@ pub struct Record {
     pub text: String,
     pub html: Option<String>,
     pub attachments: Vec<Attachment>,
+    pub original: Option<Original>,
     pub receipt: ReceiptRequest,
     pub openpgp: Option<Mode>,
     pub smime: Option<Mode>,
@@ -194,8 +209,8 @@ pub async fn attach(
     })
 }
 
-/// Keeps a draft, replacing the one with its id: its row, its addresses and its attachments
-/// together. What is queued for it stays. [`StoreError::Conflict`] when its account, identity,
+/// Keeps a draft, replacing the one with its id: its row, its addresses, its attachments and the
+/// message it passes on together. What is queued for it stays. [`StoreError::Conflict`] when its account, identity,
 /// message or a blob it names is not stored.
 pub async fn put(write: &mut Write, draft: &Record) -> Result<(), StoreError> {
     let state = codec::state_columns(&draft.state)?;
@@ -242,8 +257,59 @@ pub async fn put(write: &mut Write, draft: &Record) -> Result<(), StoreError> {
         ],
     )
     .await?;
+    write_original(write, &id, draft.original.as_ref()).await?;
     write.touch(Areas::DRAFTS);
     Ok(())
+}
+
+/// Writes the message a draft passes on over the one it had.
+async fn write_original(
+    write: &mut Write,
+    draft: &[u8],
+    original: Option<&Original>,
+) -> Result<(), StoreError> {
+    // Its pictures go with it.
+    sqlx::query(ORIGINAL_CLEAR)
+        .bind(draft)
+        .execute(write.connection())
+        .await?;
+    let Some(original) = original else {
+        return Ok(());
+    };
+    sqlx::query(ORIGINAL_INSERT)
+        .bind(draft)
+        .bind(&original.text)
+        .bind(codec::hash_blob(&original.html))
+        .execute(write.connection())
+        .await?;
+    for (position, picture) in original.pictures.iter().enumerate() {
+        sqlx::query(ORIGINAL_PICTURE_INSERT)
+            .bind(draft)
+            .bind(codec::int_of(position as u64))
+            .bind(&picture.name)
+            .bind(&picture.mime)
+            .bind(codec::hash_blob(&picture.blob))
+            .bind(picture.content_id.as_ref().map(ContentId::as_str))
+            .execute(write.connection())
+            .await?;
+    }
+    Ok(())
+}
+
+async fn original_of(reads: &mut impl Reads, draft: &[u8]) -> Result<Option<Original>, StoreError> {
+    let Some(row) = sqlx::query(ORIGINAL)
+        .bind(draft)
+        .fetch_optional(reads.connection())
+        .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Original {
+        text: row.try_get("body_text")?,
+        html: codec::hash_from(&row.try_get::<Vec<u8>, _>("html")?)
+            .map_err(unreadable("forwarded message blob"))?,
+        pictures: files_of(reads, draft, ORIGINAL_PICTURES).await?,
+    }))
 }
 
 /// Moves a draft to a send state without touching the rest of it, and says it was touched at
@@ -375,7 +441,17 @@ pub(crate) async fn read_rows(
             AddressKind::ReplyTo => recipients.reply_to.push(address),
         }
     }
-    let rows = sqlx::query(attachments)
+    let files = files_of(reads, owner, attachments).await?;
+    Ok((recipients, files))
+}
+
+/// The files `statement` lists for `owner`, in order.
+async fn files_of(
+    reads: &mut impl Reads,
+    owner: &[u8],
+    statement: &'static str,
+) -> Result<Vec<Attachment>, StoreError> {
+    let rows = sqlx::query(statement)
         .bind(owner)
         .fetch_all(reads.connection())
         .await?;
@@ -400,7 +476,7 @@ pub(crate) async fn read_rows(
                 .transpose()?,
         });
     }
-    Ok((recipients, files))
+    Ok(files)
 }
 
 /// The recipients of a stored draft or template, by header.
@@ -428,6 +504,7 @@ async fn record_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Record, St
     let id = codec::id_from(&row.try_get::<Vec<u8>, _>("id")?).map_err(unreadable(what))?;
     let (recipients, attachments) =
         read_rows(reads, &codec::id_blob(&id), ADDRESSES, ATTACHMENTS).await?;
+    let original = original_of(reads, &codec::id_blob(&id)).await?;
     let message = |column| -> Result<Option<MessageId>, StoreError> {
         row.try_get::<Option<Vec<u8>>, _>(column)?
             .map(|bytes| {
@@ -460,6 +537,7 @@ async fn record_of(reads: &mut impl Reads, row: &SqliteRow) -> Result<Record, St
         text: row.try_get("body_text")?,
         html: row.try_get("body_html")?,
         attachments,
+        original,
         receipt: ReceiptRequest::from_word(&row.try_get::<String, _>("receipt")?)
             .map_err(unreadable(what))?,
         openpgp: codec::mode_from(row.try_get("openpgp")?).map_err(unreadable(what))?,

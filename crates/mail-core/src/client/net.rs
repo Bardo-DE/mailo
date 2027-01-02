@@ -342,6 +342,18 @@ impl Net<'_> {
             .await
     }
 
+    /// [`Net::ensure_body`], and the files left on the server that a forward of `message` can
+    /// carry (`SyncOps::ensure_to_forward`).
+    pub async fn ensure_to_forward(&self, message: MessageId) -> Result<(), (Retry, String)> {
+        self.0
+            .on_runtime(async move |client| {
+                let _claim = client.wanted().claim(message);
+                let mail = client.shared_mail();
+                mail.sync().ensure_to_forward(message).await
+            })
+            .await
+    }
+
     /// Download one attachment left on the server.
     pub async fn fetch_part(&self, message: MessageId, section: &Section) -> Result<(), CallError> {
         let section = section.clone();

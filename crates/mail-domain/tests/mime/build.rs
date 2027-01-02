@@ -473,6 +473,7 @@ fn a_delivery_report_is_asked_of_the_envelope_and_never_of_the_bytes() {
     assert_eq!(asked.delivery, DeliveryReport::Requested);
     let unasked = Draft {
         delivery: DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         ..asking.clone()
     };
@@ -480,6 +481,64 @@ fn a_delivery_report_is_asked_of_the_envelope_and_never_of_the_bytes() {
     assert_eq!(plain.delivery, DeliveryReport::Unrequested);
     // Only the request differs: the message itself is byte for byte the same.
     assert_eq!(asked.message, plain.message);
+}
+
+#[test]
+fn a_message_passed_on_as_it_was_goes_under_what_was_written() {
+    let me = identity();
+    let html = b"<hr><p>Quarterly <a href=\"https://example.test/q\">numbers</a>\
+        <img src=\"cid:chart@example.test\"></p>";
+    let chart = BlobHash::of(b"chart");
+    let forward = |above: Option<&str>| Draft {
+        text: "see <below>".to_owned(),
+        html: above.map(str::to_owned),
+        original: Some(mail_domain::Original {
+            text: "---------- Forwarded message ----------\r\nQuarterly numbers".to_owned(),
+            html: BlobHash::of(html),
+            pictures: vec![mail_domain::PendingAttachment {
+                name: "chart.png".to_owned(),
+                mime: mime::IMAGE_PNG,
+                blob: chart,
+                cid: mail_domain::ContentId::parse("chart@example.test"),
+            }],
+        }),
+        ..draft(None, None)
+    };
+    let parts = [
+        (BlobHash::of(html), html.to_vec()),
+        (chart, b"chart".to_vec()),
+    ];
+    // (what the editor wrote as HTML, what stands above the original in the HTML part)
+    for (above, written) in [
+        (Some("<p>see below</p>"), "<p>see below</p><hr>"),
+        // A plain-text message still sends the original's HTML, its own words escaped above.
+        (None, "see &lt;below&gt;</div><hr>"),
+    ] {
+        let sent = posting(&forward(above), &me, None, &parts).unwrap();
+        let parsed = parse(&sent.message).unwrap();
+        let text = parsed.text.unwrap();
+        let mine = text.find("see <below>").unwrap();
+        assert!(mine < text.find("Quarterly numbers").unwrap(), "{text}");
+        let body = parsed.html.unwrap();
+        assert!(body.contains(written), "{body}");
+        assert!(body.contains("href=\"https://example.test/q\""), "{body}");
+        let picture = parsed
+            .attachments
+            .iter()
+            .find(|part| part.name == "chart.png")
+            .expect("the picture goes with it");
+        assert!(
+            matches!(picture.inline, mail_domain::Inline::Embedded { .. }),
+            "{:?}",
+            picture.inline
+        );
+    }
+
+    let missing = posting(&forward(None), &me, None, &parts[1..]);
+    assert!(
+        matches!(missing, Err(MimeError::MissingPart(_))),
+        "{missing:?}"
+    );
 }
 
 /// A message carried whole, as forwarding one as an attachment does. RFC 2046 §5.2.1 allows a

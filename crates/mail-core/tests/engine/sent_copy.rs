@@ -226,6 +226,7 @@ fn draft() -> Draft {
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Editing,
         updated: now(),

@@ -776,6 +776,7 @@ async fn queued(graph_port: u16, registration: OAuthClient, graph: Credential) -
         smime: None,
         priority: mail_domain::Priority::Normal,
         delivery: mail_domain::DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Editing,
         updated: t0(),

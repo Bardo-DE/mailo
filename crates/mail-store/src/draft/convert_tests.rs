@@ -38,6 +38,7 @@ fn full_draft() -> Record {
         smime: None,
         priority: Priority::High,
         delivery: mail_domain::DeliveryReport::Requested,
+        original: None,
         automatic: true,
         state: SendState::Sent {
             at: at(5),

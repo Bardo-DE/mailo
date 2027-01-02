@@ -20,7 +20,6 @@ use ui_components::style::tokens::control_size::ControlSize;
 
 use super::life;
 use super::page::{Guard, Notice, Page};
-use mail_core::client::compose::ATTACHMENT_BUDGET;
 use mail_ui_kit::press::on_primary;
 use mail_ui_model::settings::MessageFormat;
 
@@ -153,7 +152,7 @@ impl BodyRefused {
     }
 }
 
-/// A file asked for, read when it is a regular file within the budget.
+/// A file asked for, read when it is a regular file within what may be attached.
 enum Picked {
     Read(Vec<u8>),
     TooLarge,
@@ -164,8 +163,8 @@ enum Picked {
 /// Read `path`. A symbolic link is followed, and read only if what it names is a regular file:
 /// a folder is refused rather than walked, and a pipe or a device is never opened, since opening
 /// one can wait for good. The size is checked before reading, so a 4 GB file is refused rather
-/// than read, and the read stops past the budget in case the file grew in between.
-fn read_picked(path: &Path) -> Picked {
+/// than read, and the read stops past `cap` in case the file grew in between.
+fn read_picked(path: &Path, cap: u64) -> Picked {
     let Ok(meta) = std::fs::metadata(path) else {
         return Picked::Unreadable;
     };
@@ -175,15 +174,15 @@ fn read_picked(path: &Path) -> Picked {
     if !meta.is_file() {
         return Picked::Unreadable;
     }
-    if meta.len() > ATTACHMENT_BUDGET {
+    if meta.len() > cap {
         return Picked::TooLarge;
     }
     let Ok(file) = std::fs::File::open(path) else {
         return Picked::Unreadable;
     };
     let mut bytes = Vec::new();
-    match file.take(ATTACHMENT_BUDGET + 1).read_to_end(&mut bytes) {
-        Ok(_) if bytes.len() as u64 > ATTACHMENT_BUDGET => Picked::TooLarge,
+    match file.take(cap.saturating_add(1)).read_to_end(&mut bytes) {
+        Ok(_) if bytes.len() as u64 > cap => Picked::TooLarge,
         Ok(_) => Picked::Read(bytes),
         Err(_) => Picked::Unreadable,
     }
@@ -193,10 +192,15 @@ fn read_picked(path: &Path) -> Picked {
 /// [`Lands`]. What could not be stored is named in one note once all have been tried.
 fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
     spawn(async move {
+        let from = page.peek().from.clone();
+        let cap = mail_ui_kit::live::client()
+            .compose()
+            .attach_cap(&from)
+            .await;
         let mut refused = Vec::new();
         for (path, lands) in paths {
             let name = mail_ui_kit::pick::file_name(&path);
-            let picked = tokio::task::spawn_blocking(move || read_picked(&path))
+            let picked = tokio::task::spawn_blocking(move || read_picked(&path, cap))
                 .await
                 .unwrap_or(Picked::Unreadable);
             let bytes = match picked {
@@ -393,10 +397,11 @@ mod tests {
             ]);
         }
         for (name, expected) in cases {
-            assert_eq!(kind(&read_picked(&at(name))), expected, "{name}");
+            let picked = read_picked(&at(name), ATTACHMENT_BUDGET);
+            assert_eq!(kind(&picked), expected, "{name}");
         }
         #[cfg(unix)]
-        match read_picked(&at("to-note")) {
+        match read_picked(&at("to-note"), ATTACHMENT_BUDGET) {
             Picked::Read(bytes) => assert_eq!(bytes, b"hello", "the link read as its file"),
             other => panic!("the link to a file was {}", kind(&other)),
         }

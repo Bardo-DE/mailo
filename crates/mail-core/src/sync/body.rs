@@ -14,6 +14,7 @@
 
 use super::access::access;
 use super::*;
+use crate::error::Logged;
 use mail_domain::Retry;
 
 impl crate::mail::SyncOps<'_> {
@@ -36,6 +37,29 @@ impl crate::mail::SyncOps<'_> {
             mail_domain::Body::Absent => self.fetch_body(message).await,
             mail_domain::Body::Present { .. } => Ok(()),
         }
+    }
+
+    /// Download what forwarding `message` passes on: its body ([`ensure_body`](Self::ensure_body)),
+    /// then the files left on the server that the forward can carry. A file that cannot be
+    /// downloaded is left there and logged, and the forward says it went without it
+    /// ([`crate::compose::left_behind`]). An error is the body's: there is nothing to forward.
+    pub async fn ensure_to_forward(
+        &self,
+        message: mail_domain::MessageId,
+    ) -> Result<(), (Retry, String)> {
+        self.ensure_body(message).await?;
+        let sections = async {
+            let mut read = self.0.store().read().await?;
+            crate::compose::forward_fetches(&mut read, message).await
+        }
+        .await
+        .map_err(|e| (Retry::Fatal, e.to_string()))?;
+        for section in sections {
+            self.fetch_part(message, &section)
+                .await
+                .or_log("a file to forward could not be downloaded");
+        }
+        Ok(())
     }
 
     /// Download one message's body and store it, so the reader's next read shows it.

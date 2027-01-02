@@ -10,9 +10,9 @@
 //! domain; going up it is read by [`media_type::parse`], so one that names no type reads as
 //! `application/octet-stream`.
 
-use mail_domain::{Draft, PendingAttachment, Template, media_type};
+use mail_domain::{Draft, Original, PendingAttachment, Template, media_type};
 
-use super::{Attachment, Record, TemplateRecord};
+use super::{Attachment, Original as StoredOriginal, Record, TemplateRecord};
 
 impl From<Attachment> for PendingAttachment {
     fn from(attachment: Attachment) -> Self {
@@ -32,6 +32,30 @@ impl From<&PendingAttachment> for Attachment {
             mime: attachment.mime.to_string(),
             blob: attachment.blob,
             content_id: attachment.cid.clone(),
+        }
+    }
+}
+
+impl From<StoredOriginal> for Original {
+    fn from(original: StoredOriginal) -> Self {
+        Original {
+            text: original.text,
+            html: original.html,
+            pictures: original
+                .pictures
+                .into_iter()
+                .map(PendingAttachment::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&Original> for StoredOriginal {
+    fn from(original: &Original) -> Self {
+        StoredOriginal {
+            text: original.text.clone(),
+            html: original.html,
+            pictures: original.pictures.iter().map(Attachment::from).collect(),
         }
     }
 }
@@ -56,6 +80,7 @@ impl From<Record> for Draft {
                 .into_iter()
                 .map(PendingAttachment::from)
                 .collect(),
+            original: record.original.map(Original::from),
             receipt: record.receipt,
             openpgp: record.openpgp,
             smime: record.smime,
@@ -85,6 +110,7 @@ impl From<&Draft> for Record {
             text: draft.text.clone(),
             html: draft.html.clone(),
             attachments: draft.attachments.iter().map(Attachment::from).collect(),
+            original: draft.original.as_ref().map(StoredOriginal::from),
             receipt: draft.receipt,
             openpgp: draft.openpgp,
             smime: draft.smime,

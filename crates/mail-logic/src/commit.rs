@@ -33,9 +33,7 @@ pub fn restored_blobs(undo: &Patch) -> Vec<BlobHash> {
                     .into_iter()
                     .chain(message.attachments.iter().filter_map(Attachment::blob))
                     .collect(),
-                Change::DraftUpsert(draft) => {
-                    draft.attachments.iter().map(|file| file.blob).collect()
-                }
+                Change::DraftUpsert(draft) => draft.blobs().collect(),
                 _ => Vec::new(),
             }
         })

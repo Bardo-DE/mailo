@@ -20,7 +20,7 @@ use mail_domain::{
     Address, Attachment, EmailAddress, Inline, Message, MessageId, RuleAction, RuleState, Section,
 };
 use mail_logic::arrival::{ArrivalEffect, DraftRequest};
-use mail_logic::compose::{ATTACHMENT_BUDGET, Writing};
+use mail_logic::compose::Writing;
 use mail_logic::fetch::{REASON_AT_MOST, said};
 use mail_logic::own::Own;
 use mail_logic::rules::guard::{Occasion, Refusal};
@@ -312,10 +312,11 @@ async fn forward(
     let at_least = attached(message).fold(0u64, |total, a| {
         total.saturating_add(if a.is_here() { a.size } else { a.size / 2 })
     });
-    if at_least > ATTACHMENT_BUDGET {
-        return Err(too_large());
-    }
     let mut write = store.write().await?;
+    let budget = crate::compose::carry_budget(&mut write, &message.account).await;
+    if at_least > budget {
+        return Err(too_large(budget));
+    }
     mail_store::rule::hold_forward(
         &mut write,
         &message.account,
@@ -338,9 +339,9 @@ fn attached(message: &Message) -> impl Iterator<Item = &Attachment> {
         .filter(|a| a.inline == Inline::Attached)
 }
 
-fn too_large() -> CoreError {
+fn too_large(budget: u64) -> CoreError {
     CoreError::from(RuleError::ForwardTooLarge {
-        limit: mail_domain::human_size(ATTACHMENT_BUDGET),
+        limit: mail_domain::human_size(budget),
     })
 }
 
@@ -375,12 +376,15 @@ async fn pass_on(
     )
     .await?;
     let sizes: Vec<u64> = attached(message).map(|a| a.size).collect();
-    if draft.attachments.len() < sizes.len() {
+    // A picture the body shows is not one of the files.
+    let files = draft.attachments.iter().filter(|a| a.cid.is_none()).count();
+    if files < sizes.len() {
         let total = sizes
             .iter()
             .fold(0u64, |sum, size| sum.saturating_add(*size));
-        return Err(match total > ATTACHMENT_BUDGET {
-            true => too_large(),
+        let budget = crate::compose::carry_budget(&mut write, &message.account).await;
+        return Err(match total > budget {
+            true => too_large(budget),
             false => CoreError::from(RuleError::ForwardAttachment),
         });
     }
@@ -431,6 +435,7 @@ mod tests {
     use super::*;
     use crate::support_tests::account;
     use mail_domain::{ReadState, ReplyScope, RuleId, Star};
+    use mail_logic::compose::ATTACHMENT_BUDGET;
 
     const PERSON: &str = "Return-Path: <a@b.c>\r\n\r\nShall we?";
 

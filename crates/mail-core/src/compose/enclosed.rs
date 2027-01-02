@@ -18,7 +18,7 @@ use mail_domain::*;
 use mail_logic::editor::plain_to_flowed;
 use mail_store::{Reads, Write};
 
-use super::{ATTACHMENT_BUDGET, identity_of, message_of, signed};
+use super::{carry_budget, identity_of, message_of, signed};
 
 /// How a forward carries the message it passes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,10 +85,11 @@ async fn sent_bytes(reads: &mut impl Reads, message: &Message) -> Result<BlobHas
     };
     let bytes = sent_bytes_of(reads, message).await?;
     let size = bytes.len() as u64;
-    if size > ATTACHMENT_BUDGET {
+    let budget = carry_budget(reads, &message.account).await;
+    if size > budget {
         return Err(CoreError::from(DraftError::MessageTooBig {
             size: mail_domain::human_size(size),
-            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
+            limit: mail_domain::human_size(budget),
         }));
     }
     Ok(raw)

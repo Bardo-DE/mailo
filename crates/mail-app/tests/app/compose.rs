@@ -321,8 +321,8 @@ fn the_reply_body_quotes_the_original_beneath_what_was_written() {
 #[test]
 fn a_reply_with_nobody_to_send_it_to_says_so_rather_than_offering_to_send_it() {
     crate::lane(async move {
-        // Replying to something you sent yourself. `Draft::reply_to` drops your own address, which
-        // is right, and the command then printed "send it with: mailo send <id>" for a draft whose
+        // Replying to something you sent to blind recipients alone. There is nobody to name, and
+        // the command then printed "send it with: mailo send <id>" for a draft whose
         // send fails with "cannot build a message with no recipients" — and the CLI has no command
         // that adds one, so the advice could not be followed at all.
         let (store, _dir) = seeded().await;
@@ -403,10 +403,9 @@ fn the_attribution_line_is_in_the_senders_zone_not_utc() {
     });
 }
 
-/// A message this account sent, so a reply to it has nowhere to go.
+/// A message this account sent to blind recipients alone, so a reply to it has nobody to name.
 ///
-/// `From` is the identity's own address and there is no other recipient, which is the shape
-/// `Draft::reply_to` deliberately empties: replying to yourself addresses nobody.
+/// `From` is the identity's own address and neither `To` nor `Cc` names anyone.
 async fn own_message(store: &Arc<Store>) -> MessageId {
     let id = MessageId::generate();
     let raw = put_blob(store, b"raw to self").await;
@@ -421,12 +420,12 @@ async fn own_message(store: &Arc<Store>) -> MessageId {
             email: "me@example.test".parse().unwrap(),
         }),
         reply_to: vec![],
-        to: vec![Address {
-            name: None,
-            email: "me@example.test".parse().unwrap(),
-        }],
+        to: vec![],
         cc: vec![],
-        bcc: vec![],
+        bcc: vec![Address {
+            name: None,
+            email: "hidden@example.test".parse().unwrap(),
+        }],
         subject: "a note to myself".to_owned(),
         in_reply_to: None,
         references: vec![],
@@ -1007,6 +1006,7 @@ mod forwarding {
                 )
                 .await)
                 .unwrap(),
+                &[],
             );
 
             assert!(out.contains("Fwd: lunch on friday"), "{out}");
@@ -1273,6 +1273,7 @@ mod forwarding_as_an_attachment {
                 )
                 .await)
                 .unwrap(),
+                &[],
             );
             assert!(out.contains("  attached The engine notes.eml"), "{out}");
         });

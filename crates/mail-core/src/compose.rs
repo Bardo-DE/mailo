@@ -41,15 +41,16 @@ mod weight;
 pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
 pub use error::DraftError;
 pub use format::written_as;
-use mail_logic::compose::{
-    ATTACHMENT_BUDGET, Answer, Leaves, Myself, Quote, Writing, media_type_of,
-};
+use mail_logic::compose::{Answer, Leaves, Myself, Quote, Writing, media_type_of};
 pub(crate) use modes::draft_auto_reply;
 pub use modes::{
     Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
 };
 pub use pictures::sized;
-pub use weight::{can_ask_delivery_report, send_limit, weigh};
+pub use weight::{
+    attach_cap, can_ask_delivery_report, carry_budget, forward_fetches, left_behind, send_limit,
+    weigh,
+};
 
 use crate::signature;
 
@@ -222,16 +223,18 @@ pub async fn draft_forward_in(
 }
 
 /// The files a forward passes on: `original`'s attachments that are held here, in order, while
-/// they fit in [`ATTACHMENT_BUDGET`].
+/// they fit in what the account sends ([`carry_budget`]).
 ///
 /// A picture the HTML embeds by `cid:` is not one, since the forward goes as text. A part still
 /// on the server is left behind, as is one past the budget: the forward is still worth sending
-/// without it, and the composer shows what it carries. A rule's forward, which nobody reads over,
-/// is not made without one ([`crate::rules::speak`]).
+/// without it, and whoever made it is told which ([`left_behind`]). What makes it downloads the
+/// parts first ([`crate::SyncOps::ensure_to_forward`]). A rule's forward, which nobody reads
+/// over, is not made without one ([`crate::rules::speak`]).
 ///
 /// Only a part kept counts against the budget: one left behind takes nothing of it, so a smaller
 /// part after it still goes.
 async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment> {
+    let budget = carry_budget(write, &original.account).await;
     let held: Vec<(usize, &Attachment)> = original
         .attachments
         .iter()
@@ -252,7 +255,7 @@ async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment
         .filter_map(|((_, a), blob)| Some((a, blob?)))
         .scan(0u64, |total, (a, blob)| {
             let with = total.saturating_add(a.size);
-            Some((with <= ATTACHMENT_BUDGET).then(|| {
+            Some((with <= budget).then(|| {
                 *total = with;
                 PendingAttachment {
                     name: a.name.clone(),
@@ -580,10 +583,11 @@ pub async fn attach_bytes(
 
     let carried: u64 = attached_size(write, &draft).await;
     let total = carried.saturating_add(bytes.len() as u64);
-    if total > ATTACHMENT_BUDGET {
+    let cap = attach_cap(write, &draft.account).await;
+    if total > cap {
         return Err(CoreError::from(DraftError::AttachmentsTooBig {
             total: mail_domain::human_size(total),
-            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
+            limit: mail_domain::human_size(cap),
         }));
     }
 
@@ -625,10 +629,11 @@ pub async fn attach_inline(
 
     let carried: u64 = attached_size(write, &draft).await;
     let total = carried.saturating_add(bytes.len() as u64);
-    if total > ATTACHMENT_BUDGET {
+    let cap = attach_cap(write, &draft.account).await;
+    if total > cap {
         return Err(CoreError::from(DraftError::AttachmentsTooBig {
             total: mail_domain::human_size(total),
-            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
+            limit: mail_domain::human_size(cap),
         }));
     }
     // Measured as the reopened draft spends it: as base64.
@@ -711,11 +716,13 @@ pub async fn attach_file(
 ) -> Result<Draft, CoreError> {
     // Checked before reading, so attaching a 4 GB file is an error rather than 4 GB of memory.
     let size = std::fs::metadata(path).map_err(CoreError::at(path))?.len();
-    if size > ATTACHMENT_BUDGET {
+    let account = draft_of(write, draft).await?.account;
+    let cap = attach_cap(write, &account).await;
+    if size > cap {
         return Err(CoreError::from(DraftError::FileTooBig {
             path: path.to_owned(),
             size: mail_domain::human_size(size),
-            limit: mail_domain::human_size(ATTACHMENT_BUDGET),
+            limit: mail_domain::human_size(cap),
         }));
     }
     let bytes = std::fs::read(path).map_err(CoreError::at(path))?;
@@ -779,17 +786,22 @@ pub async fn detach_file(
     }
 }
 
-/// The bytes a draft is already carrying.
+/// The bytes a draft is already carrying: its files, and the message it passes on.
 ///
 /// `size` rather than `get`: measuring by reading would load every file already attached each
 /// time another one is added, which on a message with three large files is three reads to
 /// answer a question one column already holds.
 async fn attached_size(reads: &mut impl Reads, draft: &Draft) -> u64 {
-    sizes_of(reads, draft.attachments.iter())
-        .await
-        .into_iter()
-        .flatten()
-        .sum()
+    let mut total = 0;
+    for blob in draft.blobs() {
+        let size = mail_store::blob::size(reads, &blob)
+            .await
+            .or_log("an attachment's size could not be read")
+            .flatten();
+        // One the store no longer has is nothing to send.
+        total += size.unwrap_or(0);
+    }
+    total
 }
 
 /// The size of each of `attachments`' blobs, `None` for one that cannot be read.
@@ -1785,6 +1797,7 @@ fn addresses(list: &[Address]) -> String {
 #[cfg(test)]
 mod carried_tests {
     use super::*;
+    use mail_logic::compose::ATTACHMENT_BUDGET;
 
     fn part(name: &str, size: u64) -> Attachment {
         Attachment {

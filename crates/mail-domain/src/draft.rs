@@ -37,6 +37,23 @@ pub struct PendingAttachment {
     pub cid: Option<ContentId>,
 }
 
+/// The message a forward passes on, as it was written: it goes out under what the person writes,
+/// and is not edited.
+///
+/// A copy of what is to be sent, in blobs of its own, so deleting the message it was taken from
+/// does not empty the draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    /// Its header lines and words as `format=flowed` text: what the plain part says after the
+    /// person's.
+    pub text: String,
+    /// Its header lines and HTML, a UTF-8 fragment. It goes out as it is, so whoever makes it
+    /// sanitises it first.
+    pub html: BlobHash,
+    /// The pictures the HTML shows by `cid:`.
+    pub pictures: Vec<PendingAttachment>,
+}
+
 /// Where a draft is in its lifecycle. Visible in the UI: "Sending…", "Failed — retry".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
@@ -226,6 +243,10 @@ pub struct Draft {
     pub text: String,
     pub html: Option<String>,
     pub attachments: Vec<PendingAttachment>,
+    /// The message passed on as it was, under [`Draft::text`] and [`Draft::html`]. Defaulted, and
+    /// left out when absent, so drafts persisted without one load and are written as they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Original>,
     /// Whether the message asks for a read receipt. Defaulted so drafts persisted before
     /// receipts existed still load.
     #[serde(default)]
@@ -267,6 +288,18 @@ pub enum ReplyScope {
 }
 
 impl Draft {
+    /// Every blob the draft keeps: its attachments', and its [`Original`]'s.
+    pub fn blobs(&self) -> impl Iterator<Item = BlobHash> + '_ {
+        let original = self.original.iter().flat_map(|original| {
+            std::iter::once(original.html)
+                .chain(original.pictures.iter().map(|picture| picture.blob))
+        });
+        self.attachments
+            .iter()
+            .map(|file| file.blob)
+            .chain(original)
+    }
+
     /// A reply to `msg`.
     ///
     /// Sets `in_reply_to` and inherits `References`, so the reply threads correctly for the
@@ -275,6 +308,12 @@ impl Draft {
     /// `Reply-To` wins over `From` when the sender set one (RFC 5322 §3.6.2), which is what
     /// routes a list reply to the list rather than to whoever happened to post.
     ///
+    /// A message the person sent themselves, its `From` one of `own`, `identity` among them, is
+    /// answered to the people it went to: its `To`, and under [`ReplyScope::All`] its `Cc`. One
+    /// sent to nobody else is answered to its `To` as it is, which is the person.
+    ///
+    /// The person's own addresses are otherwise left off both.
+    ///
     /// `text` is left empty: no quoted original. Quoting is a *rendering* decision — the
     /// `>`-prefix depth, the attribution line's wording and locale, whether to quote the
     /// HTML part at all — and doing it here would bake one answer into persisted draft rows
@@ -282,13 +321,21 @@ impl Draft {
     pub fn reply_to(
         msg: &Message,
         identity: &crate::account::Identity,
+        own: &[crate::account::Identity],
         scope: ReplyScope,
         now: Timestamp,
     ) -> Draft {
+        let sent_by_us = msg.from.as_ref().is_some_and(|from| {
+            std::iter::once(identity)
+                .chain(own)
+                .any(|mine| same_mailbox(from, &mine.from))
+        });
         // `Reply-To` when present, else `From`. Under `ReplyScope::All` the original sender
         // is kept as well, so a list reply still reaches the person who wrote it.
         // A message with no sender and no `Reply-To` has nobody to answer: `to` starts empty.
-        let mut to: Vec<Address> = if msg.reply_to.is_empty() {
+        let mut to: Vec<Address> = if sent_by_us {
+            msg.to.clone()
+        } else if msg.reply_to.is_empty() {
             msg.from.iter().cloned().collect()
         } else {
             msg.reply_to.clone()
@@ -297,14 +344,24 @@ impl Draft {
         if scope == ReplyScope::All {
             // The original recipients join `to`; the original `Cc` stays `Cc`, which is what
             // every other client does and what the recipients expect to see.
-            to.extend(msg.from.iter().cloned());
-            to.extend(msg.to.iter().cloned());
+            if !sent_by_us {
+                to.extend(msg.from.iter().cloned());
+                to.extend(msg.to.iter().cloned());
+            }
             cc.extend(msg.cc.iter().cloned());
         }
         // `Bcc` is never carried over: the original's blind recipients were blind for a
         // reason, and on a received message the field is our own address anyway.
-        dedup_addresses(&mut to, identity);
-        dedup_addresses(&mut cc, identity);
+        dedup_addresses(&mut to, identity, own);
+        dedup_addresses(&mut cc, identity, own);
+        if sent_by_us && to.is_empty() {
+            // Nobody else was written to: the person wrote to themselves.
+            for addr in &msg.to {
+                if !to.iter().any(|kept| same_mailbox(kept, addr)) {
+                    to.push(addr.clone());
+                }
+            }
+        }
         cc.retain(|addr| !to.iter().any(|kept| same_mailbox(kept, addr)));
 
         Draft {
@@ -320,6 +377,7 @@ impl Draft {
             text: String::new(),
             html: None,
             attachments: Vec::new(),
+            original: None,
             receipt: ReceiptRequest::Unrequested,
             openpgp: None,
             smime: None,
@@ -352,6 +410,7 @@ impl Draft {
             text: String::new(),
             html: None,
             attachments: Vec::new(),
+            original: None,
             receipt: ReceiptRequest::Unrequested,
             openpgp: None,
             smime: None,
@@ -386,6 +445,7 @@ impl Draft {
             text: String::new(),
             html: None,
             attachments: Vec::new(),
+            original: None,
             receipt: ReceiptRequest::Unrequested,
             openpgp: None,
             smime: None,
@@ -429,16 +489,22 @@ fn same_mailbox(a: &Address, b: &Address) -> bool {
 
 /// Drop our own addresses and any repeats, keeping the first occurrence of each mailbox.
 ///
-/// "Our own" is the identity's `from` *and* its `reply_to`: if replies to us are directed to
-/// an alias, that alias is us too, and a reply-all that includes it mails ourselves.
-fn dedup_addresses(addresses: &mut Vec<Address>, identity: &crate::account::Identity) {
+/// "Our own" is `identity`'s `from` *and* its `reply_to`: if replies to us are directed to
+/// an alias, that alias is us too, and a reply-all that includes it mails ourselves. The `from`
+/// of each of `own`, the account's other identities, is us as well.
+fn dedup_addresses(
+    addresses: &mut Vec<Address>,
+    identity: &crate::account::Identity,
+    own: &[crate::account::Identity],
+) {
     let mut kept: Vec<Address> = Vec::with_capacity(addresses.len());
     for addr in addresses.drain(..) {
         let ours = same_mailbox(&addr, &identity.from)
             || identity
                 .reply_to
                 .as_ref()
-                .is_some_and(|own| same_mailbox(&addr, own));
+                .is_some_and(|reply_to| same_mailbox(&addr, reply_to))
+            || own.iter().any(|mine| same_mailbox(&addr, &mine.from));
         if ours || kept.iter().any(|k| same_mailbox(k, &addr)) {
             continue;
         }
@@ -534,7 +600,7 @@ mod tests {
         msg.reply_to = vec![addr("list@example.test")];
         let me = identity();
 
-        let sender = Draft::reply_to(&msg, &me, ReplyScope::Sender, at());
+        let sender = Draft::reply_to(&msg, &me, &[], ReplyScope::Sender, at());
         assert_eq!(
             sender.to,
             vec![addr("list@example.test")],
@@ -542,7 +608,7 @@ mod tests {
         );
 
         // Reply-all still reaches the person who actually wrote it.
-        let all = Draft::reply_to(&msg, &me, ReplyScope::All, at());
+        let all = Draft::reply_to(&msg, &me, &[], ReplyScope::All, at());
         assert!(all.to.iter().any(|a| a.email == "list@example.test"));
         assert!(
             all.to.iter().any(|a| a.email == "sender@example.test"),
@@ -554,9 +620,9 @@ mod tests {
     fn a_reply_to_a_message_with_no_sender_has_nobody_to_write_to() {
         let mut msg = message("Lunch");
         msg.from = None;
-        let draft = Draft::reply_to(&msg, &identity(), ReplyScope::Sender, at());
+        let draft = Draft::reply_to(&msg, &identity(), &[], ReplyScope::Sender, at());
         assert!(draft.to.is_empty());
-        let all = Draft::reply_to(&msg, &identity(), ReplyScope::All, at());
+        let all = Draft::reply_to(&msg, &identity(), &[], ReplyScope::All, at());
         assert_eq!(all.to, vec![addr("other@example.test")]);
     }
 
@@ -564,7 +630,7 @@ mod tests {
     fn reply_to_sender_only() {
         let msg = message("Lunch");
         let me = identity();
-        let draft = Draft::reply_to(&msg, &me, ReplyScope::Sender, at());
+        let draft = Draft::reply_to(&msg, &me, &[], ReplyScope::Sender, at());
         assert_eq!(draft.to, vec![addr("sender@example.test")]);
         assert!(draft.cc.is_empty());
         assert!(draft.bcc.is_empty());
@@ -582,7 +648,7 @@ mod tests {
     fn reply_all_drops_us_and_bcc() {
         let msg = message("Lunch");
         let me = identity();
-        let draft = Draft::reply_to(&msg, &me, ReplyScope::All, at());
+        let draft = Draft::reply_to(&msg, &me, &[], ReplyScope::All, at());
         assert_eq!(
             draft.to,
             vec![addr("sender@example.test"), addr("other@example.test")]
@@ -602,13 +668,95 @@ mod tests {
         msg.cc = vec![addr("OTHER@example.test"), addr("cc@example.test")];
         let mut me = identity();
         me.reply_to = Some(addr("alias@example.test"));
-        let draft = Draft::reply_to(&msg, &me, ReplyScope::All, at());
+        let draft = Draft::reply_to(&msg, &me, &[], ReplyScope::All, at());
         assert_eq!(
             draft.to,
             vec![addr("sender@example.test"), addr("other@example.test")]
         );
         // `other` is already in `to`, so it is not repeated in `cc`.
         assert_eq!(draft.cc, vec![addr("cc@example.test")]);
+    }
+
+    #[test]
+    fn a_reply_to_ones_own_message_goes_to_whom_it_went() {
+        use ReplyScope::{All, Sender};
+        let me = identity();
+        let mut alias = identity();
+        alias.from = addr("alias@example.test");
+        let own = [me.clone(), alias];
+        // (From, To, Cc, Reply-To, scope, the reply's To, its Cc)
+        type Case = (
+            &'static str,
+            &'static [&'static str],
+            &'static [&'static str],
+            &'static [&'static str],
+            ReplyScope,
+            &'static [&'static str],
+            &'static [&'static str],
+        );
+        let cases: &[Case] = &[
+            (
+                "me@example.test",
+                &["bea@example.test"],
+                &["cy@example.test"],
+                &[],
+                Sender,
+                &["bea@example.test"],
+                &[],
+            ),
+            (
+                "me@example.test",
+                &["bea@example.test", "me@example.test"],
+                &["cy@example.test", "alias@example.test"],
+                &[],
+                All,
+                &["bea@example.test"],
+                &["cy@example.test"],
+            ),
+            // Sent from an alias, which is the person as much as the address answered from.
+            (
+                "ALIAS@example.test",
+                &["bea@example.test"],
+                &[],
+                &["list@example.test"],
+                Sender,
+                &["bea@example.test"],
+                &[],
+            ),
+            // Only to oneself.
+            (
+                "me@example.test",
+                &["me@example.test"],
+                &[],
+                &[],
+                Sender,
+                &["me@example.test"],
+                &[],
+            ),
+            (
+                "me@example.test",
+                &["alias@example.test"],
+                &[],
+                &[],
+                All,
+                &["alias@example.test"],
+                &[],
+            ),
+            // Blind recipients alone: nobody is named, and nobody is guessed.
+            ("me@example.test", &[], &[], &[], All, &[], &[]),
+        ];
+        let list = |emails: &[&str]| emails.iter().map(|e| addr(e)).collect::<Vec<_>>();
+        for (from, to, cc, reply_to, scope, want_to, want_cc) in cases {
+            let mut msg = message("Lunch");
+            msg.from = Some(addr(from));
+            msg.to = list(to);
+            msg.cc = list(cc);
+            msg.reply_to = list(reply_to);
+            let draft = Draft::reply_to(&msg, &me, &own, *scope, at());
+            let what = format!("{from} to {to:?} cc {cc:?}, {scope:?}");
+            assert_eq!(draft.to, list(want_to), "{what}");
+            assert_eq!(draft.cc, list(want_cc), "{what}");
+        }
     }
 
     #[test]
@@ -628,7 +776,7 @@ mod tests {
         for (subject, reply, forward) in CASES {
             let msg = message(subject);
             assert_eq!(
-                Draft::reply_to(&msg, &me, ReplyScope::Sender, at()).subject,
+                Draft::reply_to(&msg, &me, &[], ReplyScope::Sender, at()).subject,
                 *reply,
                 "reply to {subject:?}"
             );

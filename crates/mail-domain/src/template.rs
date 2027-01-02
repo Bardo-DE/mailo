@@ -112,6 +112,7 @@ impl Template {
             // message as it goes out; a template is the words, kept for many.
             priority: crate::priority::Priority::Normal,
             delivery: crate::receipt::DeliveryReport::Unrequested,
+            original: None,
             automatic: false,
             state: SendState::Editing,
             updated: now,
@@ -163,6 +164,7 @@ mod tests {
             smime: Some(Mode::Sign),
             priority: crate::priority::Priority::High,
             delivery: crate::receipt::DeliveryReport::Requested,
+            original: None,
             automatic: false,
             state: SendState::Sent {
                 at: at(8),

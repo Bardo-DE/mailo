@@ -2,7 +2,7 @@
 
 use crate::blob_hash::BlobHash;
 use crate::content::Address;
-use crate::draft::{Draft, PendingAttachment};
+use crate::draft::{Draft, Original, PendingAttachment};
 use crate::priority::Priority;
 use crate::protect::Mode;
 use crate::receipt::{DeliveryReport, ReceiptRequest};
@@ -32,6 +32,7 @@ impl Draft {
             text,
             html,
             attachments,
+            original,
             receipt,
             openpgp,
             smime,
@@ -91,6 +92,29 @@ impl Draft {
             DeliveryReport::Unrequested => 0,
             DeliveryReport::Requested => 1,
         });
+        // Last, and nothing when there is none: a draft without one hashes as it always has.
+        if let Some(Original {
+            text,
+            html,
+            pictures,
+        }) = original
+        {
+            put(&mut out, &lines(text));
+            out.extend_from_slice(html.as_bytes());
+            count(&mut out, pictures.len());
+            for PendingAttachment {
+                name,
+                mime,
+                blob,
+                cid,
+            } in pictures
+            {
+                put(&mut out, name);
+                put(&mut out, mime.as_ref());
+                out.extend_from_slice(blob.as_bytes());
+                put_optional(&mut out, cid.as_ref().map(|cid| cid.as_str()));
+            }
+        }
         BlobHash::of(&out)
     }
 }

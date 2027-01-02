@@ -418,6 +418,7 @@ pub(crate) fn draft() -> Draft {
         smime: None,
         priority: Priority::Normal,
         delivery: DeliveryReport::Unrequested,
+        original: None,
         automatic: false,
         state: SendState::Editing,
         updated: now(),
