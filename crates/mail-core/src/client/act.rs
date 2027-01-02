@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn archiving_a_conversation_files_all_of_it_and_a_star_waits_for_the_commit() {
+    fn archiving_a_conversation_clears_the_inbox_of_it_and_a_star_waits_for_the_commit() {
         let row = ThreadSummary {
             mailboxes: mail_domain::MailboxSet::only(MailboxRole::Inbox).with(MailboxRole::Sent),
             ..summary()
@@ -412,10 +412,10 @@ mod tests {
         let OpPreview::Becomes(archived) = after(&row, &Op::Archive) else {
             panic!("an archive can be previewed");
         };
-        // Every message moves, the copy in Sent too, as `Op::apply` moves them.
+        // What is in the inbox moves and the copy in Sent stays, as `Op::apply` has it.
         assert_eq!(
             archived.mailboxes,
-            mail_domain::MailboxSet::only(MailboxRole::Archive)
+            mail_domain::MailboxSet::only(MailboxRole::Archive).with(MailboxRole::Sent)
         );
         // A flag's colour is the newest starred message's, which a summary does not say.
         assert_eq!(after(&row, &Op::SetStar(Star::Starred)), OpPreview::Unknown);

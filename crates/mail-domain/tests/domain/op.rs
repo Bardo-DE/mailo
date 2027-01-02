@@ -470,18 +470,11 @@ fn apply_over_a_whole_thread() {
 
     let cases = vec![
         ApplyCase {
-            // m2 is already archived, so it is not touched, and undoing does not move it.
-            // m1 and m3 came from *different* mailboxes and each goes back to its own.
+            // Only m1 is in the inbox: m2 is archived already, and m3 stays in Trash.
             name: "archive a thread spanning three mailboxes",
             op: Op::Archive,
-            forward: vec![
-                Change::MessageMailbox(mid(1), MailboxRole::Archive),
-                Change::MessageMailbox(mid(3), MailboxRole::Archive),
-            ],
-            inverse: vec![
-                Change::MessageMailbox(mid(1), MailboxRole::Inbox),
-                Change::MessageMailbox(mid(3), MailboxRole::Trash),
-            ],
+            forward: vec![Change::MessageMailbox(mid(1), MailboxRole::Archive)],
+            inverse: vec![Change::MessageMailbox(mid(1), MailboxRole::Inbox)],
         },
         ApplyCase {
             name: "trash skips what is already trashed",
@@ -724,16 +717,16 @@ fn target_messages_acts_on_a_subset_of_the_thread() {
         "only the named message moves, though m3 is also unread"
     );
 
-    // Two of the three, and only the one that is not already archived is touched.
+    // Two of the three, and only the one that is not already in Trash is touched.
     let target = Target::Messages(vec![mid(2), mid(3)]);
-    let applied = Op::Archive.apply(&target, &thread, &messages, &server_caps(), now());
+    let applied = Op::Trash.apply(&target, &thread, &messages, &server_caps(), now());
     assert_eq!(
         applied.forward.changes,
-        vec![Change::MessageMailbox(mid(3), MailboxRole::Archive)]
+        vec![Change::MessageMailbox(mid(2), MailboxRole::Trash)]
     );
     assert_eq!(
         applied.inverse.changes,
-        vec![Change::MessageMailbox(mid(3), MailboxRole::Trash)]
+        vec![Change::MessageMailbox(mid(2), MailboxRole::Archive)]
     );
 
     // A message of some other thread names nothing here.
@@ -741,6 +734,65 @@ fn target_messages_acts_on_a_subset_of_the_thread() {
     let applied = Op::Archive.apply(&target, &thread, &messages, &server_caps(), now());
     assert!(applied.forward.changes.is_empty());
     assert!(applied.inverse.changes.is_empty());
+}
+
+/// Archiving a conversation is clearing it from the inbox: a reply stays in Sent, and what the
+/// person deleted or made spam stays there.
+#[test]
+fn archiving_moves_only_what_is_in_the_inbox() {
+    let messages: Vec<Message> = MailboxRole::ALL
+        .into_iter()
+        .zip(1..)
+        .map(|(mailbox, n)| Message {
+            id: mid(n),
+            mailbox,
+            ..mixed_thread().remove(0)
+        })
+        .collect();
+    let thread = thread_of(&messages, Snooze::Inactive, Pin::Unpinned, Mute::Unmuted);
+    let target = Target::Threads(vec![THREAD]);
+    let applied = Op::Archive.apply(&target, &thread, &messages, &server_caps(), now());
+    let inbox = mid(1);
+    assert_eq!(
+        applied.forward.changes,
+        [Change::MessageMailbox(inbox, MailboxRole::Archive)]
+    );
+    assert_eq!(
+        applied.inverse.changes,
+        [Change::MessageMailbox(inbox, MailboxRole::Inbox)]
+    );
+    assert_eq!(
+        applied.remote,
+        Some(RemoteIntent::SetMailbox {
+            messages: vec![inbox],
+            role: MailboxRole::Archive,
+        })
+    );
+}
+
+/// Archiving answers a reminder that came back, and undoing brings it back; one still waiting is
+/// left to wait.
+#[test]
+fn archiving_answers_a_reminder_that_came_back() {
+    let messages = mixed_thread();
+    let (at, set) = (at(900), at(100));
+    for (had, left) in [
+        (FollowUp::Returned { at, set }, Some(FollowUp::Inactive)),
+        (FollowUp::Until { at, set }, None),
+    ] {
+        let mut thread = thread_of(&messages, Snooze::Inactive, Pin::Unpinned, Mute::Unmuted);
+        thread.summary.follow_up = had;
+        let target = Target::Threads(vec![THREAD]);
+        let applied = Op::Archive.apply(&target, &thread, &messages, &server_caps(), now());
+        let reminder = |changes: &[Change]| {
+            changes.iter().find_map(|change| match change {
+                Change::ThreadFollowUp(_, now) => Some(*now),
+                _ => None,
+            })
+        };
+        assert_eq!(reminder(&applied.forward.changes), left, "{had:?}");
+        assert_eq!(reminder(&applied.inverse.changes), left.map(|_| had));
+    }
 }
 
 /// A follow-up from each state to each, over the whole thread and through one of its messages:

@@ -22,6 +22,8 @@ First public release.
   senders, keeps contact groups and saved searches, sets up accounts, and reads or changes any
   setting. It works on the same store as the window and does as your settings say. `mailo sync`
   exits 1 when any account could not be synced.
+- Archiving a conversation moves only what is in the inbox: your reply stays in Sent, and what you
+  deleted or marked as spam stays where you put it.
 - `mailo mcp` lets an AI assistant of your own read and sort your mail and write drafts. It
   cannot send or delete.
 - A failure to start is shown in a window (on Linux, when mailo's own window cannot start, this

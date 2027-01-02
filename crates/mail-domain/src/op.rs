@@ -103,6 +103,8 @@ impl On {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "v", rename_all = "snake_case")]
 pub enum Op {
+    /// Out of the inbox. What the conversation holds elsewhere stays there, and a reminder that
+    /// had come back ([`FollowUp::Returned`]) is answered by it.
     Archive,
     Trash,
     /// Out of Trash or Archive, back to Inbox.
@@ -442,7 +444,15 @@ impl Op {
         // Each `Change` is independent of the others -- one message's read flag, one message's
         // mailbox -- so `inverse` is built in the same order as `forward` rather than reversed.
         let (forward, inverse) = match self {
-            Op::Archive => move_into(&selected, MailboxRole::Archive),
+            Op::Archive => {
+                let (mut forward, mut inverse) = archive(&selected);
+                let prior = thread.summary.follow_up;
+                if !forward.is_empty() && prior != answered(prior) {
+                    forward.push(Change::ThreadFollowUp(id, answered(prior)));
+                    inverse.push(Change::ThreadFollowUp(id, prior));
+                }
+                (forward, inverse)
+            }
             Op::Trash => move_into(&selected, MailboxRole::Trash),
             Op::Spam => move_into(&selected, MailboxRole::Spam),
             Op::Restore => restore(&selected),
@@ -548,7 +558,15 @@ impl Op {
         let mut next = summary.clone();
         let filed = |role| MailboxSet::only(role);
         match self {
-            Op::Archive => next.mailboxes = filed(MailboxRole::Archive),
+            Op::Archive => {
+                if summary.mailboxes.contains(MailboxRole::Inbox) {
+                    next.mailboxes = summary
+                        .mailboxes
+                        .without(MailboxRole::Inbox)
+                        .with(MailboxRole::Archive);
+                    next.follow_up = answered(summary.follow_up);
+                }
+            }
             Op::Trash => next.mailboxes = filed(MailboxRole::Trash),
             Op::Spam => next.mailboxes = filed(MailboxRole::Spam),
             // Only what was filed into Trash, Archive or Spam comes back; Sent and Drafts stay.
@@ -762,7 +780,7 @@ fn select<'m>(target: &Target, messages: &'m [Message]) -> Vec<&'m Message> {
 /// File every selected message under `role`, remembering where each one came *from*.
 ///
 /// The inverse is per message, not per op: a thread whose messages sit in `Inbox` and `Sent`
-/// archives to one role but restores to two. Collapsing that to a single "put it back in the
+/// goes to Trash as one role but comes back as two. Collapsing that to a single "put it back in the
 /// inbox" silently moves the user's sent mail.
 fn move_into(selected: &[&Message], role: MailboxRole) -> (Vec<Change>, Vec<Change>) {
     let mut forward = Vec::new();
@@ -775,6 +793,29 @@ fn move_into(selected: &[&Message], role: MailboxRole) -> (Vec<Change>, Vec<Chan
         }
     }
     (forward, inverse)
+}
+
+/// The reminder `prior` is once its conversation is archived: one that came back with no reply is
+/// answered, or it would stay at the top of the inbox for the reply still in Sent. One still
+/// waiting waits on.
+fn answered(prior: FollowUp) -> FollowUp {
+    match prior {
+        FollowUp::Returned { .. } => FollowUp::Inactive,
+        FollowUp::Until { .. } | FollowUp::Inactive => prior,
+    }
+}
+
+/// File every selected message that is in the inbox under Archive, and nothing else.
+///
+/// A conversation in the inbox may hold the user's reply in Sent, and mail they deleted or made
+/// spam: clearing it from the inbox takes none of those back out of where they are.
+fn archive(selected: &[&Message]) -> (Vec<Change>, Vec<Change>) {
+    let inbox: Vec<&Message> = selected
+        .iter()
+        .copied()
+        .filter(|m| m.mailbox == MailboxRole::Inbox)
+        .collect();
+    move_into(&inbox, MailboxRole::Archive)
 }
 
 /// File every selected message into the folder `label` names: out to Archive, and into the label.

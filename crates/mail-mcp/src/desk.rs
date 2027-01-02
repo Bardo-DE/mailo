@@ -42,7 +42,7 @@ pub enum Refused {
     TooMany,
     #[error("it is in Spam or Trash; the person takes it out, in mailo")]
     PutAside,
-    #[error("only mail in the inbox can be archived or snoozed")]
+    #[error("only mail in the inbox can be snoozed")]
     NotInInbox,
     #[error("only mail in Archive can go back to the inbox")]
     NotArchived,
@@ -75,8 +75,6 @@ pub struct Letter<'a> {
 /// taking mail out of Spam teaches the junk filter, and a message could ask for it.
 #[derive(Debug)]
 pub enum Sorting {
-    /// What is in the inbox, to Archive. A reply in Sent stays there.
-    Archive,
     /// Back from Archive, or from being snoozed.
     ToInbox,
     /// Out of the inbox until then.
@@ -94,29 +92,23 @@ impl Sorting {
         now: Timestamp,
     ) -> Result<Vec<(On, Op)>, Refused> {
         let all = On::Conversation(held.id);
-        let each = |role, op: Op| -> Vec<(On, Op)> {
-            let there = placed.iter().filter(|(_, place)| *place == role);
-            there
-                .map(|(message, _)| (On::Message(held.id, *message), op.clone()))
-                .collect()
-        };
         let in_inbox = held.mailboxes.contains(MailboxRole::Inbox);
-        let archived = held.mailboxes.contains(MailboxRole::Archive);
         let put_aside = held.mailboxes.contains(MailboxRole::Spam)
             || held.mailboxes.contains(MailboxRole::Trash);
         match self {
             Sorting::Mark(op) => Ok(vec![(all, op.clone())]),
-            Sorting::Archive if in_inbox => Ok(each(MailboxRole::Inbox, Op::Archive)),
-            Sorting::Archive if archived && !put_aside => Ok(Vec::new()),
             Sorting::Snooze(at) if in_inbox => Ok(vec![(all, Op::SetSnooze(Snooze::Until(*at)))]),
-            Sorting::Archive | Sorting::Snooze(_) => Err(Refused::NotInInbox),
+            Sorting::Snooze(_) => Err(Refused::NotInInbox),
             Sorting::ToInbox => {
                 let mut steps = Vec::new();
                 if asleep(held, now).is_some() {
                     steps.push((all, Op::SetSnooze(Snooze::Inactive)));
                 }
                 if !in_inbox && !put_aside {
-                    steps.extend(each(MailboxRole::Archive, Op::Restore));
+                    let archived = placed
+                        .iter()
+                        .filter(|(_, place)| *place == MailboxRole::Archive);
+                    steps.extend(archived.map(|(id, _)| (On::Message(held.id, *id), Op::Restore)));
                 }
                 match (in_inbox || !steps.is_empty(), put_aside) {
                     (true, _) => Ok(steps),
@@ -394,7 +386,10 @@ impl<H: Host> Desk<H> {
         }
         let sorted = self.sort(conversations, &Sorting::Snooze(at)).await?;
         Ok(Sorted {
-            until: Some(until.to_string()),
+            // Nothing put off comes back at no time.
+            until: (sorted.conversations.iter())
+                .any(|one| one.done)
+                .then(|| until.to_string()),
             ..sorted
         })
     }

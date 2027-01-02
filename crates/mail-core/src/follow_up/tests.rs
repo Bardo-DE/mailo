@@ -244,6 +244,14 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
     sweep(&store, day(1)).await.unwrap();
     assert_eq!(returned_at(&store, day(1)).await.len(), 1);
 
+    // The Waiting place lists every reminder, a returned one too, of the accounts it is asked for.
+    {
+        let mut read = store.read().await.unwrap();
+        assert_eq!(waiting(&mut read, &Filter::All, day(1)).await.len(), 1);
+        let elsewhere = Filter::Account(account_id_from_uuid(uuid::Uuid::from_u128(0xa2)));
+        assert_eq!(waiting(&mut read, &elsewhere, day(1)).await.len(), 0);
+    }
+
     remind_on(&store, t, Op::SetSnooze(Snooze::Until(day(2))), day(1)).await;
     assert_eq!(returned_at(&store, day(1)).await.len(), 0, "snoozed away");
     assert_eq!(
@@ -254,12 +262,7 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
 
     remind_on(&store, t, Op::Archive, day(2)).await;
     assert_eq!(returned_at(&store, day(2)).await.len(), 0, "archived");
-    // Still waiting in the Waiting place, which lists every reminder.
-    let mut read = store.read().await.unwrap();
-    assert_eq!(waiting(&mut read, &Filter::All, day(2)).await.len(), 1);
-    // And not on another account's list.
-    let elsewhere = Filter::Account(account_id_from_uuid(uuid::Uuid::from_u128(0xa2)));
-    assert_eq!(waiting(&mut read, &elsewhere, day(2)).await.len(), 0);
+    assert_eq!(state(&store, t).await, FollowUp::Inactive, "answered");
 }
 
 /// A draft queued to leave, as `crate::compose` leaves it.

@@ -45,8 +45,8 @@ async fn reminders(reads: &mut impl Reads) -> Result<Vec<ThreadSummary>, StoreEr
 /// the top of the inbox. What cannot be read is logged and lists nothing.
 ///
 /// Only while the conversation is still somewhere a person looks: in the inbox or in Sent, and
-/// not snoozed away. Archiving it, trashing it or snoozing it is the user's answer to the
-/// reminder, so the row leaves the way any other row would.
+/// not snoozed away. Trashing it or snoozing it is the user's answer to the reminder, so the row
+/// leaves the way any other row would; archiving it ends the reminder ([`Op::Archive`]).
 pub async fn returned(
     reads: &mut impl Reads,
     within: &Filter,

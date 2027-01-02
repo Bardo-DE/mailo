@@ -275,7 +275,7 @@ impl<H: Host> Tools<H> {
         Parameters(asked): Parameters<ToSort>,
     ) -> Result<Json<Sorted>, String> {
         let sorting = match asked.action {
-            Sort::Archive => Sorting::Archive,
+            Sort::Archive => Sorting::Mark(Op::Archive),
             Sort::MoveToInbox => Sorting::ToInbox,
             Sort::Star => Sorting::Mark(Op::SetStar(Star::Starred)),
             Sort::Unstar => Sorting::Mark(Op::SetStar(Star::Unstarred)),
