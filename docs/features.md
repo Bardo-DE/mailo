@@ -24,7 +24,9 @@
   its address and not yours.
 - HTML mail is drawn dark in a dark window, unless you keep it light.
 - A warning on a message that imitates someone or whose link goes elsewhere than it says, and
-  Report Phishing.
+  Report Phishing. Whom a sender could be imitating comes from your own mail: people you write to,
+  your contacts, and domains that have written to you several times. There is no built-in list of
+  companies, so the first mail from a name you have never heard from is not warned about.
 - Threaded conversations, labels and folders, stars, archive, undo for most actions, and marks on
   what you replied to or forwarded.
 - Compose with signatures, templates, reply and forward, attachments, spell check, and

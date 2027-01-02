@@ -75,9 +75,11 @@ First public release.
 
 ### Security
 
-- A message whose sender imitates you or someone you write to, or whose link goes
-  elsewhere than it says, carries a warning. Report Phishing moves it to Junk and tells the mail
-  server.
+- A message whose sender imitates you, someone you write to or a domain your own mail knows, or
+  whose link goes elsewhere than it says, carries a warning. Report Phishing moves it to Junk and
+  tells the mail server.
+- The mail server's sender checks are read for iCloud, Fastmail and Microsoft accounts, which
+  each write them in their own way.
 - Remote fetches are HTTPS-only (an `http:` image is asked for over `https:`) and refuse
   loopback, private, link-local and `.local` addresses.
 - Protect Mail Activity: remote images can be loaded through a relay (go-camo, or the Worker in

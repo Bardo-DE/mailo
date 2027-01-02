@@ -1,14 +1,17 @@
 # Provider facts: the one place mailo names a mail provider's hosts, domains, OAuth scopes and
-# issuers, the Graph API, how its servers refuse a sign-in, and which brand names its domains
-# stand behind. Read by `mail_domain::providers` (embedded, parsed once, checked by its tests);
+# issuers, the Graph API, how its servers refuse a sign-in and how they report their sender
+# checks. Read by `mail_domain::providers` (embedded, parsed once, checked by its tests);
 # nothing else in the program spells these out.
 #
 # Domains are lower case, with no leading dot. `domains` match a host that is the domain or lies
 # under it. Which addresses are a provider's is said apart, because a provider may serve fewer or
 # more than its servers' own domains: `addresses` are whole domains, `tenants` give every domain at
 # or under them to an organisation of the provider's, and `exchangers` are what the mail exchanger
-# of a domain hosted there lies under. Order matters where a list is shown (`offered`) or searched
-# (`refusal`).
+# of a domain hosted there lies under. `also_signs_as` are domains other than the one mail is read
+# from that the receiving servers name in `Authentication-Results`, and `auth_fields` is said only
+# where they do not write one field naming themselves: `"unnamed"` writes the field at the top with
+# no name, and `per_check` writes a field for each check, under these names and in this order. Order matters where a
+# list is shown (`offered`) or searched (`refusal`).
 
 # ---- providers ------------------------------------------------------------------------
 
@@ -74,6 +77,10 @@ domains = ["office365.com", "outlook.office.com", "outlook.com"]
 addresses = ["outlook.com", "hotmail.com", "live.com", "msn.com"]
 tenants = ["onmicrosoft.com"]
 exchangers = ["mail.protection.outlook.com", "outlook.com"]
+# Exchange Online writes "spf=pass (...) ...; dkim=..." with no name first, or names itself
+# mx.microsoft.com.
+also_signs_as = ["microsoft.com"]
+auth_fields = "unnamed"
 # Delegated scopes for IMAP and SMTP, one per protocol; `offline_access` returns a refresh token.
 scopes = [
   "https://outlook.office.com/IMAP.AccessAsUser.All",
@@ -137,6 +144,8 @@ offered = true
 domains = ["fastmail.com"]
 addresses = ["fastmail.com", "fastmail.fm"]
 exchangers = ["messagingengine.com"]
+# Read at fastmail.com, checked and named as messagingengine.com.
+also_signs_as = ["messagingengine.com"]
 # One for each program; the account password is refused once two-step sign-in is on.
 passwords = "app_only"
 imap = { host = "imap.fastmail.com", port = 993, tls = "implicit" }
@@ -151,6 +160,9 @@ offered = true
 domains = ["icloud.com", "me.com"]
 addresses = ["icloud.com", "me.com", "mac.com"]
 exchangers = ["mail.icloud.com", "mail.me.com"]
+# Read at me.com, checked under icloud.com, one field for each check.
+also_signs_as = ["icloud.com"]
+auth_fields = { per_check = { dmarc = "dmarc.icloud.com", dkim = "dkim-verifier.icloud.com", spf = "spf.icloud.com" } }
 passwords = "app_only"
 imap = { host = "imap.mail.me.com", port = 993, tls = "implicit" }
 # Apple offers submission with a mandatory STARTTLS only.
@@ -227,83 +239,3 @@ text = "IMAP4 ACCESS IS DISABLED"
 [[refusal]]
 cause = "protocol_switched_off"
 text = "POP3 ACCESS IS DISABLED"
-
-# ---- brands ---------------------------------------------------------------------------
-#
-# A name phishing borrows, and the registered domains that really are theirs: the display name
-# holds `word` as a whole word, the address's registered domain is in `domains` or is one of the
-# `domains` of a provider named in `providers`. Small and fixed on purpose.
-
-[[brand]]
-word = "google"
-name = "Google"
-providers = ["google"]
-domains = ["google.com", "youtube.com"]
-
-[[brand]]
-word = "gmail"
-name = "Google"
-providers = ["google"]
-domains = ["google.com"]
-
-[[brand]]
-word = "microsoft"
-name = "Microsoft"
-providers = ["microsoft"]
-domains = ["microsoft.com", "office.com", "live.com", "hotmail.com", "microsoftonline.com"]
-
-[[brand]]
-word = "outlook"
-name = "Microsoft"
-providers = ["microsoft"]
-domains = ["microsoft.com", "office.com", "live.com"]
-
-[[brand]]
-word = "apple"
-name = "Apple"
-providers = ["icloud"]
-domains = ["apple.com"]
-
-[[brand]]
-word = "icloud"
-name = "Apple"
-providers = ["icloud"]
-domains = ["apple.com"]
-
-[[brand]]
-word = "paypal"
-name = "PayPal"
-domains = ["paypal.com", "paypal.co.uk", "paypal.de", "paypal.fr"]
-
-[[brand]]
-word = "amazon"
-name = "Amazon"
-domains = [
-  "amazon.com",
-  "amazon.co.uk",
-  "amazon.de",
-  "amazon.fr",
-  "amazon.co.jp",
-  "amazon.ca",
-  "amazonses.com",
-]
-
-[[brand]]
-word = "netflix"
-name = "Netflix"
-domains = ["netflix.com"]
-
-[[brand]]
-word = "facebook"
-name = "Meta"
-domains = ["facebook.com", "facebookmail.com", "meta.com"]
-
-[[brand]]
-word = "instagram"
-name = "Meta"
-domains = ["instagram.com", "facebookmail.com", "meta.com"]
-
-[[brand]]
-word = "dhl"
-name = "DHL"
-domains = ["dhl.com", "dhl.de"]

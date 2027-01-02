@@ -1,8 +1,9 @@
 //! What mailo knows about mail providers, as data.
 //!
 //! The facts are `providers.toml`, embedded and parsed once: a provider's domains and servers, the
-//! OAuth scopes and issuers it signs in with, the Graph API, how its servers word a refusal, and
-//! which brand names its domains stand behind. This module is the typed reader; no other code in
+//! OAuth scopes and issuers it signs in with, the Graph API, how its servers word a refusal and how
+//! they report their sender checks. Beside it `mailbox_domains.txt` lists further domains anyone
+//! may have an address at. This module is the typed reader; no other code in
 //! the program spells those facts out. A test reads every entry back and checks it is consistent.
 //!
 //! Domains are compared whole, by label: `imap.gmail.com` is under `gmail.com`, `evil-gmail.com`
@@ -12,12 +13,14 @@
 use crate::account::{Endpoint, OAuthIssuer};
 use crate::state::MailboxRole;
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 mod added;
 pub use added::{BadProviders, Providers, Refused};
 
 const TEXT: &str = include_str!("../providers.toml");
+const MAILBOXES: &str = include_str!("../mailbox_domains.txt");
 
 /// What a provider goes by in the table and its icon cache: `google`, `microsoft`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
@@ -72,6 +75,10 @@ pub struct Provider {
     /// Other domains the receiving servers sign `Authentication-Results` as.
     #[serde(default)]
     pub also_signs_as: Vec<String>,
+    /// How its receiving servers write `Authentication-Results`, when not as one field that
+    /// names them.
+    #[serde(default)]
+    pub auth_fields: Option<AuthFields>,
     /// The OAuth scopes a mail sign-in asks for.
     #[serde(default)]
     pub scopes: Vec<String>,
@@ -111,6 +118,20 @@ pub struct Provider {
     /// Its authorization server.
     #[serde(default)]
     pub oauth: Option<OAuth>,
+}
+
+/// How receiving servers write `Authentication-Results` when not as one field naming them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum AuthFields {
+    /// One field at the top of the message, which may open with no authserv-id.
+    Unnamed,
+    /// A field for each check, each under its own exact authserv-id, from the top in this order.
+    PerCheck {
+        dmarc: String,
+        dkim: String,
+        spf: String,
+    },
 }
 
 /// An authorization server: its pages, and what its sign-in page is asked beyond the standard.
@@ -381,42 +402,17 @@ fn has_code(text: &str, code: &str) -> bool {
     false
 }
 
-/// A name phishing borrows, and the registered domains that really are theirs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Brand {
-    /// The word of a display name that names it, lower case: `google`.
-    pub word: String,
-    /// The brand as it is written: `Google`.
-    pub name: String,
-    /// The registered domains that are really theirs.
-    pub domains: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RawBrand {
-    word: String,
-    name: String,
-    #[serde(default)]
-    providers: Vec<String>,
-    #[serde(default)]
-    domains: Vec<String>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     provider: Vec<Provider>,
     #[serde(default)]
     refusal: Vec<Refusal>,
-    #[serde(default)]
-    brand: Vec<RawBrand>,
 }
 
 struct Table {
     providers: Vec<Provider>,
     refusals: Vec<Refusal>,
-    brands: Vec<Brand>,
 }
 
 /// The table, parsed on first use. The file is compiled in and a test parses it, so a failure
@@ -425,30 +421,9 @@ fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
     TABLE.get_or_init(|| {
         let file: File = toml::from_str(TEXT).expect("providers.toml parses");
-        let brands = file
-            .brand
-            .into_iter()
-            .map(|raw| {
-                let mut domains = raw.domains;
-                for id in &raw.providers {
-                    let provider = file
-                        .provider
-                        .iter()
-                        .find(|p| p.id.as_str() == id)
-                        .expect("a brand names a provider that is in the file");
-                    domains.extend(provider.domains.iter().cloned());
-                }
-                Brand {
-                    word: raw.word,
-                    name: raw.name,
-                    domains,
-                }
-            })
-            .collect();
         Table {
             providers: file.provider,
             refusals: file.refusal,
-            brands,
         }
     })
 }
@@ -520,9 +495,23 @@ pub fn refusals() -> &'static [Refusal] {
     &table().refusals
 }
 
-/// The brand names phishing borrows.
-pub fn brands() -> &'static [Brand] {
-    &table().brands
+/// Whether anyone at all may have an address at `domain`: a provider's own address domain, or one
+/// of `mailbox_domains.txt`.
+pub fn public_mailbox(domain: &str) -> bool {
+    claiming(domain).is_some() || mailboxes().contains(domain.to_ascii_lowercase().as_str())
+}
+
+/// The domains of `mailbox_domains.txt`.
+fn mailboxes() -> &'static HashSet<&'static str> {
+    static LIST: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    LIST.get_or_init(|| mailbox_lines().collect())
+}
+
+fn mailbox_lines() -> impl Iterator<Item = &'static str> {
+    MAILBOXES
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
 }
 
 /// Microsoft Graph, which Microsoft's provider entry holds.
@@ -735,14 +724,16 @@ mod tests {
     }
 
     #[test]
-    fn brands_are_registered_domains_of_known_words() {
-        for brand in brands() {
-            assert_eq!(brand.word, brand.word.to_lowercase());
-            assert!(!brand.domains.is_empty(), "{}", brand.word);
-            for domain in &brand.domains {
-                assert!(lower_domain(domain), "{}: {domain:?}", brand.word);
-            }
+    fn public_mailbox_domains_are_lower_case_domains_said_once() {
+        let mut seen = HashSet::new();
+        for domain in mailbox_lines() {
+            assert!(lower_domain(domain), "{domain:?}");
+            assert!(seen.insert(domain), "{domain} twice");
         }
+        for domain in ["gmail.com", "Hotmail.co.uk", "proton.me", "163.com"] {
+            assert!(public_mailbox(domain), "{domain}");
+        }
+        assert!(!public_mailbox("paypal.com"));
     }
 
     #[test]

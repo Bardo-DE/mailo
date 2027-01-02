@@ -618,18 +618,30 @@ async fn an_unusable_route_says_so_in_place_of_load_images() {
 /// A pixel from `remote.example`, from Ada at `example.test`, whose receiving server says DMARC
 /// passed for her domain when `dmarc` holds and says nothing otherwise.
 fn pixel_from_ada(dmarc: bool) -> Vec<u8> {
-    let checked = if dmarc {
-        "Authentication-Results: mx.example.test; spf=pass smtp.mailfrom=example.test;\r\n \
-         dkim=pass header.d=example.test; dmarc=pass header.from=example.test\r\n"
+    if dmarc {
+        pixel_checked("example.test")
     } else {
-        ""
-    };
-    let mut raw = checked.as_bytes().to_vec();
-    raw.extend(html_message(
+        pixel()
+    }
+}
+
+/// [`pixel`], with the receiving server saying every check passed for `domain`.
+fn pixel_checked(domain: &str) -> Vec<u8> {
+    let mut raw = format!(
+        "Authentication-Results: mx.example.test; spf=pass smtp.mailfrom={domain};\r\n \
+         dkim=pass header.d={domain}; dmarc=pass header.from={domain}\r\n"
+    )
+    .into_bytes();
+    raw.extend(pixel());
+    raw
+}
+
+/// A message with one remote image.
+fn pixel() -> Vec<u8> {
+    html_message(
         "pixel",
         "<p>Look at this:</p><img src=\"https://remote.example/pixel.png\">",
-    ));
-    raw
+    )
 }
 
 /// A config directory whose `settings.toml` says `edit`, and the window directories over it.
@@ -797,39 +809,49 @@ async fn an_untrusted_sender_still_asks_and_is_offered_trust() {
 
 #[tokio::test]
 async fn a_trusted_address_that_cannot_be_believed_still_asks() {
-    // On the list, but the name claims a brand the address is not, or nothing says DMARC passed:
-    // either way the address could be anyone's, so neither loads nor is offered trust.
+    // On the list, but nothing says DMARC passed: the address could be anyone's, so it neither
+    // loads nor is offered trust.
     let (_config, dirs) = configured(|settings| {
         settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Trusted;
         settings.reading.trusted_image_senders = vec!["ada@example.test".to_owned()];
     });
-    let spoofed = Address {
-        name: Some("PayPal".to_owned()),
-        email: "ada@example.test".parse().unwrap(),
+    let (mut dom, mut seen, _dir) = open_configured(&dirs, &ada(), pixel_from_ada(false)).await;
+    let markup = settle(&mut dom, &mut seen).await;
+    assert!(
+        markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
+        "images loaded on the list's word:\n{markup}"
+    );
+    assert!(
+        !iframe_srcdoc(&markup).contains("remote.example/pixel.png"),
+        "the blocked URL reached the frame:\n{markup}"
+    );
+    assert!(
+        markup.contains(mail_ui_model::copy::controls::LOAD_IMAGES),
+        "the press for this thread is gone:\n{markup}"
+    );
+    assert!(
+        !markup.contains("Always Load from"),
+        "offered to trust a sender who could be anyone:\n{markup}"
+    );
+}
+
+#[tokio::test]
+async fn a_trusted_sender_loads_whatever_name_they_write_under() {
+    let (_config, dirs) = configured(|settings| {
+        settings.reading.remote_images = mail_ui_model::settings::LoadRemoteImages::Trusted;
+        settings.reading.trusted_image_senders = vec!["fiona.apple@gmail.com".to_owned()];
+    });
+    let fiona = Address {
+        name: Some("Fiona Apple".to_owned()),
+        email: "fiona.apple@gmail.com".parse().unwrap(),
     };
-    for (from, raw, why) in [
-        (spoofed, pixel_from_ada(true), "a spoofed display name"),
-        (ada(), pixel_from_ada(false), "no DMARC pass"),
-    ] {
-        let (mut dom, mut seen, _dir) = open_configured(&dirs, &from, raw).await;
-        let markup = settle(&mut dom, &mut seen).await;
-        assert!(
-            markup.contains(mail_ui_model::copy::status::IMAGES_HIDDEN),
-            "{why}: images loaded on the list's word:\n{markup}"
-        );
-        assert!(
-            !iframe_srcdoc(&markup).contains("remote.example/pixel.png"),
-            "{why}: the blocked URL reached the frame:\n{markup}"
-        );
-        assert!(
-            markup.contains(mail_ui_model::copy::controls::LOAD_IMAGES),
-            "{why}: the press for this thread is gone:\n{markup}"
-        );
-        assert!(
-            !markup.contains("Always Load from"),
-            "{why}: offered to trust a sender who could be anyone:\n{markup}"
-        );
-    }
+    let (mut dom, mut seen, _dir) =
+        open_configured(&dirs, &fiona, pixel_checked("gmail.com")).await;
+    let markup = settle(&mut dom, &mut seen).await;
+    assert!(
+        loaded_pixel(&markup),
+        "a trusted sender's images stayed off:\n{markup}"
+    );
 }
 
 #[tokio::test]

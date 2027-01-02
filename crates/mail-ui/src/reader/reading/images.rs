@@ -8,10 +8,9 @@
 //! either.
 //!
 //! What it trusts is an address, so it only believes an address it can tie to its sender: a
-//! display name that claims a brand the address does not belong to ([`mail_logic::trust::spoof`]),
-//! or a message whose receiving server did not say DMARC passed for the From domain, is never
-//! loaded on the list's word. Anyone can write any address in From; the list would otherwise be a
-//! list of addresses to forge.
+//! message whose receiving server did not say DMARC passed for the From domain is never loaded on
+//! the list's word. Anyone can write any address in From; the list would otherwise be a list of
+//! addresses to forge.
 
 use dioxus::prelude::*;
 use mail_core::client::Client;
@@ -22,22 +21,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// Whether a sender is one whose word about who they are cannot be taken: the display name
-/// claims a brand the address is not theirs, or the receiving server did not say DMARC passed for
-/// the address's domain. A message with no `Authentication-Results` this client believes has not
-/// passed.
-pub(super) fn suspicious(display: Option<&str>, email: &str, auth_passed: bool) -> bool {
-    mail_logic::trust::spoof(display, email).is_some() || !auth_passed
-}
-
-/// Whether a message from `email` (named `display`) opens with its remote images loaded, under
+/// Whether a message from `email` opens with its remote images loaded, under
 /// `mode` and the `trusted` senders, without anyone pressing "Show images".
 ///
 /// - `Never` and `Ask`: never. Under `Ask` each conversation is asked about; under `Never` the
 ///   reader does not even ask.
 /// - `Always`: yes, except in Junk.
-/// - `Trusted`: only for an address on the list (in any case), and only when the sender is not
-///   [`suspicious`].
+/// - `Trusted`: only for an address on the list (in any case), and only when the receiving server
+///   said DMARC passed for its domain. A message with no `Authentication-Results` this client
+///   believes has not passed.
 ///
 /// Junk (`in_junk`) is always asked about, whatever the mode: a message filed there is one
 /// somebody already doubted. `auth_passed` is asked only when the answer matters: under Trusted,
@@ -46,7 +38,6 @@ pub(super) fn auto_allow(
     mode: LoadRemoteImages,
     trusted: &[String],
     email: &str,
-    display: Option<&str>,
     auth_passed: impl FnOnce() -> bool,
     in_junk: bool,
 ) -> bool {
@@ -58,8 +49,7 @@ pub(super) fn auto_allow(
         LoadRemoteImages::Always => true,
         LoadRemoteImages::Trusted => {
             let email = email.trim();
-            trusted.iter().any(|t| t.eq_ignore_ascii_case(email))
-                && !suspicious(display, email, auth_passed())
+            trusted.iter().any(|t| t.eq_ignore_ascii_case(email)) && auth_passed()
         }
     }
 }
@@ -136,7 +126,6 @@ pub(super) fn auto_allow_message(
         reading.remote_images,
         &reading.trusted_image_senders,
         &from.email,
-        from.name.as_deref(),
         || dmarc_known(looks, checked, message, wanted).unwrap_or(false),
         message.mailbox == MailboxRole::Spam,
     )
@@ -207,13 +196,11 @@ mod tests {
 
     const SENDER: &str = "billing@shop.example";
 
-    /// One row: the mode, whether the sender is on the list, whether the display name is a
-    /// brand the address is not, whether DMARC passed, whether the message is in Junk, and
-    /// whether its images load.
+    /// One row: the mode, whether the sender is on the list, whether DMARC passed, whether the
+    /// message is in Junk, and whether its images load.
     struct Row {
         mode: LoadRemoteImages,
         listed: bool,
-        spoofed: bool,
         dmarc: bool,
         junk: bool,
         loads: bool,
@@ -222,7 +209,6 @@ mod tests {
     const fn row(
         mode: LoadRemoteImages,
         listed: bool,
-        spoofed: bool,
         dmarc: bool,
         junk: bool,
         loads: bool,
@@ -230,7 +216,6 @@ mod tests {
         Row {
             mode,
             listed,
-            spoofed,
             dmarc,
             junk,
             loads,
@@ -242,17 +227,15 @@ mod tests {
         let mut rows = Vec::new();
         for mode in [Never, Ask, Trusted, Always] {
             for listed in [false, true] {
-                for spoofed in [false, true] {
-                    for dmarc in [false, true] {
-                        for junk in [false, true] {
-                            let loads = !junk
-                                && match mode {
-                                    Never | Ask => false,
-                                    Always => true,
-                                    Trusted => listed && !spoofed && dmarc,
-                                };
-                            rows.push(row(mode, listed, spoofed, dmarc, junk, loads));
-                        }
+                for dmarc in [false, true] {
+                    for junk in [false, true] {
+                        let loads = !junk
+                            && match mode {
+                                Never | Ask => false,
+                                Always => true,
+                                Trusted => listed && dmarc,
+                            };
+                        rows.push(row(mode, listed, dmarc, junk, loads));
                     }
                 }
             }
@@ -260,21 +243,18 @@ mod tests {
         // The rule above, spelled out where it matters most, so a wrong rule cannot pass by
         // agreeing with itself.
         let spelled = [
-            row(Never, true, false, true, false, false),
-            row(Ask, true, false, true, false, false),
-            row(Trusted, true, false, true, false, true),
-            row(Trusted, false, false, true, false, false),
-            row(Trusted, true, true, true, false, false),
-            row(Trusted, true, false, false, false, false),
-            row(Trusted, true, false, true, true, false),
-            row(Always, false, true, false, false, true),
-            row(Always, true, false, true, true, false),
+            row(Never, true, true, false, false),
+            row(Ask, true, true, false, false),
+            row(Trusted, true, true, false, true),
+            row(Trusted, false, true, false, false),
+            row(Trusted, true, false, false, false),
+            row(Trusted, true, true, true, false),
+            row(Always, false, false, false, true),
+            row(Always, true, true, true, false),
         ];
         rows.extend(spelled);
         let mut failures = Vec::new();
         for r in &rows {
-            // "PayPal" is a brand the shop's address is not; "Shop" names none.
-            let display = if r.spoofed { "PayPal" } else { "Shop" };
             let trusted = if r.listed {
                 vec!["someone@else.example".to_owned(), SENDER.to_owned()]
             } else {
@@ -285,14 +265,13 @@ mod tests {
                 &trusted,
                 // The list is lowercase; the message's address need not be.
                 "Billing@Shop.Example",
-                Some(display),
                 || r.dmarc,
                 r.junk,
             );
             if got != r.loads {
                 failures.push(format!(
-                    "{:?} listed={} spoofed={} dmarc={} junk={}: got {got}, want {}",
-                    r.mode, r.listed, r.spoofed, r.dmarc, r.junk, r.loads
+                    "{:?} listed={} dmarc={} junk={}: got {got}, want {}",
+                    r.mode, r.listed, r.dmarc, r.junk, r.loads
                 ));
             }
         }
@@ -313,7 +292,6 @@ mod tests {
                 mode,
                 &trusted,
                 email,
-                None,
                 || panic!("{mode:?} {email} junk={junk} read the checks"),
                 junk,
             );

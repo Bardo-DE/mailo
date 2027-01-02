@@ -39,6 +39,20 @@ async fn accounts(reads: &mut impl Reads) -> i64 {
         .unwrap()
 }
 
+/// Takes out what the versions after 21 made, for a test that puts a store back to an older one.
+async fn as_version_21_left_it(write: &mut Write) {
+    sqlx::raw_sql(
+        "DROP TABLE draft_original_picture; DROP TABLE draft_original; \
+         DROP INDEX message_heard; \
+         DROP TABLE junk_sender; DROP TABLE junk_judged; \
+         DROP TRIGGER draft_failure_unsaid; ALTER TABLE draft DROP COLUMN failure_said; \
+         ALTER TABLE thread DROP COLUMN snooze_said;",
+    )
+    .execute(write.connection())
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn an_empty_file_is_brought_to_the_latest_schema_and_reopening_changes_nothing() {
     let folder = tempfile::tempdir().unwrap();
@@ -66,6 +80,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     testing::put(&store, std::slice::from_ref(&record)).await;
     // Put back to how version 13 left it.
     let mut write = store.write().await.unwrap();
+    as_version_21_left_it(&mut write).await;
     sqlx::raw_sql(
         "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
          DROP INDEX message_via_list; DROP INDEX message_via_unread; \
@@ -77,15 +92,14 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
          ALTER TABLE outbox DROP COLUMN parked; \
          DROP INDEX folder_role; \
          CREATE UNIQUE INDEX folder_role ON folder(account, role) WHERE role IS NOT NULL; \
-         DROP TABLE held_forward; DROP TABLE junk_sender; DROP TABLE junk_judged; \
-         PRAGMA user_version = 13",
+         DROP TABLE held_forward; PRAGMA user_version = 13",
     )
     .execute(write.connection())
     .await
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 22);
+    assert_eq!(migrate::MIGRATIONS.len(), 25);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -115,9 +129,10 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
     testing::add(&store, &kept, "grace@example.test").await;
     // Put back to how the version before `server_owed` left it.
     let mut write = store.write().await.unwrap();
+    as_version_21_left_it(&mut write).await;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
-         DROP TABLE server_owed; DROP TABLE junk_sender; DROP TABLE junk_judged; \
+         DROP TABLE server_owed; \
          CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
          INSERT INTO vacation_off (account) VALUES ('{}'); \
          INSERT INTO vacation (account, vacation, updated_at) VALUES ('{}', '{{}}', 0); \
@@ -438,9 +453,10 @@ async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
         .collect();
     testing::put(&store, &all).await;
     let mut write = store.write().await.unwrap();
+    as_version_21_left_it(&mut write).await;
     sqlx::raw_sql(
         "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
-         DROP TABLE junk_sender; DROP TABLE junk_judged; PRAGMA user_version = 19",
+         PRAGMA user_version = 19",
     )
     .execute(write.connection())
     .await

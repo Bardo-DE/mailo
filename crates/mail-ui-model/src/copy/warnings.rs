@@ -6,10 +6,10 @@ use mail_logic::trust::warnings::Finding;
 /// What one finding says: what is wrong, naming the real address or site, and what to do.
 pub fn said(finding: &Finding) -> (String, String) {
     match finding {
-        Finding::ImitatesBrand { brand, address } => (
-            format!("This may not be from {brand}"),
+        Finding::ImitatesSender { name, address } => (
+            format!("This may not be from {name}"),
             format!(
-                "It was sent from {address}. Don't sign in or pay through it; go to {brand}'s own site."
+                "It was sent from {address}. Don't sign in or pay through it; go to {name}'s own site."
             ),
         ),
         Finding::ImitatesDomain { real, address } => (

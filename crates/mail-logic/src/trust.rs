@@ -1,12 +1,11 @@
 //! What a name or a link claims, against where it really goes.
 //!
-//! Two checks, both on the **registered domain**: the part of a host someone registered, one
+//! Judged on the **registered domain**: the part of a host someone registered, one
 //! label under its public suffix. `mail.example.co.uk` is registered as `example.co.uk`, not
 //! `co.uk`, which is why this reads the Public Suffix List (through `psl`) instead of taking
 //! the last two labels — the naive rule would call every British sender the same one.
 //!
-//! Domains are tokens, compared whole, never as substrings: a brand's
-//! domain matches only when the registered domains are equal, so `evil-paypal.com` and
+//! Domains are tokens, compared whole, never as substrings: `evil-paypal.com` and
 //! `paypal.com.evil.example` are both somebody else.
 
 mod links;
@@ -31,42 +30,6 @@ pub fn registered(host: &str) -> Option<String> {
 /// Whether `host` ends in a suffix the list actually knows. `note.txt` is not a domain.
 fn known_suffix(host: &str) -> bool {
     psl::suffix(host.as_bytes()).is_some_and(|suffix| suffix.is_known())
-}
-
-/// The display name names a brand, and the address is not one of theirs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spoof {
-    /// The brand as it is written: "Google".
-    pub brand: &'static str,
-    /// Where the mail really came from: the address's registered domain, or its whole domain
-    /// when it has none.
-    pub domain: String,
-}
-
-/// Check a sender. `None` when the name names no brand, or when it does and the address is
-/// really theirs, subdomains included.
-pub fn spoof(display: Option<&str>, email: &str) -> Option<Spoof> {
-    let name = display?;
-    let words: Vec<String> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    // The names phishing borrows, and the domains really theirs, are `providers.toml`'s: small,
-    // fixed and public, because a list that grew to guess at every company would turn the flag
-    // into noise.
-    let brand = mail_domain::providers::brands()
-        .iter()
-        .find(|brand| words.contains(&brand.word))?;
-    let host = email.rsplit_once('@').map_or("", |(_, host)| host);
-    let theirs = registered(host);
-    let genuine = theirs
-        .as_deref()
-        .is_some_and(|domain| brand.domains.iter().any(|d| d == domain));
-    (!genuine).then(|| Spoof {
-        brand: brand.name.as_str(),
-        domain: theirs.unwrap_or_else(|| host.to_ascii_lowercase()),
-    })
 }
 
 /// Where a link goes, as the pill shows it.
@@ -98,7 +61,7 @@ pub fn destination(text: &str, href: &str) -> Destination {
     // Every domain the text names, so one naming the true target cannot vouch for another.
     if let Some(claims) = named_domains(text)
         .into_iter()
-        .find(|claims| *claims != goes_to && !one_brand(claims, &goes_to))
+        .find(|claims| *claims != goes_to)
     {
         return Destination::Lies { goes_to, claims };
     }
@@ -149,11 +112,15 @@ fn wrapped(host: &str, href: &str) -> Option<String> {
     registered(&host)
 }
 
-/// Whether both domains are one brand's (`providers.toml`): `google.com` and `youtube.com`.
-fn one_brand(a: &str, b: &str) -> bool {
-    mail_domain::providers::brands()
-        .iter()
-        .any(|brand| brand.domains.iter().any(|d| d == a) && brand.domains.iter().any(|d| d == b))
+/// The first label of a domain and what follows it.
+fn label_of(domain: &str) -> (&str, &str) {
+    domain.split_once('.').unwrap_or((domain, ""))
+}
+
+/// Whether two registered domains are one name under different endings, as one owner may have
+/// both of, and as an imitation may be: `amazon.com` and `amazon.co.uk`.
+fn same_name(a: &str, b: &str) -> bool {
+    label_of(a).0 == label_of(b).0
 }
 
 /// `(scheme, host, path)` of an `http` or `https` URL. The host is lower-cased and without the

@@ -1,8 +1,8 @@
 # The words the sender warnings are judged by (`src/trust/warnings.rs`, `src/trust.rs`).
 
-# Words a brand's own notices put beside its name. A display name that holds a brand's name and
-# only these claims to be the brand; "Apple Pie Bakery" holds other words and claims nothing.
-brand_words = [
+# Words a sender's own notices put beside its name. A display name that holds a sender's name and
+# only these claims to be that sender; "Apple Pie Bakery" holds other words and claims nothing.
+notice_words = [
   "account", "accounts", "alert", "alerts", "billing", "care", "center", "centre", "com",
   "customer", "delivery", "express", "help", "helpdesk", "id", "inc", "info", "login", "no",
   "noreply", "notification", "notifications", "of", "order", "orders", "pay", "payment",

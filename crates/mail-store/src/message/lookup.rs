@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use mail_domain::{
     AccountId, MailboxRef, MailboxRole, MessageId, MessageKey, RfcMessageId, Section, ThreadId,
 };
+use mail_logic::trust::warnings::Heard;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
 use super::message_id;
@@ -25,6 +26,7 @@ const OFFLINE_PARTS: &str = include_str!("../../sql/message/offline_parts.sql");
 const BINNED: &str = include_str!("../../sql/message/binned.sql");
 const SENDERS: &str = include_str!("../../sql/message/senders.sql");
 const WRITTEN_TO: &str = include_str!("../../sql/message/written_to.sql");
+const HEARD: &str = include_str!("../../sql/message/heard.sql");
 const IDS_OF_THREAD: &str = include_str!("../../sql/message/ids_of_thread.sql");
 // The mailbox statements start with the same table of what a mailbox holds.
 const REMOTE_PARTS_IN: &str = concat!(
@@ -394,6 +396,28 @@ pub async fn senders(reads: &mut impl Reads) -> Result<Vec<Sender>, StoreError> 
                 name: row.try_get("from_name")?,
                 threads: u32::try_from(row.try_get::<i64, _>("threads")?).unwrap_or(u32::MAX),
                 last: codec::instant_from(row.try_get("last")?).map_err(unreadable(what))?,
+            })
+        })
+        .collect()
+}
+
+/// What the messages held outside Spam and Trash say of each address under each name: what the
+/// sender warnings judge an imitation against. Read from the index `message_heard` alone, in its
+/// order.
+pub async fn heard(reads: &mut impl Reads) -> Result<Vec<Heard>, StoreError> {
+    let what = "sender";
+    let rows = sqlx::query(HEARD).fetch_all(reads.connection()).await?;
+    rows.iter()
+        .map(|row| {
+            let instant = |column: &str| -> Result<Timestamp, StoreError> {
+                codec::instant_from(row.try_get(column)?).map_err(unreadable(what))
+            };
+            Ok(Heard {
+                address: row.try_get("from_email")?,
+                name: row.try_get("from_name")?,
+                messages: u32::try_from(row.try_get::<i64, _>("messages")?).unwrap_or(u32::MAX),
+                first: instant("first")?,
+                last: instant("last")?,
             })
         })
         .collect()

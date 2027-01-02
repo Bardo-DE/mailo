@@ -2,10 +2,10 @@
 //!
 //! The file only adds. It is an ordinary file any program of the person's can write, so a row that
 //! would answer for a provider already in the table (its id, its name, a domain or a server of
-//! its) is refused, and so is a server with no TLS. What decides whom to trust (brands, whose
+//! its) is refused, and so is a server with no TLS. What decides whom to trust (whose
 //! signature on a message counts, icons, Graph) reads the built-in table and never a row of these.
 
-use super::{Claim, OAuth, Passwords, Provider, ProviderId, Registered, all, brands, under};
+use super::{Claim, OAuth, Passwords, Provider, ProviderId, Registered, all, under};
 use crate::account::{Endpoint, IssuerName, OAuthIssuer, Tls};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -189,6 +189,7 @@ impl Row {
             tenants: Vec::new(),
             exchangers: self.exchangers,
             also_signs_as: Vec::new(),
+            auth_fields: None,
             scopes,
             passwords: self.passwords,
             files_sent: false,
@@ -261,7 +262,7 @@ fn browser(at: &BrowserSignIn) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Whether `name` is empty, or reads as a provider of the table or a brand phishing borrows.
+/// Whether `name` is empty, is a provider's of the table, or holds one's id or label as a word.
 fn name_is_taken(name: &str) -> bool {
     let name = name.trim().to_lowercase();
     let mut words = name.split(|c: char| !c.is_alphanumeric());
@@ -271,11 +272,15 @@ fn name_is_taken(name: &str) -> bool {
                 .map(str::to_lowercase)
                 .contains(&name)
         })
-        || words.any(|word| brands().iter().any(|brand| brand.word == word))
+        || words.any(|word| {
+            all()
+                .iter()
+                .any(|known| known.id.as_str() == word || known.label().to_lowercase() == word)
+        })
 }
 
-/// `domain` is a domain name, and neither under nor above one that is a known provider's or
-/// brand's: a row for `com` would answer for `gmail.com`.
+/// `domain` is a domain name, and neither under nor above one that is a known provider's: a row
+/// for `com` would answer for `gmail.com`.
 fn free(domain: &str) -> Result<(), Refused> {
     let label = |label: &str| {
         !label.is_empty()
@@ -288,7 +293,7 @@ fn free(domain: &str) -> Result<(), Refused> {
     if !domain.contains('.') || !domain.split('.').all(label) {
         return Err(Refused::Domain(domain.to_owned()));
     }
-    let theirs = all().iter().flat_map(|known| {
+    let mut taken = all().iter().flat_map(|known| {
         [
             &known.domains,
             &known.addresses,
@@ -303,11 +308,6 @@ fn free(domain: &str) -> Result<(), Refused> {
         .map(String::as_str)
         .chain(known.oauth.iter().flat_map(OAuth::hosts))
     });
-    let mut taken = theirs.chain(
-        brands()
-            .iter()
-            .flat_map(|brand| brand.domains.iter().map(String::as_str)),
-    );
     match taken.any(|known| under(domain, known) || under(known, domain)) {
         true => Err(Refused::TakenDomain(domain.to_owned())),
         false => Ok(()),
@@ -383,11 +383,6 @@ mod tests {
                 r#"["home.example"]"#,
                 r#"["corp.onmicrosoft.com"]"#,
                 taken("corp.onmicrosoft.com"),
-            ),
-            (
-                r#"["home.example"]"#,
-                r#"["paypal.com"]"#,
-                taken("paypal.com"),
             ),
             (
                 r#"["mx.home.example"]"#,

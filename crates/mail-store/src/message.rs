@@ -39,9 +39,9 @@ mod write;
 
 pub use list::{MessageOrder, MessageRow, page};
 pub use lookup::{
-    Binned, Offline, RemotePart, Sender, ThreadsKnown, binned, by_key, by_rfc_id, found_in, holds,
-    ids_of_thread, offline, remote_parts_in, senders, thread_by_rfc_id, threads_known, unfetched,
-    unfetched_in_threads,
+    Binned, Offline, RemotePart, Sender, ThreadsKnown, binned, by_key, by_rfc_id, found_in, heard,
+    holds, ids_of_thread, offline, remote_parts_in, senders, thread_by_rfc_id, threads_known,
+    unfetched, unfetched_in_threads,
 };
 pub use mailing_list::{set_via, via_of, via_unread};
 pub use report::{reported, set_report};
