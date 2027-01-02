@@ -3,6 +3,7 @@
 
 use mail_core::Store;
 use mail_ui_model::copy;
+use ui_harness::Input;
 
 use super::drive::{Key, PRIMARY};
 use super::look::{chips, send};
@@ -190,6 +191,11 @@ fn a_formatted_message_is_forwarded_as_it_was_and_can_be_left_out_and_put_back()
             h.count(BLOCK) == 0
                 && h.text_of(".ds-toast-body") == Some(copy::toasts::ORIGINAL_LEFT_OUT.to_owned())
         });
+        // A toast lets a press through until the pointer moves.
+        let over = window.harness.centre(".ds-toast-action");
+        window
+            .harness
+            .send(Input::pointer_move(over.expect("the toast offers Undo")));
         window.click(".ds-toast-action");
         window.until("Undo puts it back", |h| h.count(BLOCK) == 1);
 
