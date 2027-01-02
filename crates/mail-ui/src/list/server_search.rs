@@ -306,11 +306,10 @@ pub fn ServerStrip(
                 return;
             }
             pressed.set(None);
-            if hits.read().is_empty() && !answers.iter().any(|answer| answer.is_refused()) {
-                mail_ui_kit::motion::tell(
-                    copy::status::NOTHING_MORE_ON_SERVER.to_owned(),
-                    mail_ui_kit::motion::Follow::Nothing,
-                );
+            let nothing = outcome(&answers, hits.read().len())
+                .filter(|said| said == copy::status::NOTHING_MORE_ON_SERVER);
+            if let Some(nothing) = nothing {
+                mail_ui_kit::motion::tell(nothing, mail_ui_kit::motion::Follow::Nothing);
             }
         },
     ));

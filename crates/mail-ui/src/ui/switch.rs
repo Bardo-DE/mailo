@@ -41,7 +41,7 @@ pub(super) fn restore(shell: &mut Shell, recall: &Recall) {
     // back from.
     shell.wanted = None;
     shell.rested = None;
-    shell.search.clear();
+    shell.search_for(String::new());
     shell.page_menu = PageMenu::Closed;
     shell.further = None;
 }

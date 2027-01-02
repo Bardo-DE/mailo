@@ -82,7 +82,7 @@ fn act(ctx: Ctx, choice: Option<Choice>) {
             close(shell);
         }
         Choice::Pick(Pick::From(email)) => {
-            shell.write().search = format!("from:{email}");
+            shell.write().search_for(format!("from:{email}"));
             pages.set(1);
             close(shell);
         }

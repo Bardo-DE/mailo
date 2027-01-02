@@ -87,7 +87,7 @@ pub fn show_kept(shell: &mut Shell, view: &View) {
             shell.places.len() - 1
         }
     };
-    shell.search.clear();
+    shell.search_for(String::new());
     shell.view_editor = None;
     shell.select(at);
 }

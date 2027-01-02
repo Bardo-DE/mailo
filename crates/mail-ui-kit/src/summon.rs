@@ -16,11 +16,11 @@ pub fn summon(shell: Signal<Shell>) {
 }
 
 /// Search… on something: the panel up with `term`, the search for it, already in its field, and the
-/// keyboard after it for more. Escape brings back the search there was.
+/// keyboard after it for more. It is a search of its own, in place of the one there was.
 pub fn summon_for(shell: Signal<Shell>, term: &str) {
     keeping_picked(shell, |shell| {
         shell.open_bar();
-        shell.search = format!("{term} ");
+        shell.search_for(format!("{term} "));
     });
     crate::host::Host::focus_next_frame(FIELD);
 }

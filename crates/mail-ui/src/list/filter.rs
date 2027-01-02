@@ -39,7 +39,7 @@ pub enum Pick {
 
 /// Put `line` in the search, from the first page of what it finds.
 fn narrow(mut shell: Signal<Shell>, mut pages: Signal<u32>, line: String) {
-    shell.write().search = line;
+    shell.write().narrow_to(line);
     pages.set(1);
 }
 
@@ -124,6 +124,8 @@ fn items(
         let offered: Vec<MenuItem<Pick>> = rows
             .iter()
             .filter(|row| listed.contains(&row.id))
+            // Local folders have no address for a search to name.
+            .filter(|row| shell.accounts.iter().any(|(_, known)| *known == row.id))
             .map(|row| {
                 MenuItem::new(Pick::Account(row.id.clone()), row.shown())
                     .with_image(provider_chip::account_image(icons, row))

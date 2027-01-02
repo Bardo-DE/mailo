@@ -449,8 +449,10 @@ pub fn heard(keys: Keys, event: &KeyboardEvent, typing: bool) -> Option<Heard> {
 fn latin(key: Key, code: Code, modifiers: Modifiers) -> Key {
     /// The last of Latin Extended-B.
     const LATIN_ENDS: char = '\u{24f}';
-    let other_script =
-        matches!(&key, Key::Character(typed) if typed.chars().any(|c| c > LATIN_ENDS));
+    /// Punctuation and currency signs, which Latin layouts type too (AltGr+E is €).
+    const SIGNS: std::ops::RangeInclusive<char> = '\u{2000}'..='\u{20cf}';
+    let other_script = matches!(&key, Key::Character(typed)
+        if typed.chars().any(|c| c > LATIN_ENDS && !SIGNS.contains(&c)));
     if !other_script {
         return key;
     }
@@ -460,6 +462,8 @@ fn latin(key: Key, code: Code, modifiers: Modifiers) -> Key {
         (Some(letter), _) if shifted => Key::Character(letter.to_owned()),
         (Some(letter), _) => Key::Character(letter.to_lowercase()),
         (_, Some(digit)) if !shifted => Key::Character(digit.to_owned()),
+        // Trash.
+        _ if code == Code::Digit3 && shifted => Key::Character("#".to_owned()),
         // The list of shortcuts.
         _ if code == Code::Slash && shifted => Key::Character("?".to_owned()),
         _ => key,

@@ -29,9 +29,12 @@ fn spans_of(line: &str, term: &Filter) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Whether `line` searches for a word or a phrase, and not by operators alone.
+/// Whether `line` searches for a word or a phrase, and not by operators or a pattern alone.
 pub fn has_words(line: &str, names: &dyn Names) -> bool {
-    let parsed = parse(line, &jiff::tz::TimeZone::UTC, names);
+    let Ok(without_pattern) = super::regex::extract(line) else {
+        return false;
+    };
+    let parsed = parse(&without_pattern.rest, &jiff::tz::TimeZone::UTC, names);
     !parsed.query_words().is_empty() || !parsed.phrases.is_empty()
 }
 

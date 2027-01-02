@@ -558,7 +558,7 @@ pub(super) fn Favourites(
                 title: name.clone(),
                 accessory: if n > 0 { Accessory::Badge(count_of(n)) } else { Accessory::None },
                 onclick: move |_| {
-                    shell.write().search = query.clone();
+                    shell.write().search_for(query.clone());
                     pages.set(1);
                     super::chosen();
                 },

@@ -165,7 +165,7 @@ pub fn SearchHead(
 
 /// The search emptied, from the header's × or Esc in the list: the whole place listed again.
 pub fn clear(mut shell: Signal<Shell>, mut pages: Signal<u32>) {
-    shell.write().search = String::new();
+    shell.write().search_for(String::new());
     pages.set(1);
 }
 

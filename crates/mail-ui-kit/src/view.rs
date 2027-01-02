@@ -959,8 +959,8 @@ impl Shell {
         }
     }
 
-    /// The query the list pane should run: [`Self::whole_query`] narrowed by the quick filter's
-    /// toggles when the search line is made of them alone ([`Self::narrowing`]).
+    /// The query the list pane should run: [`Self::whole_query`] narrowed by the
+    /// toggles and dates when the search line is made of them alone ([`Self::narrowing`]).
     pub fn query(&self, limit: u32) -> Query {
         let whole = self.whole_query(limit);
         match self.narrowing() {
@@ -972,7 +972,7 @@ impl Shell {
         }
     }
 
-    /// The toggles of the quick filter the search line is made of, when it is made of nothing
+    /// The toggles and dates the search line is made of, when it is made of nothing
     /// else and a place of conversations is shown for them to narrow. The place is then listed
     /// as it is, held to these, and the line does not search ([`Self::replaces_place`]).
     pub fn narrowing(&self) -> Option<Filter> {
@@ -989,7 +989,7 @@ impl Shell {
     }
 
     /// Whether the search line, being typed, replaces the place: it has something in it, and is
-    /// not the quick filter's toggles narrowing the place.
+    /// not toggles and dates narrowing the place.
     pub fn replaces_place(&self) -> bool {
         !self.search.trim().is_empty() && self.narrowing().is_none()
     }
@@ -1000,7 +1000,7 @@ impl Shell {
     ///
     /// A non-empty search box replaces the place rather than narrowing it, which is what every
     /// mail client does and what users expect: searching while in Archive should not hide
-    /// results that live in the Inbox. The quick filter's toggles are the exception, being a
+    /// results that live in the Inbox. Toggles and dates are the exception, being a
     /// narrowing of the place and not a search ([`Self::narrowing`]).
     pub fn whole_query(&self, limit: u32) -> Query {
         let needle = self.search.trim();
@@ -1050,12 +1050,31 @@ impl Shell {
     }
 
     /// The order the list is in: the search's own while one replaces the place, else the
-    /// place's.
+    /// place's. Best Match without a word to match is newest first.
     pub fn order(&self) -> Order {
-        if self.replaces_place() {
-            self.found_in
-        } else {
-            Order::By(self.sort())
+        if !self.replaces_place() {
+            return Order::By(self.sort());
+        }
+        match self.found_in {
+            Order::Best if !mail_logic::search::has_words(&self.search, &self.known()) => {
+                Order::default()
+            }
+            order => order,
+        }
+    }
+
+    /// Search for `line`: a search of its own, so newest first whatever order the last was in.
+    /// An empty line is no search.
+    pub fn search_for(&mut self, line: String) {
+        self.search = line;
+        self.found_in = Order::default();
+    }
+
+    /// Narrow or widen the search there is to `line`, its order kept for as long as it searches.
+    pub fn narrow_to(&mut self, line: String) {
+        self.search = line;
+        if !self.replaces_place() {
+            self.found_in = Order::default();
         }
     }
 
@@ -1242,10 +1261,13 @@ impl Shell {
         self.shown.scope()
     }
 
-    /// Whether the quick filter can narrow what the list shows: conversations, from a place, a
-    /// saved view or a search. Drafts, Scheduled, Waiting and History list something else.
+    /// Whether the Filter menu can narrow what the list shows: conversations or messages, from a
+    /// place, a saved view or a search. Drafts, Scheduled, Waiting and History list something else.
     pub fn filterable(&self) -> bool {
-        matches!(self.rows(0), Rows::Threads(_) | Rows::Inbox { .. })
+        matches!(
+            self.rows(0),
+            Rows::Threads(_) | Rows::Messages(_) | Rows::Inbox { .. }
+        )
     }
 
     /// Select a place, and drop any open thread that no longer belongs to the new list.
@@ -2107,6 +2129,43 @@ pub enum Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A search keeps its order while it is narrowed, and the next one starts newest first. Best
+    /// Match orders nothing without a word to match.
+    #[test]
+    fn a_search_s_order_goes_with_the_search() {
+        let oldest = Order::By(Sort {
+            dir: SortDir::Asc,
+            ..NEWEST_FIRST
+        });
+        let mut shell = Shell::default();
+        shell.search_for("lunch".to_owned());
+        assert_eq!(shell.sort_by(oldest), None);
+        shell.narrow_to("lunch in:sent".to_owned());
+        assert_eq!(shell.order(), oldest);
+        shell.narrow_to(String::new());
+        shell.narrow_to("in:sent".to_owned());
+        assert_eq!(shell.order(), Order::default());
+
+        shell.search_for("lunch".to_owned());
+        assert_eq!(shell.sort_by(Order::Best), None);
+        assert_eq!(shell.order(), Order::Best);
+        for wordless in ["in:sent", "re:/lunch/"] {
+            shell.narrow_to(wordless.to_owned());
+            assert_eq!(shell.order(), Order::default(), "{wordless}");
+        }
+        shell.search_for("dinner".to_owned());
+        assert_eq!(shell.order(), Order::default());
+    }
+
+    /// A place listed a message to a row is narrowed and sorted as one of conversations is.
+    #[test]
+    fn a_place_of_messages_can_be_filtered() {
+        let mut shell = Shell::default();
+        shell.single = shell.places.iter().map(|place| place.id.clone()).collect();
+        assert_eq!(shell.threading(), Threading::Single);
+        assert!(shell.filterable());
+    }
 
     #[test]
     fn the_sidebar_has_one_selected_row() {

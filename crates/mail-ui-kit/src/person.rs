@@ -134,7 +134,7 @@ pub fn rows(person: &Person, has_card: bool, shell: Option<&Shell>) -> Vec<MenuI
 pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Option<Signal<u32>>) {
     let search = |query: String| {
         if let Some(mut shell) = shell {
-            shell.write().search = query;
+            shell.write().search_for(query);
         }
         if let Some(mut pages) = pages {
             pages.set(1);

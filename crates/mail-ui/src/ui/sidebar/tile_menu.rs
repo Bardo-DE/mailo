@@ -32,6 +32,8 @@ pub(super) struct Standing {
     pub signed_out: bool,
     /// It signs in in the browser, where signing in again can grant what was not granted.
     pub in_browser: bool,
+    /// A search can name it: it has an address, which local folders do not.
+    pub searched: bool,
 }
 
 /// The rows for a tile: the All tile's (`None`) or an account's.
@@ -43,7 +45,10 @@ pub(super) fn items(standing: Option<Standing>) -> Vec<MenuItem<Pick>> {
     };
     let search = MenuItem::new(Pick::Search, copy::menus::SEARCH_FOR)
         .with_image(MenuImage::Icon(Icon::Search));
-    let mut rows = vec![search, sync];
+    let mut rows = vec![sync];
+    if standing.searched {
+        rows.insert(0, search);
+    }
     if standing.signed_out || standing.in_browser {
         rows.push(
             MenuItem::new(Pick::SignInAgain, copy::menus::SIGN_IN_AGAIN)
@@ -85,6 +90,7 @@ pub(super) fn TileMenu(
         Standing {
             signed_out,
             in_browser,
+            searched: shell.read().accounts.iter().any(|(_, known)| known == id),
         }
     });
     // Whom to sign in from here: one that waits is asked about in the dialog instead.
@@ -180,6 +186,7 @@ mod tests {
                 Some(Standing {
                     signed_out: false,
                     in_browser: false,
+                    searched: true,
                 }),
                 vec![
                     Some((Search, true)),
@@ -194,6 +201,7 @@ mod tests {
                 Some(Standing {
                     signed_out: false,
                     in_browser: true,
+                    searched: true,
                 }),
                 vec![
                     Some((Search, true)),
@@ -209,6 +217,7 @@ mod tests {
                 Some(Standing {
                     signed_out: true,
                     in_browser: false,
+                    searched: true,
                 }),
                 vec![
                     Some((Search, true)),

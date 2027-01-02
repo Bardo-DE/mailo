@@ -781,7 +781,7 @@ pub fn ThreadList(
         Nothing::NoMatch(_) | Nothing::Filtered => EmptyForm::NoResults,
         Nothing::NoAccount | Nothing::EmptyFolder => EmptyForm::Empty,
     };
-    // With no account the way out is a button, not a command to type; with the quick filter
+    // With no account the way out is a button, not a command to type; with the Filter menu
     // leaving nothing, it is clearing it.
     let empty_action: Option<Element> = match nothing() {
         Nothing::NoAccount => Some(rsx! {
@@ -890,7 +890,7 @@ pub fn ThreadList(
                         },
                     }
                     // Over the empty list, not under it: the list fills the pane, and what the
-                    // pane says (and Clear Filter, Add Account) would be drawn past its end.
+                    // pane says (and Clear Filters, Add Account) would be drawn past its end.
                     // Not while the rows drawn are the last question's: an empty one of those
                     // says nothing of the place just chosen.
                     if nothing_here && !unread && listing && current() {

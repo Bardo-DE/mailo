@@ -160,8 +160,13 @@ impl Edge {
 
     /// Whether the search `line` has a day at this end, which a [`Span`] is not.
     pub fn is_on(self, line: &str, today: Date) -> bool {
-        !terms_like(line, &mail_logic::query::unnamed, |term| self.bounds(term)).is_empty()
-            && !Span::ALL.into_iter().any(|span| span.is_on(line, today))
+        let dates =
+            |line: &str| terms_like(line, &mail_logic::query::unnamed, |term| self.bounds(term));
+        let spans: Vec<Filter> = Span::ALL
+            .iter()
+            .flat_map(|span| dates(&span.term(today)))
+            .collect();
+        dates(line).iter().any(|date| !spans.contains(date))
     }
 }
 
@@ -410,6 +415,8 @@ mod tests {
         assert_eq!(week, "lunch newer:7d");
         assert!(Span::Week.is_on(&week, today));
         assert!(!Edge::After.is_on(&week, today));
+        let ended = Edge::Before.set(&week, other);
+        assert!(Edge::Before.is_on(&ended, today) && !Edge::After.is_on(&ended, today));
         assert_eq!(Span::Week.flip(&week, today), "lunch");
         assert_eq!(Span::Today.flip("", today), "after:2026-09-23");
 

@@ -31,7 +31,7 @@ use ui_components::root::common::Common;
 pub fn open_new(mut shell: Signal<Shell>, search: &str) {
     let mut draft = ViewDraft::from_search(search);
     // A view is in the order of something its conversations have, which a best match is not.
-    if let Order::By(sort) = shell.peek().found_in {
+    if let Order::By(sort) = shell.peek().order() {
         draft.property = sort.property;
         draft.dir = sort.dir;
     }

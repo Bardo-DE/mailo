@@ -867,6 +867,8 @@ fn a_single_key_is_found_in_any_script() {
         // A Latin layout's letter is the one it types, wherever the key is.
         ("a", Code::KeyQ, none, "a"),
         ("é", Code::Digit2, none, "é"),
+        ("€", Code::KeyE, none, "€"),
+        ("№", Code::Digit3, shift, "#"),
     ];
     for (typed, code, held, want) in cases {
         let got = latin(Key::Character(typed.to_owned()), code, held);
