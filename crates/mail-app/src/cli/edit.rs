@@ -268,6 +268,6 @@ fn whole(draft: &Draft, senders: &[(Identity, Vec<Signature>)]) -> String {
     for attachment in &draft.attachments {
         putln!(out, "  attached {}", attachment.name);
     }
-    putln!(out, "\n{}", draft.text.trim_end());
+    putln!(out, "\n{}", draft.text_with_original().trim_end());
     out
 }

@@ -31,6 +31,10 @@ pub(super) fn use_window_core() -> WindowCore {
     });
     mail_ui_kit::frame_selection::use_selections();
     mail_ui_kit::original::use_unopened_links();
+    // The composer draws a forwarded message in the reader's frame, which it may not name.
+    use_context_provider(|| {
+        mail_ui_kit::composing::DrawsPassed(crate::reader::reading::passed_on::draw)
+    });
     WindowCore { keys }
 }
 

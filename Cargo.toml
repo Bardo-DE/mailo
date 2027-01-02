@@ -48,6 +48,7 @@ mail-backends = { path = "crates/mail-backends" }
 email-crypto = { version = "0.1.1", default-features = false }
 email-headers = "0.1.1"
 bimi = "0.1.1"
+css-inline = { version = "1.0.3", default-features = false }
 email-sanitize = "0.1.1"
 email-quote = "0.1.1"
 mail-logic = { path = "crates/mail-logic" }

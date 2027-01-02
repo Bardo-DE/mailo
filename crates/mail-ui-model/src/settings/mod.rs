@@ -562,7 +562,7 @@ pub struct MailboxSettings {
 impl ComposeSettings {
     /// What these settings say of a message as it is started.
     pub fn writing(&self) -> mail_core::client::compose::Writing {
-        use mail_core::client::compose::{Myself, Writing};
+        use mail_core::client::compose::{Forwards, Myself, Writing};
         Writing {
             from: Some(self.send_from.trim())
                 .filter(|address| !address.is_empty())
@@ -573,6 +573,11 @@ impl ComposeSettings {
                 CopyMyself::Bcc => Some(Myself::Bcc),
             },
             signature: self.signature_above_quote.placement(),
+            // A person who writes plain text passes mail on as text, with no HTML part.
+            forwards: match self.format {
+                MessageFormat::Rich => Forwards::AsItWas,
+                MessageFormat::Plain => Forwards::AsText,
+            },
         }
     }
 }

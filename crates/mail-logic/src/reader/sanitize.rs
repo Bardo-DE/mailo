@@ -48,6 +48,14 @@ impl SanitizePolicy {
         css: Css::Scrubbed,
         ..SanitizePolicy::CURRENT
     };
+
+    /// HTML that goes out again, in a forward: the sender's CSS kept, scrubbed as the frame's is,
+    /// and remote images left named, since whoever receives it decides whether to load them.
+    /// Nothing is shown under this: the composer draws what it made under [`SanitizePolicy::FRAME`].
+    pub const PASSED_ON: SanitizePolicy = SanitizePolicy {
+        remote_images: RemoteImages::Allowed,
+        ..SanitizePolicy::FRAME
+    };
 }
 
 /// Sanitize a message body for display, as `policy` says.

@@ -212,6 +212,15 @@ pub async fn load(client: &Client, draft: DraftId, compose: &ComposeSettings) ->
     // Nobody is suggested until something is typed: the book is asked then, for that text.
     let mut page = Page::opened(&stored, Vec::new(), attached, &inline);
     super::signoff::adopt(client, &mut page).await;
+    if let Some(original) = &stored.original
+        && let Some((html, pictures)) = client.compose().passed_on(original).await
+    {
+        page.passed = Some(mail_ui_kit::composing::Passed {
+            html: html.into(),
+            pictures: Arc::new(pictures),
+            of: stored.forward_of,
+        });
+    }
     page.format = format_of(client, &stored, &page.session.doc, compose).await;
     // One that closing would throw away has nothing in it to be saved.
     if client.compose().abandoned(draft).await {

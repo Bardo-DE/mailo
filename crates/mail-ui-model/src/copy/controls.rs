@@ -110,6 +110,8 @@ pub const SAVE_ALL: &str = "Save All…";
 pub const CHOOSE_FOLDER: &str = "Choose…";
 /// Settings' row for the folder Save writes into: back to the system's Downloads folder.
 pub const USE_DOWNLOADS: &str = "Use Downloads";
+/// The composer's × over a forwarded message: send without it.
+pub const LEAVE_OUT_ORIGINAL: &str = "Leave Out the Original";
 /// Takes one entry out of a list in Settings.
 pub const REMOVE: &str = "Remove";
 /// An account's page in Settings: the row that opens a new alias's fields.

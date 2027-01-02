@@ -239,7 +239,7 @@ pub async fn draft_again(
         // `Draft.text` is flowed text, however it was written.
         draft.text = plain_to_flowed(text);
     }
-    draft.attachments = carried(write, &original).await;
+    (draft.attachments, _) = carried(write, &original).await;
     super::start(write, draft, &identity, "", writing).await
 }
 

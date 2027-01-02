@@ -33,6 +33,7 @@ impl Draft {
             && self.attachments.is_empty()
             && self.in_reply_to.is_none()
             && self.forward_of.is_none()
+            && self.original.is_none()
     }
 
     /// Whether it is [`untouched`](Self::untouched) but for a copy to its sender, at `mine`, which

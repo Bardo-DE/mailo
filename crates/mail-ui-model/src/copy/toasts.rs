@@ -68,6 +68,9 @@ pub fn account_added(address: &str) -> String {
     format!("Added {address}")
 }
 
+/// A forward's original message taken off it: the toast that offers it back.
+pub const ORIGINAL_LEFT_OUT: &str = "Original message left out";
+
 /// Delete Draft, done: the toast that offers it back.
 pub const DRAFT_DELETED: &str = "Draft deleted";
 

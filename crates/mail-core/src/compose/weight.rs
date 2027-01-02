@@ -73,11 +73,24 @@ pub async fn left_behind(reads: &mut impl Reads, draft: &Draft) -> Result<Vec<St
     let Some(original) = draft.forward_of else {
         return Ok(Vec::new());
     };
-    Ok(crate::read::message(reads, original)
-        .await?
-        .map(|original| mail_logic::compose::left_behind(&original.attachments, &draft.attachments))
-        // An original since deleted has nothing to compare against.
-        .unwrap_or_default())
+    // An original since deleted has nothing to compare against.
+    let Some(original) = crate::read::message(reads, original).await? else {
+        return Ok(Vec::new());
+    };
+    let html = match &draft.original {
+        Some(passed) => Some((crate::read::blob(reads, &passed.html).await?, passed)),
+        None => None,
+    };
+    // What was put as text reads as it was.
+    let html = html
+        .as_ref()
+        .map(|(bytes, passed)| (String::from_utf8_lossy(bytes), passed));
+    Ok(mail_logic::compose::left_behind(
+        &original.attachments,
+        &draft.attachments,
+        html.as_ref()
+            .map(|(html, passed)| (html.as_ref(), passed.pictures.as_slice())),
+    ))
 }
 
 /// Whether `account` can ask for delivery reports (RFC 3461). Graph's `sendMail` has no way to,

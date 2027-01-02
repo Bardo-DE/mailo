@@ -4,6 +4,7 @@
 
 pub mod addresses;
 pub mod doc;
+mod passed_on;
 pub mod weight;
 
 use jiff::Timestamp;
@@ -12,6 +13,8 @@ use mail_domain::{
     Attachment, DraftId, Inline, PartContent, PendingAttachment, ReplyScope, Section,
 };
 use weight::{HEADERS, Measure, Said, SendLimit};
+
+pub use passed_on::{fitting, passed_on};
 
 /// Where a message puts the address it leaves from, for a copy to come back to its sender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,18 @@ pub struct Writing {
     pub copy_myself: Option<Myself>,
     /// Where a reply's signature goes.
     pub signature: crate::signature::Placement,
+    /// How a forwarded message that has formatting is passed on.
+    pub forwards: Forwards,
+}
+
+/// How a forward passes on a message that was sent with HTML. One of plain text alone goes as
+/// text either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forwards {
+    /// Its formatting, links and pictures go under what is written, as they were.
+    AsItWas,
+    /// Its text goes under what is written, for a person who writes plain text.
+    AsText,
 }
 
 impl Writing {
@@ -40,6 +55,7 @@ impl Writing {
         from: None,
         copy_myself: None,
         signature: crate::signature::Placement::BelowQuote,
+        forwards: Forwards::AsItWas,
     };
 }
 
@@ -75,12 +91,15 @@ pub fn attach_cap(limit: SendLimit) -> u64 {
 }
 
 /// The sections of `attachments`, still on the server, that a forward within `budget` is worth
-/// downloading. A part on the server states its encoded size, so half of it counts: never more
-/// than the file will be, and one that turns out too large is left behind when it is here.
+/// downloading: the files first, then the pictures the message's HTML may draw. A part on the
+/// server states its encoded size, so half of it counts: never more than the file will be, and
+/// one that turns out too large is left behind when it is here.
 pub fn forward_fetches(attachments: &[Attachment], budget: u64) -> Vec<Section> {
+    let files = attachments.iter().filter(|a| a.inline == Inline::Attached);
+    let pictures = attachments.iter().filter(|a| a.inline != Inline::Attached);
     let mut total = 0u64;
     let mut wanted = Vec::new();
-    for a in attachments.iter().filter(|a| a.inline == Inline::Attached) {
+    for a in files.chain(pictures) {
         let (size, section) = match &a.content {
             PartContent::Remote { section } => (a.size / 2, Some(section)),
             PartContent::Held(_) | PartContent::Inside { .. } => (a.size, None),
@@ -94,9 +113,15 @@ pub fn forward_fetches(attachments: &[Attachment], budget: u64) -> Vec<Section> 
     wanted
 }
 
-/// The names of the files of a message, its `original` parts, that a forward `carrying` these
-/// does not pass on, in the message's order. A picture its HTML draws is not a file.
-pub fn left_behind(original: &[Attachment], carrying: &[PendingAttachment]) -> Vec<String> {
+/// The names of the parts of a message, its `original` ones, that a forward does not pass on, in
+/// the message's order: a file not among those it is `carrying`, and, where it passes the
+/// message's HTML on (`passed`, with the pictures that go with it), a picture that HTML names and
+/// does not have. A picture no HTML passed on names is not a file.
+pub fn left_behind(
+    original: &[Attachment],
+    carrying: &[PendingAttachment],
+    passed: Option<(&str, &[PendingAttachment])>,
+) -> Vec<String> {
     let mut carried: Vec<&str> = carrying
         .iter()
         .filter(|a| a.cid.is_none())
@@ -104,14 +129,20 @@ pub fn left_behind(original: &[Attachment], carrying: &[PendingAttachment]) -> V
         .collect();
     original
         .iter()
-        .filter(|a| a.inline == Inline::Attached)
-        .filter_map(|a| match carried.iter().position(|name| *name == a.name) {
-            Some(at) => {
-                carried.remove(at);
-                None
-            }
-            None => Some(a.name.clone()),
+        .filter(|a| match &a.inline {
+            Inline::Attached => match carried.iter().position(|name| *name == a.name) {
+                Some(at) => {
+                    carried.remove(at);
+                    false
+                }
+                None => true,
+            },
+            Inline::Embedded { cid } => passed.is_some_and(|(html, pictures)| {
+                mail_domain::mime::names_cid(html, cid.as_str())
+                    && !pictures.iter().any(|kept| kept.cid.as_ref() == Some(cid))
+            }),
         })
+        .map(|a| a.name.clone())
         .collect()
 }
 
@@ -273,15 +304,20 @@ mod tests {
             part("film.mov", 1, there("4")),
         ];
         assert_eq!(
-            left_behind(&original, &[pending("a.pdf")]),
+            left_behind(&original, &[pending("a.pdf")], None),
             ["a.pdf", "film.mov"]
         );
-        assert!(
-            left_behind(
-                &original,
-                &[pending("a.pdf"), pending("a.pdf"), pending("film.mov")]
-            )
-            .is_empty()
+        let all = [pending("a.pdf"), pending("a.pdf"), pending("film.mov")];
+        assert!(left_behind(&original, &all, None).is_empty());
+        // HTML passed on that names the picture and does not have it.
+        let html = "<img src=\"cid:logo@example.test\">";
+        assert_eq!(
+            left_behind(&original, &all, Some((html, &[]))),
+            ["logo.png"]
         );
+        let mut kept = pending("logo.png");
+        kept.cid = mail_domain::ContentId::parse("logo@example.test");
+        assert!(left_behind(&original, &all, Some((html, &[kept]))).is_empty());
+        assert!(left_behind(&original, &all, Some(("<p>no picture</p>", &[]))).is_empty());
     }
 }

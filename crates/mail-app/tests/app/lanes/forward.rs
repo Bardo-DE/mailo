@@ -2,6 +2,7 @@
 //! the message with its files, and Forward as attachment encloses the whole message.
 
 use mail_core::Store;
+use mail_ui_model::copy;
 
 use super::drive::{Key, PRIMARY};
 use super::look::{chips, send};
@@ -156,6 +157,50 @@ fn f_forwards_the_text_under_a_header_and_forward_as_attachment_encloses_the_mes
         assert!(
             inner.contains("Message-ID: <minutes1@example.test>") && inner.contains("minutes.pdf"),
             "the enclosed message is not the original:\n{inner}"
+        );
+    });
+}
+
+async fn with_formatting(store: &Store) {
+    let raw = format!(
+        "From: Edsger Dijkstra <edsger@example.test>\r\nTo: Me <me@example.test>\r\n\
+         Subject: {SUBJECT}\r\nDate: {}\r\nMessage-ID: <minutes2@example.test>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n\
+         <p>Read <a href=\"https://example.test/minutes\">the minutes</a>.</p>\r\n",
+        hours_ago(0),
+    );
+    deliver(store, "minutes2", &raw).await;
+}
+
+#[test]
+fn a_formatted_message_is_forwarded_as_it_was_and_can_be_left_out_and_put_back() {
+    crate::lane(async move {
+        const BLOCK: &str = ".cpage .passed-on";
+        let mut window = Window::open(with_formatting).await;
+        window.open_subject(SUBJECT);
+        window.press(&[], Key::Char('f'), 1);
+        window.until("f draws the message under the body", |h| {
+            h.count(&format!("{BLOCK} iframe")) == 1
+        });
+        let body = window.text(".cpage .c-body");
+        assert!(!body.contains("Forwarded message"), "{body}");
+
+        window.click(&format!("{BLOCK} .ds-button"));
+        window.until("the message is left out", |h| {
+            h.count(BLOCK) == 0
+                && h.text_of(".ds-toast-body") == Some(copy::toasts::ORIGINAL_LEFT_OUT.to_owned())
+        });
+        window.click(".ds-toast-action");
+        window.until("Undo puts it back", |h| h.count(BLOCK) == 1);
+
+        send_to_grace(&mut window);
+        let sent = queued(&window.client).await;
+        assert_eq!(sent.len(), 1);
+        let mail = parsed(&sent[0].raw);
+        let html = mail.html.unwrap_or_default();
+        assert!(
+            html.contains("href=\"https://example.test/minutes\""),
+            "{html}"
         );
     });
 }

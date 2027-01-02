@@ -99,6 +99,8 @@ First public release.
 - Replying to a message you sent goes to the people you sent it to. Forwarding downloads the
   message's files first and names any it couldn't attach, and files may be as large as your mail
   server takes.
+- A forwarded message goes as it was, with its formatting, links and pictures, shown under what
+  you write and left out with one press.
 - Several signatures to an address, written and chosen in Settings. A reply is signed with the
   default for replies under the quoted original, as Apple Mail does, unless
   `compose.signature_above_quote` is on; `mailo reply` does the same.

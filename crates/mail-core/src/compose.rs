@@ -41,7 +41,7 @@ mod weight;
 pub use enclosed::{Carry, draft_forward_attached, eml_name, rebuilt};
 pub use error::DraftError;
 pub use format::written_as;
-use mail_logic::compose::{Answer, Leaves, Myself, Quote, Writing, media_type_of};
+use mail_logic::compose::{Answer, Forwards, Leaves, Myself, Quote, Writing, media_type_of};
 pub(crate) use modes::draft_auto_reply;
 pub use modes::{
     Saying, draft_again, draft_answer, draft_answer_in, list_post, redirect, withdraw_redirect,
@@ -213,27 +213,33 @@ pub async fn draft_forward_in(
 
     let mut draft = Draft::forward_of(&original, &identity, now);
     draft.to = to.to_vec();
-    draft.text = plain_to_flowed(&forwarded(
-        &signed(body, signature.as_ref()),
-        &original,
-        zone,
-    ));
-    draft.attachments = carried(write, &original).await;
+    let (files, filled) = carried(write, &original).await;
+    draft.attachments = files;
+    let written = signed(body, signature.as_ref());
+    let passed = match writing.forwards {
+        Forwards::AsItWas => as_it_was(write, &original, zone, filled).await?,
+        Forwards::AsText => None,
+    };
+    draft.text = plain_to_flowed(&match passed {
+        Some(_) => written,
+        None => forwarded(&written, &original, zone),
+    });
+    draft.original = passed;
     start(write, draft, &identity, body, writing).await
 }
 
 /// The files a forward passes on: `original`'s attachments that are held here, in order, while
 /// they fit in what the account sends ([`carry_budget`]).
 ///
-/// A picture the HTML embeds by `cid:` is not one, since the forward goes as text. A part still
-/// on the server is left behind, as is one past the budget: the forward is still worth sending
+/// A picture the HTML embeds by `cid:` is not one: it goes with the HTML ([`as_it_was`]). A part
+/// still on the server is left behind, as is one past the budget: the forward is still worth sending
 /// without it, and whoever made it is told which ([`left_behind`]). What makes it downloads the
 /// parts first ([`crate::SyncOps::ensure_to_forward`]). A rule's forward, which nobody reads
 /// over, is not made without one ([`crate::rules::speak`]).
 ///
 /// Only a part kept counts against the budget: one left behind takes nothing of it, so a smaller
-/// part after it still goes.
-async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment> {
+/// part after it still goes. With the files, how many bytes they come to.
+async fn carried(write: &mut Write, original: &Message) -> (Vec<PendingAttachment>, u64) {
     let budget = carry_budget(write, &original.account).await;
     let held: Vec<(usize, &Attachment)> = original
         .attachments
@@ -250,23 +256,93 @@ async fn carried(write: &mut Write, original: &Message) -> Vec<PendingAttachment
                 .or_log("a part to forward could not be read"),
         );
     }
-    held.into_iter()
-        .zip(blobs)
-        .filter_map(|((_, a), blob)| Some((a, blob?)))
-        .scan(0u64, |total, (a, blob)| {
-            let with = total.saturating_add(a.size);
-            Some((with <= budget).then(|| {
-                *total = with;
-                PendingAttachment {
-                    name: a.name.clone(),
-                    mime: a.mime.clone(),
-                    blob,
-                    cid: None,
-                }
-            }))
+    let mut total = 0u64;
+    let mut files = Vec::new();
+    for ((_, a), blob) in held.into_iter().zip(blobs) {
+        let with = total.saturating_add(a.size);
+        if let Some(blob) = blob.filter(|_| with <= budget) {
+            total = with;
+            files.push(PendingAttachment {
+                name: a.name.clone(),
+                mime: a.mime.clone(),
+                blob,
+                cid: None,
+            });
+        }
+    }
+    (files, total)
+}
+
+/// `original` as it was, to go under what is written: its header lines and text, its HTML
+/// sanitised as mail going out ([`mail_logic::compose::passed_on`]), and the pictures that HTML
+/// names, which fit in what the account sends beside the `filled` bytes of files; the largest are
+/// left out until they do. A picture still on the server is left out too.
+///
+/// `None` for a message with no HTML of its own, one whose bytes are gone, or whose HTML is too
+/// large to go: it is passed on as text. The HTML is read from the message's bytes, so nothing
+/// that was opened from an encrypted message goes this way.
+async fn as_it_was(
+    write: &mut Write,
+    original: &Message,
+    zone: &jiff::tz::TimeZone,
+    filled: u64,
+) -> Result<Option<Original>, CoreError> {
+    let Some(raw) = original.body.raw() else {
+        return Ok(None);
+    };
+    let Some(bytes) = mail_store::blob::readable(write, &raw).await? else {
+        return Ok(None);
+    };
+    let Some(html) = mail_domain::mime::parse(&bytes)
+        // Bytes that no longer read as a message have no HTML to pass on.
+        .ok()
+        .and_then(|parsed| parsed.html)
+    else {
+        return Ok(None);
+    };
+    let header = header_lines(original, zone);
+    let Some(passed) = mail_logic::compose::passed_on(&header, &html) else {
+        return Ok(None);
+    };
+    let text = plain_to_flowed(forwarded("", original, zone).trim_start());
+    let budget = carry_budget(write, &original.account).await;
+    let words = u64::try_from(passed.len().saturating_add(text.len())).unwrap_or(u64::MAX); // too large to go
+    let Some(room) = budget.checked_sub(filled.saturating_add(words)) else {
+        return Ok(None);
+    };
+
+    let mut held = Vec::new();
+    for (index, a) in original.attachments.iter().enumerate() {
+        let Inline::Embedded { cid } = &a.inline else {
+            continue;
+        };
+        if !a.is_here() || !mail_domain::mime::names_cid(&passed, cid.as_str()) {
+            continue;
+        }
+        let blob = crate::attach::blob_of(write, original, index)
+            .await
+            .or_log("a picture to forward could not be read");
+        if let Some(blob) = blob {
+            held.push((a, cid.clone(), blob));
+        }
+    }
+    let sizes: Vec<u64> = held.iter().map(|(a, ..)| a.size).collect();
+    let pictures = held
+        .into_iter()
+        .zip(mail_logic::compose::fitting(&sizes, room))
+        .filter(|(_, kept)| *kept)
+        .map(|((a, cid, blob), _)| PendingAttachment {
+            name: a.name.clone(),
+            mime: a.mime.clone(),
+            blob,
+            cid: Some(cid),
         })
-        .flatten()
-        .collect()
+        .collect();
+    Ok(Some(Original {
+        text,
+        html: mail_store::blob::put(write, passed.as_bytes()).await?,
+        pictures,
+    }))
 }
 
 /// Every account that can send, as `(address, id)`, oldest first.
@@ -679,8 +755,29 @@ pub async fn inline_parts(
     reads: &mut impl Reads,
     draft: &Draft,
 ) -> Vec<mail_domain::mime::ParsedPart> {
-    let inline: Vec<(&PendingAttachment, mail_domain::ContentId)> = draft
-        .attachments
+    pictures_of(reads, &draft.attachments).await
+}
+
+/// The HTML `original` passes on and the pictures it names, for the composer to draw. `None` when
+/// its HTML cannot be read.
+pub async fn passed_on_parts(
+    reads: &mut impl Reads,
+    original: &Original,
+) -> Option<(String, Vec<mail_domain::mime::ParsedPart>)> {
+    let html = crate::read::blob(reads, &original.html)
+        .await
+        .or_log("the message a draft passes on could not be read")?;
+    // It was put as text.
+    let html = String::from_utf8_lossy(&html).into_owned();
+    Some((html, pictures_of(reads, &original.pictures).await))
+}
+
+/// Those of `attachments` that have a `Content-ID`, as parts to draw.
+async fn pictures_of(
+    reads: &mut impl Reads,
+    attachments: &[PendingAttachment],
+) -> Vec<mail_domain::mime::ParsedPart> {
+    let inline: Vec<(&PendingAttachment, mail_domain::ContentId)> = attachments
         .iter()
         .filter_map(|a| Some((a, a.cid.clone()?)))
         .collect();
@@ -976,6 +1073,35 @@ pub async fn new_message(
     Ok(Composed { draft, refused })
 }
 
+/// The header block a forwarded message is introduced by, a line each.
+fn header_lines(original: &Message, zone: &jiff::tz::TimeZone) -> Vec<String> {
+    let mut lines = vec![FORWARDED.to_owned()];
+    // A message that named no sender has no `From` line to copy, rather than a blank one.
+    if let Some(from) = &original.from {
+        lines.push(format!("From: {}", addresses(std::slice::from_ref(from))));
+    }
+    lines.push(format!(
+        "Date: {}",
+        // Twenty-four hours, as the attribution line in [`quoted`] is written.
+        mail_logic::when::stamp(
+            original.date,
+            zone,
+            mail_logic::when::Stamp::Quote,
+            mail_logic::when::HourCycle::H23
+        )
+    ));
+    lines.push(format!("Subject: {}", original.subject));
+    // `To` and `Cc` as they were. Omitted when empty rather than written as a blank header,
+    // which is what a header block copied from a message with no recipients would otherwise say.
+    if !original.to.is_empty() {
+        lines.push(format!("To: {}", addresses(&original.to)));
+    }
+    if !original.cc.is_empty() {
+        lines.push(format!("Cc: {}", addresses(&original.cc)));
+    }
+    lines
+}
+
 /// The forward body: what the user wrote, then the original beneath a header block.
 ///
 /// Not `>`-quoted. A forward is the message itself being passed on rather than answered, and
@@ -987,32 +1113,10 @@ fn forwarded(body: &str, original: &Message, zone: &jiff::tz::TimeZone) -> Strin
         out.push_str(body.trim_end());
         out.push_str("\r\n");
     }
-    out.push_str(&format!("\r\n{FORWARDED}\r\n"));
-    // A message that named no sender has no `From` line to copy, rather than a blank one.
-    if let Some(from) = &original.from {
-        out.push_str(&format!(
-            "From: {}\r\n",
-            addresses(std::slice::from_ref(from))
-        ));
-    }
-    out.push_str(&format!(
-        "Date: {}\r\n",
-        // Twenty-four hours, as the attribution line in [`quoted`] is written.
-        mail_logic::when::stamp(
-            original.date,
-            zone,
-            mail_logic::when::Stamp::Quote,
-            mail_logic::when::HourCycle::H23
-        )
-    ));
-    out.push_str(&format!("Subject: {}\r\n", original.subject));
-    // `To` and `Cc` as they were. Omitted when empty rather than written as a blank header,
-    // which is what a header block copied from a message with no recipients would otherwise say.
-    if !original.to.is_empty() {
-        out.push_str(&format!("To: {}\r\n", addresses(&original.to)));
-    }
-    if !original.cc.is_empty() {
-        out.push_str(&format!("Cc: {}\r\n", addresses(&original.cc)));
+    out.push_str("\r\n");
+    for line in header_lines(original, zone) {
+        out.push_str(&line);
+        out.push_str("\r\n");
     }
     out.push_str("\r\n");
     if let Body::Present {
@@ -1823,11 +1927,8 @@ mod carried_tests {
         original.attachments = parts.to_vec();
         let (_dir, store) = mail_store::testing::open().await;
         let mut write = store.write().await.unwrap();
-        let kept: Vec<String> = carried(&mut write, &original)
-            .await
-            .into_iter()
-            .map(|p| p.name)
-            .collect();
+        let (files, _) = carried(&mut write, &original).await;
+        let kept: Vec<String> = files.into_iter().map(|p| p.name).collect();
         assert_eq!(kept, ["small.bin", "last.bin"]);
     }
 }

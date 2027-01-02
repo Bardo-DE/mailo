@@ -1815,6 +1815,22 @@ fixtures! {
         }],
         ..draft()
     },
+    // A forward that passes its message on with the HTML. Every draft file above predates the
+    // field and loads with no original.
+    "draft_original.json" => Draft = Draft {
+        original: Some(mail_domain::Original {
+            text: "---------- Forwarded message ----------\r\nFrom: A Name <you@example.test>\r\n\r\nNoon?\r\n"
+                .to_owned(),
+            html: BlobHash::from_bytes([11; 32]),
+            pictures: vec![PendingAttachment {
+                name: "logo.png".to_owned(),
+                mime: ::mime::IMAGE_PNG,
+                blob: BlobHash::from_bytes([10; 32]),
+                cid: Some(mail_domain::ContentId::parse("logo@mailo").unwrap()),
+            }],
+        }),
+        ..draft()
+    },
     // `filename:`, added after the filter files above were frozen.
     "filters_files.json" => Vec<Filter> = vec![
         Filter::FileName(FileNameMatch::Contains("q3 plan".to_owned())),
