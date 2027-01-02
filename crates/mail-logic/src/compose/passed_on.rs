@@ -51,6 +51,7 @@ fn styled_in_place(safe: &Sanitized) -> Option<Sanitized> {
     );
     // CSS it cannot read, or a page past the limits: the message is passed on as text.
     let inlined = inliner.inline(&page).ok()?;
+    // Past the limits, as above.
     let safe = sanitize(&inlined, SanitizePolicy::PASSED_ON).ok()?;
     (!safe.as_str().contains("<style")).then_some(safe)
 }

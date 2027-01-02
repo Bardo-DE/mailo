@@ -159,7 +159,7 @@ pub async fn announce_back(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Bring one back now.
 pub async fn wake(store: &Store, thread: ThreadId, now: Timestamp) -> Result<(), CoreError> {

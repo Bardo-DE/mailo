@@ -361,3 +361,6 @@ impl Source for Scoped<'_> {
             .await
     }
 }
+
+#[cfg(test)]
+mod tests;

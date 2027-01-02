@@ -131,7 +131,6 @@ pub(super) async fn allowed(
         reading.remote_images,
         &reading.trusted_image_senders,
         &from.email,
-        from.name.as_deref(),
         || authenticated,
         message.mailbox == MailboxRole::Spam,
     )
