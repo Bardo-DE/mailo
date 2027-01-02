@@ -108,10 +108,11 @@
   overflow: hidden;
   white-space: nowrap;
 }
-/* A long operator is cut short in its own chip, which then shares the room it has. */
+/* An operator keeps its width, and a long one is cut short in its own chip, so that the next has
+   room; what the words cannot give is cut off at the end. */
 .search-terms > * {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
+  max-width: 60%;
 }
 .search-words {
   font-size: var(--fs-reading);
@@ -120,13 +121,13 @@
 }
 .search-terms > .search-words {
   flex: 0 1 auto;
+  max-width: none;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .search-scope {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   max-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;
