@@ -574,15 +574,27 @@
   color: var(--ink-faint);
 }
 
-/* A forwarded message under what is written: its cross at the end, over the reader's own box. */
+/* A forwarded message in the same box as what is written, under a line across it: the frame has no
+   box of its own, and its cross is in the corner. */
 .passed-on {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: none;
-  margin-top: var(--s-10);
+  margin: var(--s-10) calc(-1 * var(--s-18)) 0;
+  border-top: var(--hair) solid var(--line-soft);
+}
+.passed-on > iframe {
+  width: 100%;
+  margin: 0;
+  border: 0;
 }
 .passed-head {
-  display: flex;
-  justify-content: flex-end;
-  margin-right: var(--s-10);
+  position: absolute;
+  top: var(--s-8);
+  right: var(--s-8);
+}
+/* What is written over one is a few lines, with the message near under it. */
+.c-main[data-passes="true"] .c-body {
+  min-height: 88px;
 }

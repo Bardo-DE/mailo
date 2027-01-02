@@ -424,6 +424,7 @@ fn PageView(
     let seal_bar = read.seal_bar.clone();
     let anyway_label = copy::controls::SEND_ANYWAY;
     // The plain text is written out only while it is shown: not on every key.
+    let passes = read.original.is_some();
     let flowed = match read.plain {
         Fold::Open => {
             let words = mail_logic::editor::to_flowed(&read.session.doc);
@@ -510,7 +511,7 @@ fn PageView(
                     }
                 }
                 Props { page }
-                div { class: css::c_main,
+                div { class: css::c_main, "data-passes": passes,
                     if let Some(notice) = notice {
                         InlineBanner {
                             severity: match notice {
