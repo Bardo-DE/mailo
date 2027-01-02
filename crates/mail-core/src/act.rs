@@ -97,7 +97,7 @@ pub async fn take_back_in(write: &mut Write, entry: &Undo) -> Result<(), CoreErr
 
 /// `entry` without the reminder it would put back, where another was set since it ended one:
 /// archiving ends one that came back ([`Op::Archive`]), and the person's next is not to be lost to
-/// taking that back.
+/// taking that back, nor to the server refusing to have it taken back, which puts `forward` back.
 async fn keeping_reminder(reads: &mut impl Reads, entry: &Undo) -> Result<Undo, StoreError> {
     let mut entry = entry.clone();
     let ended = entry
@@ -114,6 +114,7 @@ async fn keeping_reminder(reads: &mut impl Reads, entry: &Undo) -> Result<Undo, 
     {
         let reminder = |change: &Change| matches!(change, Change::ThreadFollowUp(..));
         entry.inverse.changes.retain(|change| !reminder(change));
+        entry.forward.changes.retain(|change| !reminder(change));
     }
     Ok(entry)
 }

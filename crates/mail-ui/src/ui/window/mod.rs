@@ -18,7 +18,7 @@ mod root;
 pub use root::{MessageOpen, message_root};
 
 use dioxus::prelude::*;
-use mail_domain::ThreadId;
+use mail_domain::{MailboxRole, ThreadId};
 use mail_ui_kit::window::{Ask, OpenWindow, Windows};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -26,10 +26,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 use ui_blitz::{WindowHandle, WindowSpec};
 
-/// The windows this window has opened, by conversation: opening one already open raises it.
+/// The windows this window has opened, by conversation and the place mail is filed to that it was
+/// opened from, which is what its actions go by: opening one already open raises it.
 /// Held by the window that opened them; a `WindowHandle` is the UI kit's and stays on this thread.
 #[derive(Clone, Default)]
-pub(in crate::ui) struct Opened(Rc<RefCell<HashMap<ThreadId, WindowHandle>>>);
+pub(in crate::ui) struct Opened(
+    Rc<RefCell<HashMap<(ThreadId, Option<MailboxRole>), WindowHandle>>>,
+);
 
 /// Keep the windows this one opens, and, when the program gave none, open them through the UI kit.
 /// Called once, from `App`.
@@ -65,7 +68,8 @@ pub(in crate::ui) use mail_ui_kit::window::raise;
 /// Ask the UI kit's event loop for the window, or raise the one already open for it.
 fn open_window(ask: Ask) {
     let opened = try_consume_context::<Opened>().unwrap_or_default();
-    let existing = opened.0.borrow().get(&ask.thread).cloned();
+    let key = (ask.thread, ask.place);
+    let existing = opened.0.borrow().get(&key).cloned();
     if let Some(handle) = existing.filter(|handle| raise(Some(handle.life()))) {
         handle.focus();
         return;
@@ -81,7 +85,7 @@ fn open_window(ask: Ask) {
         },
     ) {
         Some(handle) => {
-            opened.0.borrow_mut().insert(ask.thread, handle);
+            opened.0.borrow_mut().insert(key, handle);
         }
         None => {
             log::warn!("a conversation's window would not open: the app has no event loop to ask");
