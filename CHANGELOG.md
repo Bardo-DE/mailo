@@ -112,6 +112,10 @@ First public release.
 
 ### Search and rules
 
+- The Filter menu sorts a place or a search, by best match too, and narrows it to unread, starred,
+  mail with attachments, a span of dates, one account or one mailbox.
+- Search… on an account, a place, a label, a person or words selected in a message opens search
+  with it already typed.
 - Full-text search over the local store, with server-side search where the protocol has it,
   on ⌘K. An attachment is found by its name (`filename:`), its kind and the words inside it.
 - Find in the open conversation on ⌘F: matches marked in each message, plain or HTML, counted,

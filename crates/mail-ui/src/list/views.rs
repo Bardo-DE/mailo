@@ -1,6 +1,6 @@
 //! The saved-view sheet: make a view, change one, or forget it.
 //!
-//! Opened by "Save as view" beside a search, by "Edit View" while a view is shown, and by
+//! Opened by "Save as View…" in a search's Filter menu, by "Edit View" while a view is shown, and by
 //! "New view…" in the search bar. Drawn as the other sheets are, in the UI kit's `Sheet` with a form's
 //! rows: a view is a search that stays, and the field that keeps a rule's search is the one
 //! people already know. What it writes is [`mail_ui_kit::saved`]'s to decide; this only draws the draft and hands it
@@ -136,7 +136,7 @@ fn group_items(draft: &ViewDraft, labels: &[(String, mail_domain::LabelId)]) -> 
         .collect()
 }
 
-/// Sort by's rows: each key the list's ⋯ offers, the draft's checked.
+/// Sort by's rows: each key a place can be sorted by, the draft's checked.
 fn sort_items(draft: &ViewDraft) -> Vec<MenuItem> {
     SORT_KEYS
         .into_iter()

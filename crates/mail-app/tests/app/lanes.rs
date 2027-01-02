@@ -78,7 +78,7 @@ mod clicks;
 // 20: sorting the list.
 mod sort;
 
-// 21: the quick filter.
+// 21: the Filter menu.
 mod quick;
 
 // 22: the ⌘K card's commands.

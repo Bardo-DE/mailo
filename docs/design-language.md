@@ -60,7 +60,7 @@ Every concept falls into one of four tiers. When a concept isn't in this table, 
 | Drafts saving | Never | Closing keeps the draft; Delete Draft is in Send ▾, with undo |
 | Offline copies | One step | A switch on the account's details page |
 | Spaces | Never with one | Drawn only once a second Space exists |
-| Saved views | One step | Search › Save as View; listed under Places only once saved |
+| Saved views | One step | Search › Filter › Save as View…; listed under Places only once saved |
 
 ### 0.3 The screen at rest
 

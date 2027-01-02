@@ -483,8 +483,8 @@ fn turned_on_in_settings_the_server_is_asked_once_as_the_search_is_shown() {
 }
 
 /// While a search narrows the list and the panel is down, the search is the list's header: the
-/// search as the panel's field shows it, its operators as chips, where it looked at its end,
-/// Save as View and the ×, and none of the place's own tools. A press on it brings the panel back
+/// search as the panel's field shows it, its operators as chips, where it looked at its end, Filter
+/// and the ×, and none of the place's own tools. A press on it brings the panel back
 /// over it; the ×, or Esc in the list, lets go of it and the place's header comes back.
 #[test]
 fn a_search_shown_is_the_lists_header_until_it_is_cleared() {
