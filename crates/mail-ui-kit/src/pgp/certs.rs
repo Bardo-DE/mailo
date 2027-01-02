@@ -306,7 +306,7 @@ fn CertRow(cert: SmimeCert, confirm: Signal<Confirm>, run: Callback<Job>, busy: 
             acted.clone(),
             WithSecret::Refuse,
         ))),
-        Act::ExportSecret | Act::Verify => {}
+        Act::ExportSecret | Act::Verify | Act::Unverify => {}
     };
     let actions = rsx! {
         RowActions { label: mail_ui_model::copy::aria::actions_for(&id.to_string()), items, opened, onpick }

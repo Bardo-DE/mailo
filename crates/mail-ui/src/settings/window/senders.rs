@@ -36,7 +36,7 @@ pub fn AddSender(
         Err(PatternError::Blank) => {}
         Err(why) => refused.set(Some(copy::errors::sender_refused(&why))),
     };
-    let on_enter = add;
+    let mut on_enter = add;
     rsx! {
         FieldRow { label: copy::fields::SENDER,
             div {

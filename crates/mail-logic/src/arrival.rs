@@ -1159,8 +1159,7 @@ mod tests {
                 .commit
                 .forward
                 .changes
-                .iter()
-                .any(|c| *c == Change::MessageMailbox(pest_id, MailboxRole::Spam))
+                .contains(&Change::MessageMailbox(pest_id, MailboxRole::Spam))
         );
     }
 }

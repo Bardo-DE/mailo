@@ -828,18 +828,20 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
 
 /// Take back the report of `thread` as phishing ([`mail_core::phishing::withdraw`]) and say so,
 /// with the one Undo that reports it again.
-pub fn withdraw_phishing(mut shell: Signal<Shell>, thread: ThreadId) {
+pub fn withdraw_phishing(shell: Signal<Shell>, thread: ThreadId) {
     let client = crate::live::client();
     let motion = motion();
     // The banner that asked is gone once the report is, so the task is the window's.
     dioxus::core::spawn_forever(async move {
         match client.phishing().withdraw(thread).await {
-            Ok(undos) => record_through(
-                motion,
-                shell,
-                undos,
-                copy::warnings::WITHDRAWN_TOAST.to_owned(),
-            ),
+            Ok(undos) => {
+                record_through(
+                    motion,
+                    shell,
+                    undos,
+                    copy::warnings::WITHDRAWN_TOAST.to_owned(),
+                );
+            }
             Err(why) => {
                 let why = crate::remedy::told(why);
                 tell_through(motion, copy::warnings::not_withdrawn(&why));

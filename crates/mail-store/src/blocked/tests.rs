@@ -12,8 +12,8 @@ async fn a_sender_is_listed_once_and_every_account_is_owed_the_change() {
     fixture::add(&store, &ada, "ada@example.test").await;
     fixture::add(&store, &bob, "bob@example.test").await;
     let spam = SenderPattern::parse("@spam.example").unwrap();
-    let (first, _) = committed!(store, w => add(&mut w, &spam, at(1)));
-    let (again, _) = committed!(store, w => add(&mut w, &spam, at(2)));
+    let (first, _) = committed!(store, w => add(&mut w, &spam, at(1)).await);
+    let (again, _) = committed!(store, w => add(&mut w, &spam, at(2)).await);
     assert_eq!(
         (first.unwrap(), again.unwrap()),
         (Added::New, Added::Already)
@@ -31,7 +31,7 @@ async fn a_sender_is_listed_once_and_every_account_is_owed_the_change() {
     }
     drop(read);
 
-    let (removed, _) = committed!(store, w => remove(&mut w, &spam));
+    let (removed, _) = committed!(store, w => remove(&mut w, &spam).await);
     removed.unwrap();
     assert!(
         list(&mut store.read().await.unwrap())
