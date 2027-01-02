@@ -102,7 +102,7 @@ async fn template_sheet(dom: &mut VirtualDom) -> Seen {
         crate::ui::fixtures::PRIMARY,
         ElementId::from_raw(INSIDE_THE_SHELL as usize),
     );
-    let mut seen = drain_seen(dom);
+    let seen = drain_seen(dom);
     let field = *seen
         .all("aria-label", LABEL)
         .last()

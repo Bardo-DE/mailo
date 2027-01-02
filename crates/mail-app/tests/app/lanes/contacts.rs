@@ -4,7 +4,6 @@
 
 use mail_core::contacts::groups;
 use mail_ui_kit::pick::Ask as DialogAsk;
-use mail_ui_model::copy;
 
 use super::drive::{Drive as _, Key, PRIMARY};
 use super::list::STORE_READERS;

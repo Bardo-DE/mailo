@@ -414,7 +414,7 @@ async fn a_signature_keeps_its_picture() {
     let kept = write(&store, work.id, &doc, std::slice::from_ref(&picture))
         .await
         .unwrap();
-    assert_eq!(pictures_of(&kept), [picture.clone()]);
+    assert_eq!(pictures_of(&kept), std::slice::from_ref(&picture));
     assert_eq!(kept.text, "Ada at Work");
     let again = write(&store, work.id, &doc, &[]).await.unwrap();
     assert_eq!(pictures_of(&again), [picture]);
