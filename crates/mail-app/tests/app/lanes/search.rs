@@ -226,6 +226,16 @@ fn put_away(window: &mut Window) {
     window.until("the panel goes", |h| h.count(".ds-search-card") == 0);
 }
 
+/// Save as View… from the Filter menu.
+fn save_as_view(window: &mut Window) {
+    window.click(&format!(
+        ".list-head [aria-label=\"{}\"]",
+        copy::aria::FILTER
+    ));
+    window.until("the menu opens", |h| h.count(".ds-menu") == 1);
+    window.menu_item(copy::menus::SAVE_AS_VIEW);
+}
+
 #[test]
 fn return_on_the_view_sheets_cancel_cancels_it() {
     crate::lane(async move {
@@ -234,7 +244,7 @@ fn return_on_the_view_sheets_cancel_cancels_it() {
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        save_as_view(&mut window);
         window.until("the sheet opens with the keyboard in Name", |h| {
             h.is_focused(".sheet-form input")
         });
@@ -269,7 +279,7 @@ fn the_view_sheet_saves_on_return_and_a_deleted_view_comes_back_from_its_toast()
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        save_as_view(&mut window);
         window.until("the sheet opens with the keyboard in Name", |h| {
             h.is_focused(".sheet-form input")
         });
@@ -367,7 +377,7 @@ fn the_search_panel_filters_the_list_saves_a_view_and_offers_the_server() {
         search(&mut window, "in:inbox");
         window.harness.advance(ms(800));
         put_away(&mut window);
-        window.click(&format!("[aria-label=\"{}\"]", copy::aria::SAVE_AS_VIEW));
+        save_as_view(&mut window);
         window.until("the sheet opens", |h| h.count(".sheet-form") == 1);
         window.click(".sheet-form input");
         window.press(&[PRIMARY], Key::Char('a'), 1);
@@ -527,12 +537,12 @@ fn a_search_shown_is_the_lists_header_until_it_is_cleared() {
                 .map(str::trim),
             Some(copy::status::SEARCHED_ALL_MAIL)
         );
-        assert_eq!(h.count(&named(copy::aria::SAVE_AS_VIEW)), 1);
+        assert_eq!(h.count(&named(copy::aria::FILTER)), 1);
         assert_eq!(h.count(&named(copy::aria::CLEAR_SEARCH)), 1);
         assert_eq!(h.count(&named(copy::aria::NEW_MESSAGE)), 0, "New Message");
         assert_eq!(h.count(&named(copy::aria::MORE)), 0, "the ⋯");
         assert_eq!(h.count(".list-head .list-title"), 0, "the place's title");
-        // The search takes the header's width but for the server, Filter, Save as View and the ×.
+        // The search takes the header's width but for the server, Filter and the ×.
         let head = h.rect(".list-head").expect("the header");
         let shown = h.rect(face).expect("the search");
         assert!(

@@ -184,7 +184,7 @@ pub fn use_list(mut shell: Signal<Shell>, pages: Signal<u32>) -> ListView {
             // nothing.
             // The same rows in another order are a new list too: a row moving must not be
             // drawn as one leaving and arriving.
-            if answered.peek().sort() != question.sort() || drops_rows(&drawn.peek(), &done) {
+            if answered.peek().order() != question.order() || drops_rows(&drawn.peek(), &done) {
                 asked += 1;
             }
             answered.set(question);

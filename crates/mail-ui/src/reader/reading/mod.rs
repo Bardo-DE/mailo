@@ -1156,7 +1156,8 @@ struct MessageAsked {
     at: Point,
 }
 
-/// Copy (for the words selected, which go on the clipboard as ⌘C would put them), Show All
+/// Copy and Search… (for the words selected: on the clipboard as ⌘C would put them, and in the
+/// search panel), Show All
 /// Headers and View Source, at the pointer, for the message a right click was on.
 #[component]
 fn MessageMenu(
@@ -1178,6 +1179,7 @@ fn MessageMenu(
     };
     let message = asked.message;
     let text = asked.text.clone();
+    let passage = text.as_deref().and_then(mail_ui_kit::quick::passage);
     // A message that asks for a read receipt offers the two answers here as well as in its mark.
     let question = crate::reader::receipt::question_of(message);
     rsx! {
@@ -1186,7 +1188,7 @@ fn MessageMenu(
             placed: Some(placed),
             title: String::new(),
             items: keys.with_keymap(|keymap| {
-                message_items(keymap, text.is_some(), question.is_some(), reportable)
+                message_items(keymap, text.as_deref(), question.is_some(), reportable)
             }),
             on_pick: move |key: String| {
                 open.set(None);
@@ -1198,6 +1200,12 @@ fn MessageMenu(
                     COPY => {
                         if let Some(text) = &asked.text {
                             mail_ui_kit::host::Host::copy(text);
+                        }
+                        return;
+                    }
+                    SEARCH => {
+                        if let Some(passage) = &passage {
+                            mail_ui_kit::summon::summon_for(shell, passage);
                         }
                         return;
                     }
@@ -1218,14 +1226,16 @@ fn MessageMenu(
 }
 
 const COPY: &str = "copy";
+const SEARCH: &str = "search";
 const SHOW_HEADERS: &str = "show-headers";
 const VIEW_SOURCE: &str = "view-source";
 const REPORT_PHISHING: &str = "report-phishing";
 
-/// A message's own menu's rows, each with its chord as `keymap` has it.
+/// A message's own menu's rows, each with its chord as `keymap` has it, `words` being those
+/// selected in it.
 fn message_items(
     keymap: &keymap::Keymap,
-    copy: bool,
+    words: Option<&str>,
     receipt: bool,
     report: bool,
 ) -> Vec<mail_ui_kit::menu::MenuItem> {
@@ -1251,7 +1261,10 @@ fn message_items(
         ..MenuItem::icon(key, icon, name)
     })
     .collect();
-    let copy = copy.then(|| MenuItem::icon(COPY, Icon::Copy, mail_ui_model::copy::menus::COPY));
+    let copy = words.map(|_| MenuItem::icon(COPY, Icon::Copy, mail_ui_model::copy::menus::COPY));
+    let search = words
+        .and_then(mail_ui_kit::quick::passage)
+        .map(|_| MenuItem::icon(SEARCH, Icon::Search, mail_ui_model::copy::menus::SEARCH_FOR));
     let receipt = receipt
         .then(crate::reader::receipt::items)
         .unwrap_or_default();
@@ -1263,6 +1276,7 @@ fn message_items(
         )
     });
     copy.into_iter()
+        .chain(search)
         .chain(rows)
         .chain(receipt)
         .chain(report)

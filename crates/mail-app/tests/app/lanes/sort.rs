@@ -1,4 +1,4 @@
-//! Lane 15: sorting the list. The list's ⋯ › Sort By sorts the inbox by subject, then the other
+//! Lane 15: sorting the list. The Filter menu's Sort By sorts the inbox by subject, then the other
 //! way, and the order is kept in `settings.toml` under the inbox's id; a window opened over a
 //! kept order lists the inbox in it from its first rows.
 
@@ -14,8 +14,8 @@ use super::window::Window;
 /// The inbox's id in `window.sorts`.
 const INBOX_ID: mail_logic::place_id::PlaceId = mail_logic::place_id::PlaceId::INBOX;
 
-fn more() -> String {
-    format!(".list-head button[aria-label=\"{}\"]", copy::aria::MORE)
+fn filter() -> String {
+    format!(".list-head button[aria-label=\"{}\"]", copy::aria::FILTER)
 }
 
 /// The subjects of the list's rows, top to bottom.
@@ -34,16 +34,16 @@ fn a_to_z() -> Vec<String> {
     subjects
 }
 
-/// Pick `name` under the list's ⋯ › Sort By.
+/// Pick `name` under the Filter menu's Sort By.
 fn sort_by(window: &mut Window, name: &str) {
-    window.click(&more());
-    window.until("the ⋯ opens", |h| h.count(".ds-menu") >= 1);
+    window.click(&filter());
+    window.until("the menu opens", |h| h.count(".ds-menu") >= 1);
     window.submenu_item(copy::menus::SORT_BY, name);
-    window.until("the ⋯ closes", |h| h.count(".ds-menu") == 0);
+    window.until("the menu closes", |h| h.count(".ds-menu") == 0);
 }
 
 #[test]
-fn the_list_sorts_from_its_more_menu_and_keeps_the_order() {
+fn the_list_sorts_from_its_filter_menu_and_keeps_the_order() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
         let newest: Vec<String> = INBOX.iter().map(|(_, s)| (*s).to_owned()).collect();
@@ -72,8 +72,9 @@ fn the_list_sorts_from_its_more_menu_and_keeps_the_order() {
                 == want.as_ref()
         });
 
-        // Back to the date, which runs newest first when picked.
-        sort_by(&mut window, copy::menus::sort_key(Property::Date));
+        // Back to the date.
+        let [_, newest_first] = copy::menus::sort_dirs(Property::Date);
+        sort_by(&mut window, newest_first);
         window.until("the inbox is newest first again", |h| subjects(h) == newest);
     });
 }

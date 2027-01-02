@@ -15,6 +15,16 @@ pub fn summon(shell: Signal<Shell>) {
     crate::host::Host::focus_all(FIELD);
 }
 
+/// Search… on something: the panel up with `term`, the search for it, already in its field, and the
+/// keyboard after it for more. Escape brings back the search there was.
+pub fn summon_for(shell: Signal<Shell>, term: &str) {
+    keeping_picked(shell, |shell| {
+        shell.open_bar();
+        shell.search = format!("{term} ");
+    });
+    crate::host::Host::focus_next_frame(FIELD);
+}
+
 /// ⌘F: the panel up over the open message, finding in it ([`Shell::find_in_message`]), and the
 /// keyboard in its field with the text selected. With no message open, or a message being
 /// written, nothing is done and it is `false`.

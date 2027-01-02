@@ -70,7 +70,7 @@
 /* While a search narrows the list it is the header: the search as the panel's field shows it
    (the field's face at its weight, the operators as its chips, a leading magnifier), at the
    toolbar's height, across the header; where it looks at its end, quiet, or in the danger ink
-   when it cannot be run; then Save as View and the ×. The words take the room between and give
+   when it cannot be run; then Filter and the ×. The words take the room between and give
    way first, ending in an ellipsis, then a long reason why it cannot be run. */
 .list-head.searching {
   gap: var(--s-4);
@@ -108,8 +108,10 @@
   overflow: hidden;
   white-space: nowrap;
 }
+/* A long operator is cut short in its own chip, which then shares the room it has. */
 .search-terms > * {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .search-words {
   font-size: var(--fs-reading);
@@ -123,16 +125,17 @@
   text-overflow: ellipsis;
 }
 .search-scope {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-meta);
   color: var(--ink-soft);
 }
 .search-scope.bad {
-  flex: 0 1 auto;
-  min-width: 0;
   max-width: 60%;
-  overflow: hidden;
   color: var(--danger);
 }
 /* The search header's server part: its button, or a spinner at the button's size while a
@@ -198,16 +201,6 @@
   display: flex;
   flex-direction: column;
   padding-bottom: calc(var(--s-48) + var(--s-4));
-}
-/* The quick filter's row under the toolbar: its toggles in a line, set in as the list's progress
-   bar is, and Clear Filter after them. It wraps rather than run past the list's edge. */
-.quick-filter {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-4) var(--s-6);
-  padding: 0 var(--s-10) var(--s-8);
 }
 /* What a server refused, over the rows and in from the list's edges as they are. */
 .list-said {

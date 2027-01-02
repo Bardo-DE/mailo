@@ -189,11 +189,12 @@ mod searching_in_the_window {
 }
 
 /// The quick filter's Unread key is the list's, so a menu that is open takes the key first:
-/// with the list's ⋯ menu showing it filters nothing, and with it shut it shows the filter row.
+/// with the list's ⋯ menu showing it filters nothing, and with it shut it puts its operator in the
+/// header's search.
 #[tokio::test]
 async fn the_unread_filter_key_waits_for_an_open_menu() {
-    // The stylesheet in the markup names the class too: the row is the element wearing it.
-    const FILTER_ROW: &str = "class=\"quick-filter\"";
+    // The stylesheet in the markup names the class too: the search is the element wearing it.
+    const SEARCH: &str = "class=\"search-face\"";
     use crate::ui::fixtures::{INSIDE_THE_SHELL, PRIMARY, click, drain_seen, work};
     use dioxus::html::input_data::keyboard_types::Modifiers;
 
@@ -206,7 +207,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     let seen = seen.merge(drain_seen(&mut dom));
     let shell = dioxus::core::ElementId::from_raw(INSIDE_THE_SHELL as usize);
     let page = until(&mut dom, |page| page.contains("class=\"ds-list-item")).await;
-    assert!(!page.contains(FILTER_ROW), "the row before any key");
+    assert!(!page.contains(SEARCH), "a search before any key");
 
     let more = seen.one("aria-label", mail_ui_model::copy::aria::MORE);
     click(&mut dom, more);
@@ -215,7 +216,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     let _ = drain_seen(&mut dom);
     let page = dioxus_ssr::render(&dom);
     assert!(
-        !page.contains(FILTER_ROW),
+        !page.contains(SEARCH),
         "the key filtered the list under an open menu"
     );
 
@@ -225,7 +226,7 @@ async fn the_unread_filter_key_waits_for_an_open_menu() {
     crate::ui::fixtures::chord(&mut dom, "u", PRIMARY | Modifiers::ALT, shell);
     let _ = drain_seen(&mut dom);
     let page = dioxus_ssr::render(&dom);
-    assert!(page.contains(FILTER_ROW), "the key with no menu open");
+    assert!(page.contains(SEARCH), "the key with no menu open");
 }
 
 /// A message the server says was answered and forwarded wears both marks on its row, named, and

@@ -1,7 +1,7 @@
 //! A search's two answers: the matches in date order, and the few top results above them.
 
 use jiff::Timestamp;
-use mail_domain::{Filter, PageReq, ReadState, Star, ThreadId, ThreadSummary};
+use mail_domain::{Filter, PageReq, ReadState, Sort, Star, ThreadId, ThreadSummary};
 
 use mail_domain::Term;
 use mail_logic::search::{Affinity, IN_SIGHT, Searched, Source, TOP_LIMIT, first, search_list};
@@ -119,7 +119,13 @@ impl Source for Asked {
         Vec::new()
     }
 
-    async fn listed(&mut self, _: &Filter, page: PageReq, _: Timestamp) -> Vec<ThreadSummary> {
+    async fn listed(
+        &mut self,
+        _: &Filter,
+        _: Sort,
+        page: PageReq,
+        _: Timestamp,
+    ) -> Vec<ThreadSummary> {
         self.listed.push(page.limit);
         // A full page, so the window the strip is handed can be told apart from none at all.
         (0..u128::from(page.limit))

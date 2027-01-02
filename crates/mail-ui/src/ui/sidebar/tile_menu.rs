@@ -1,4 +1,4 @@
-//! An account tile's right-click menu: Sync Now; Sign In Again… while the account waits for one,
+//! An account tile's right-click menu: Search…; Sync Now; Sign In Again… while the account waits for one,
 //! and always for one that signs in in the browser; Remove from This Space, which may leave it in no Space; and Account Settings…. The All
 //! tile's menu is Sync Now, for every account the Space shows. What the rows are is data
 //! ([`items`]); [`TileMenu`] draws them at the press and does the pick.
@@ -18,6 +18,7 @@ use ui_components::root::common::Common;
 /// What a row of the menu asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
+    Search,
     SyncNow,
     SignInAgain,
     RemoveFromSpace,
@@ -40,7 +41,9 @@ pub(super) fn items(standing: Option<Standing>) -> Vec<MenuItem<Pick>> {
     let Some(standing) = standing else {
         return vec![sync];
     };
-    let mut rows = vec![sync];
+    let search = MenuItem::new(Pick::Search, copy::menus::SEARCH_FOR)
+        .with_image(MenuImage::Icon(Icon::Search));
+    let mut rows = vec![search, sync];
     if standing.signed_out || standing.in_browser {
         rows.push(
             MenuItem::new(Pick::SignInAgain, copy::menus::SIGN_IN_AGAIN)
@@ -113,6 +116,18 @@ pub(super) fn TileMenu(
 fn picked(pick: Pick, mut shell: Signal<Shell>, handle: Handle, account: Option<AccountId>) {
     match (pick, account) {
         (Pick::SyncNow, None) => mail_ui_kit::fetching::sync_now(&shell.peek()),
+        (Pick::Search, Some(id)) => {
+            let term = {
+                let shell = shell.peek();
+                let mut accounts = shell.accounts.iter();
+                accounts
+                    .find(|(_, known)| *known == id)
+                    .map(|(address, _)| mail_ui_kit::quick::account_term(address))
+            };
+            if let Some(term) = term {
+                mail_ui_kit::summon::summon_for(shell, &term);
+            }
+        }
         (Pick::SyncNow, Some(id)) => mail_ui_kit::fetching::sync_account(id),
         (Pick::SignInAgain, Some(id)) => {
             if let Some(reauth) = try_consume_context::<Reauth>() {
@@ -167,6 +182,7 @@ mod tests {
                     in_browser: false,
                 }),
                 vec![
+                    Some((Search, true)),
                     Some((SyncNow, true)),
                     None,
                     Some((RemoveFromSpace, true)),
@@ -180,6 +196,7 @@ mod tests {
                     in_browser: true,
                 }),
                 vec![
+                    Some((Search, true)),
                     Some((SyncNow, true)),
                     Some((SignInAgain, true)),
                     None,
@@ -194,6 +211,7 @@ mod tests {
                     in_browser: false,
                 }),
                 vec![
+                    Some((Search, true)),
                     Some((SyncNow, true)),
                     Some((SignInAgain, true)),
                     None,

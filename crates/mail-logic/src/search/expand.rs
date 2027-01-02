@@ -155,6 +155,7 @@ mod tests {
         async fn listed(
             &mut self,
             _: &Filter,
+            _: mail_domain::Sort,
             _: mail_domain::PageReq,
             _: jiff::Timestamp,
         ) -> Vec<ThreadSummary> {

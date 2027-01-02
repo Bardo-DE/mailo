@@ -55,9 +55,29 @@ pub const ADD_ACCOUNT: &str = "Add Account…";
 /// Add Account when it is a submenu of the providers that sign in in the browser.
 pub const ADD_ACCOUNT_SUBMENU: &str = "Add Account";
 
-// The list toolbar's ⋯.
-/// A submenu: the keys, then the two ways the chosen one runs ([`sort_key`], [`sort_dirs`]).
+// The list toolbar's Filter menu.
+/// A submenu: the two ways the dates run, the other keys, then the two ways the chosen one runs
+/// ([`sort_key`], [`sort_dirs`]).
 pub const SORT_BY: &str = "Sort By";
+/// A search's matches by how well its words fit them.
+pub const BEST_MATCH: &str = "Best Match";
+/// A submenu: how far back.
+pub const DATE: &str = "Date";
+pub const DATE_TODAY: &str = "Today";
+pub const DATE_WEEK: &str = "Past 7 Days";
+pub const DATE_MONTH: &str = "Past 30 Days";
+pub const DATE_YEAR: &str = "Past Year";
+/// A day of one's own, asked for next.
+pub const DATE_AFTER: &str = "After…";
+pub const DATE_BEFORE: &str = "Before…";
+/// A submenu: which account a search looks in.
+pub const ACCOUNT: &str = "Account";
+/// A submenu: which mailbox a search looks in.
+pub const IN_PLACE: &str = "In";
+/// A search kept in the sidebar.
+pub const SAVE_AS_VIEW: &str = "Save as View…";
+
+// The list toolbar's ⋯.
 pub const GROUP_BY_DATE: &str = "Group by Date";
 /// Checked while the list shows conversations; off, each message is a row of its own. Apple
 /// Mail's words, from its View menu. Also a command in the search bar's panel.
@@ -305,10 +325,11 @@ pub const COPY: &str = "Copy";
 // A label's ⋯ in the sidebar, and its editor's first colour.
 pub const EDIT_LABEL: &str = "Edit Label…";
 pub const NO_COLOUR: &str = "None";
+/// The search panel with what was clicked on already in it: an account, a label, a place, a
+/// person, or words selected in a message.
+pub const SEARCH_FOR: &str = "Search…";
 // What can be done with a person, wherever one is offered (`mail_ui_kit::person`).
 pub const COPY_ADDRESS: &str = "Copy Address";
-/// The search for what they sent.
-pub const MAIL_FROM: &str = "Mail From Them";
 /// The search for every conversation they are in: what they sent, and what went to them.
 pub const MAIL_WITH: &str = "Mail With Them";
 pub const ADD_TO_CONTACTS: &str = "Add to Contacts";

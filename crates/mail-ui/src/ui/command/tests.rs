@@ -125,7 +125,7 @@ fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
     };
     assert_eq!(offered_first.len(), 6, "each usual word is in the table");
     // What Tab or a press would type, for the chips offered.
-    let typed = |query: &str| match chips(query) {
+    let typed = |query: &str| match chips(query, &mail_logic::query::unnamed) {
         Chips::Offered(tips) => tips.iter().map(|tip| tip.typed).collect::<Vec<_>>(),
         Chips::Held(_) => Vec::new(),
     };
@@ -152,19 +152,26 @@ fn the_chips_offer_the_syntax_until_a_search_holds_operators() {
         ("lunch ", &[]),
         ("from:", &[]),
     ];
-    assert_eq!(chips(""), usual);
-    assert_eq!(chips("   "), usual);
+    assert_eq!(chips("", &mail_logic::query::unnamed), usual);
+    assert_eq!(chips("   ", &mail_logic::query::unnamed), usual);
     for (query, want) in offered {
         assert_eq!(typed(query), *want, "{query:?}");
     }
     for (query, want) in held {
         let want = want.iter().map(|chip| (*chip).to_owned()).collect();
-        assert_eq!(chips(query), Chips::Held(want), "{query:?}");
+        assert_eq!(
+            chips(query, &mail_logic::query::unnamed),
+            Chips::Held(want),
+            "{query:?}"
+        );
     }
     assert_eq!(complete_syntax("lunch fr").as_deref(), Some("lunch from:"));
     assert_eq!(complete_syntax("is:unr").as_deref(), Some("is:unread "));
     assert!(
-        !matches!(chips("subject:\"lunch fr"), Chips::Offered(_)),
+        !matches!(
+            chips("subject:\"lunch fr", &mail_logic::query::unnamed),
+            Chips::Offered(_)
+        ),
         "nothing is offered inside a phrase"
     );
     assert_eq!(complete_syntax("lunch"), None);
@@ -215,7 +222,8 @@ fn an_offered_chip_is_typed_and_a_held_one_removed() {
     ];
     for (query, at, want) in CASES {
         assert_eq!(
-            mail_core::client::search::without_operator(query, *at).as_deref(),
+            mail_core::client::search::without_operator(query, *at, &mail_logic::query::unnamed)
+                .as_deref(),
             *want,
             "{query:?} {at}"
         );

@@ -223,8 +223,9 @@ pub(in crate::ui) enum Chips {
 /// The chips under the field for `query`: the usual search words while nothing is
 /// typed, the operators the last word is the start of while it is one ("fr" is offered "from:",
 /// "is:" all of its kinds), and otherwise the operators the search holds, so the person sees what
-/// narrows it. Both come from the parser's own table ([`mail_logic::operators`]).
-pub(in crate::ui) fn chips(query: &str) -> Chips {
+/// narrows it. Both come from the parser's own table ([`mail_logic::operators`]); `names` is what
+/// `label:` and `account:` resolve against.
+pub(in crate::ui) fn chips(query: &str, names: &dyn mail_logic::query::Names) -> Chips {
     if query.trim().is_empty() {
         return Chips::Offered(operators::usual_tips().collect());
     }
@@ -232,9 +233,7 @@ pub(in crate::ui) fn chips(query: &str) -> Chips {
     if !started.is_empty() {
         return Chips::Offered(started);
     }
-    Chips::Held(
-        search::parse(query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed).operator_tokens,
-    )
+    Chips::Held(search::parse(query, &jiff::tz::TimeZone::UTC, names).operator_tokens)
 }
 
 /// `query` with the offered `chip` typed: in place of the word it completes, or as the whole

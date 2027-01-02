@@ -39,11 +39,10 @@ pub const ALL_ACCOUNTS: &str = "All Accounts";
 
 pub const MORE: &str = "More";
 pub const SHOW_SIDEBAR: &str = "Show Sidebar";
-pub const SAVE_AS_VIEW: &str = "Save as View";
 pub const EDIT_VIEW: &str = "Edit View";
 pub const NEW_MESSAGE: &str = "New Message";
-/// The list toolbar's button that shows the quick filter's row: what it filters by.
-pub const FILTER: &str = "Filter by Unread, Starred or Attachments";
+/// The list toolbar's button whose menu sorts the list and narrows it.
+pub const FILTER: &str = "Filter and Sort";
 
 /// The paperclip on a conversation's row: how many files it carries.
 pub fn attachments(count: u32) -> String {

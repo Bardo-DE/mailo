@@ -9,7 +9,9 @@ use mail_core::client::conversation::{mute_for_all, offers};
 use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::mailbox_filter::{for_role, without_bins};
+use mail_logic::query::Names;
 use mail_logic::reader::SanitizePolicy;
+use mail_logic::search::Order;
 use mail_ui_model::copy;
 use mail_ui_model::selection::{Click, Picked, Toward};
 use mail_ui_model::settings::{GroupByDate, LabelChips, Snippets};
@@ -137,12 +139,9 @@ pub enum Grouping {
 }
 
 /// The order a place's list is in until one is chosen.
-pub const NEWEST_FIRST: Sort = Sort {
-    property: Property::Date,
-    dir: SortDir::Desc,
-};
+pub use mail_logic::search::NEWEST_FIRST;
 
-/// What keeps a sort chosen from the list's ⋯ ([`Shell::sort_by`]).
+/// What keeps a sort chosen from the list's Filter menu ([`Shell::sort_by`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SortKept {
     /// A saved view, with its new order, to be kept again in the client.
@@ -151,12 +150,15 @@ pub enum SortKept {
     Place(PlaceId, Sort),
 }
 
-/// Whether the list toolbar's ⋯ menu is open.
+/// Which of the list toolbar's menus is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PageMenu {
     #[default]
     Closed,
+    /// The ⋯.
     More,
+    /// The Filter button's.
+    Filter,
 }
 
 /// The search bar's panel of suggestions, under its field in the list's toolbar.
@@ -699,9 +701,9 @@ pub struct Shell {
     pub history: Option<Arc<[mail_logic::history::Opened]>>,
     /// What the user typed in the search box.
     pub search: String,
-    /// Whether the quick filter's row of toggles is drawn. The toggles themselves are in
-    /// [`Self::search`]; this is only whether their row is up, and is never written anywhere.
-    pub filter_row: crate::quick::Row,
+    /// The order the search's matches are listed in, for as long as there is a search
+    /// ([`Self::open_bar`]). Never written anywhere.
+    pub found_in: Order,
     /// What the reader shows. `None` is nothing open. Changed by [`Self::open`],
     /// [`Self::open_message`] and [`Self::close`]; what belongs to it goes with it.
     pub reading: Option<Reading>,
@@ -898,7 +900,7 @@ impl Default for Shell {
             selected: 0,
             history: None,
             search: String::new(),
-            filter_row: crate::quick::Row::default(),
+            found_in: Order::default(),
             reading: None,
             only: None,
             only_from: None,
@@ -1002,7 +1004,10 @@ impl Shell {
     /// narrowing of the place and not a search ([`Self::narrowing`]).
     pub fn whole_query(&self, limit: u32) -> Query {
         let needle = self.search.trim();
-        let mut sort = NEWEST_FIRST;
+        let mut sort = match self.found_in {
+            Order::By(sort) if self.replaces_place() => sort,
+            Order::By(_) | Order::Best => NEWEST_FIRST,
+        };
         let filter = if !self.replaces_place() {
             match self.places.get(self.selected).map(|place| &place.source) {
                 Some(Source::Mail(filter)) => {
@@ -1044,32 +1049,50 @@ impl Shell {
         }
     }
 
-    /// Which end of the list its newest mail is at, for grouping it by date: the end the sort by
-    /// date says, and the top where the list is in some other order.
-    pub fn date_order(&self) -> SortDir {
-        let sort = self.sort();
-        if self.sortable() && sort.property == Property::Date {
-            sort.dir
+    /// The order the list is in: the search's own while one replaces the place, else the
+    /// place's.
+    pub fn order(&self) -> Order {
+        if self.replaces_place() {
+            self.found_in
         } else {
-            SortDir::Desc
+            Order::By(self.sort())
         }
     }
 
-    /// Whether the list can be sorted: a place of mail with no search typed. A search's matches
-    /// are its own list, and drafts, Waiting, History and Scheduled each keep the one order that
-    /// makes them what they are.
+    /// Which end of the list its newest mail is at, for grouping it by date: the end the sort by
+    /// date says, and the top where the list is in some other order.
+    pub fn date_order(&self) -> SortDir {
+        match self.order() {
+            Order::By(Sort {
+                property: Property::Date,
+                dir,
+            }) if self.sortable() => dir,
+            Order::By(_) | Order::Best => SortDir::Desc,
+        }
+    }
+
+    /// Whether the list can be sorted: a search, or a place of mail. Drafts, Waiting, History and
+    /// Scheduled each keep the one order that makes them what they are.
     pub fn sortable(&self) -> bool {
-        !self.replaces_place()
-            && matches!(
+        self.replaces_place()
+            || matches!(
                 self.places.get(self.selected).map(|place| &place.source),
                 Some(Source::Mail(_) | Source::Saved(_))
             )
     }
 
-    /// Sort the place's list by `sort`, and say what keeps the choice: the saved view, changed,
-    /// for the client; or the place's key, for `settings.toml`. `None` when the list cannot be
-    /// sorted ([`Self::sortable`]).
-    pub fn sort_by(&mut self, sort: Sort) -> Option<SortKept> {
+    /// Put the list in `order`, and say what keeps the choice: the saved view, changed, for the
+    /// client; or the place's key, for `settings.toml`. `None` when there is nothing to keep: a
+    /// search's order goes with the search ([`Self::open_bar`]), and some lists cannot be sorted
+    /// ([`Self::sortable`]).
+    pub fn sort_by(&mut self, order: Order) -> Option<SortKept> {
+        if self.replaces_place() {
+            self.found_in = order;
+            return None;
+        }
+        let Order::By(sort) = order else {
+            return None;
+        };
         if !self.sortable() {
             return None;
         }
@@ -1125,16 +1148,18 @@ impl Shell {
             )
     }
 
+    /// Whether the list is in the order of its dates, either way round.
+    pub fn dated(&self) -> bool {
+        matches!(self.order(), Order::By(sort) if sort.property == Property::Date)
+    }
+
     /// The page menu's grouping as it applies: History is always banded, by the day each was
     /// opened, and offers no choice. Bands of dates are otherwise bands of the date order, so a
     /// list sorted by anything else is not banded, whatever the menu says.
     pub fn page_group(&self) -> GroupByDate {
         if self.lists_history() {
             GroupByDate::On
-        } else if self.group == GroupByDate::On
-            && self.sortable()
-            && self.sort().property != Property::Date
-        {
+        } else if self.group == GroupByDate::On && self.sortable() && !self.dated() {
             GroupByDate::Off
         } else {
             self.group
@@ -1798,7 +1823,11 @@ impl Shell {
 
     /// The search card, over the search there is, for ⌘K or a press on the list's search. A
     /// folder or label picker is put away. A card already up in the message's find becomes the ordinary search.
+    /// Over no search it starts a new one, which is newest first whatever the last one was.
     pub fn open_bar(&mut self) {
+        if self.search.trim().is_empty() {
+            self.found_in = Order::default();
+        }
         if self.bar == Bar::Closed {
             self.bar = Bar::Open(BarOpen::over(self.search.clone()));
         }
@@ -2487,18 +2516,18 @@ pub enum Nothing {
     NoMatch(String),
     /// A folder with no mail in it, which is ordinary.
     EmptyFolder,
-    /// The quick filter's toggles in the search left nothing: the way out is to clear them.
+    /// What the Filter menu put in the search left nothing: the way out is to clear them.
     Filtered,
 }
 
 /// Why the list is empty.
-pub fn nothing_to_show(accounts: usize, search: &str) -> Nothing {
+pub fn nothing_to_show(accounts: usize, search: &str, names: &dyn Names) -> Nothing {
     let needle = search.trim();
     if accounts == 0 {
         // Checked first: with no account there is nothing to search, and "nothing matches" would
         // send the user looking for a typo instead of for the setup step they have not done.
         Nothing::NoAccount
-    } else if crate::quick::is_active(needle) {
+    } else if crate::quick::is_active(needle, names) {
         // Before a search's words: what the toggles hide may be what was searched for.
         Nothing::Filtered
     } else if !needle.is_empty() {
@@ -2871,7 +2900,7 @@ mod nothing_tests {
             ),
         ];
         for (name, accounts, search, want, says) in cases {
-            let got = nothing_to_show(accounts, search);
+            let got = nothing_to_show(accounts, search, &mail_logic::query::unnamed);
             assert_eq!(got, want, "{name}");
             assert_eq!(got.message(&inbox), says, "{name}");
         }
@@ -2893,7 +2922,11 @@ mod nothing_tests {
             ),
         ];
         for (name, accounts, search, want) in filtered {
-            assert_eq!(nothing_to_show(accounts, search), want, "{name}");
+            assert_eq!(
+                nothing_to_show(accounts, search, &mail_logic::query::unnamed),
+                want,
+                "{name}"
+            );
         }
         assert_eq!(
             Nothing::Filtered.message(&PlaceId::Own(OwnPlace::Inbox)),

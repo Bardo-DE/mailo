@@ -45,8 +45,8 @@ pub enum Act {
     Write,
     /// Their address on the clipboard.
     Copy,
-    /// The list shows what they sent.
-    MailFrom,
+    /// The search panel, on what they sent.
+    Search,
     /// The list shows every conversation they are in.
     MailWith,
     /// Their card in Settings › Contacts, made first when there is none.
@@ -60,7 +60,7 @@ impl Act {
     pub const ALL: [Act; 6] = [
         Act::Write,
         Act::Copy,
-        Act::MailFrom,
+        Act::Search,
         Act::MailWith,
         Act::Card,
         Act::Vip,
@@ -71,7 +71,7 @@ impl Act {
         match self {
             Act::Write => "person-write",
             Act::Copy => "person-copy",
-            Act::MailFrom => "person-from",
+            Act::Search => "person-search",
             Act::MailWith => "person-with",
             Act::Card => "person-card",
             Act::Vip => "person-vip",
@@ -111,7 +111,7 @@ pub fn rows(person: &Person, has_card: bool, shell: Option<&Shell>) -> Vec<MenuI
             let (icon, words) = match act {
                 Act::Write => (Icon::Pen, copy::menus::NEW_MESSAGE),
                 Act::Copy => (Icon::Copy, copy::menus::COPY_ADDRESS),
-                Act::MailFrom => (Icon::Search, copy::menus::MAIL_FROM),
+                Act::Search => (Icon::Search, copy::menus::SEARCH_FOR),
                 Act::MailWith => (Icon::Mail, copy::menus::MAIL_WITH),
                 Act::Card if has_card => (Icon::Group, copy::menus::SHOW_CONTACT_CARD),
                 Act::Card => (Icon::Plus, copy::menus::ADD_TO_CONTACTS),
@@ -155,7 +155,11 @@ pub fn run(act: Act, person: &Person, shell: Option<Signal<Shell>>, pages: Optio
         Act::Copy => {
             crate::host::Host::copy_saying(&person.address, copy::toasts::ADDRESS_COPIED);
         }
-        Act::MailFrom => search(mail_from(&person.address)),
+        Act::Search => {
+            if let Some(shell) = shell {
+                crate::summon::summon_for(shell, &mail_from(&person.address));
+            }
+        }
         Act::MailWith => search(mail_with(&person.address)),
         Act::Card => {
             let (address, name) = (person.address.clone(), person.name.clone());
@@ -218,14 +222,8 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            [
-                Act::Write,
-                Act::Copy,
-                Act::MailFrom,
-                Act::MailWith,
-                Act::Card
-            ]
-            .map(|act| act.key().to_owned())
+            [Act::Write, Act::Copy, Act::Search, Act::MailWith, Act::Card]
+                .map(|act| act.key().to_owned())
         );
     }
 

@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn typing_keeps_the_rows_it_names_in_their_order() {
-        let rows: Vec<MenuItem> = ["New Message", "Copy Address", "Mail From Them"]
+        let rows: Vec<MenuItem> = ["New Message", "Copy Address", "Search…"]
             .into_iter()
             .map(|name| MenuItem::plain(name.to_owned(), name.to_owned()))
             .collect();
@@ -269,7 +269,7 @@ mod tests {
             .into_iter()
             .map(|row| row.name)
             .collect();
-        assert_eq!(kept, ["New Message", "Mail From Them"]);
+        assert_eq!(kept, ["New Message", "Mail With Them"]);
         assert_eq!(narrowed(rows.clone(), " ").len(), 3);
         let copy = narrowed(rows, "copy");
         assert_eq!(copy[0].marks, [0, 1, 2, 3]);

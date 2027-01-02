@@ -5,7 +5,7 @@
 //! assert against terms and scores it chose, which a real index would not give it on demand.
 
 use jiff::Timestamp;
-use mail_domain::{Filter, PageReq, ThreadId, ThreadSummary};
+use mail_domain::{Filter, PageReq, Sort, ThreadId, ThreadSummary};
 
 use mail_domain::Term;
 
@@ -24,11 +24,12 @@ pub trait Source: Send {
         limit: usize,
     ) -> impl Future<Output = Vec<Term>> + Send;
 
-    /// One page of the threads matching `filter`, newest first: what a place lists, and what a
-    /// search lists under its top results. Cheap, because it is paginated and never scores.
+    /// One page of the threads matching `filter`, in the order `sort` says: what a place lists, and
+    /// what a search lists under its top results. Cheap, because it is paginated and never scores.
     fn listed(
         &mut self,
         filter: &Filter,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> impl Future<Output = Vec<ThreadSummary>> + Send;
@@ -49,7 +50,7 @@ pub trait Source: Send {
     ) -> impl Future<Output = Vec<(ThreadSummary, f64)>> + Send;
 }
 
-/// The first `limit` rows, newest first.
+/// The first `limit` rows.
 pub fn first(limit: usize) -> PageReq {
     PageReq {
         after: None,

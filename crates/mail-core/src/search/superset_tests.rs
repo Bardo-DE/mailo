@@ -39,10 +39,11 @@ impl Source for Indexed<'_> {
     async fn listed(
         &mut self,
         filter: &Filter,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> Vec<ThreadSummary> {
-        Source::listed(&mut StoreSource(&mut *self.read), filter, page, now).await
+        Source::listed(&mut StoreSource(&mut *self.read), filter, sort, page, now).await
     }
 
     async fn top(

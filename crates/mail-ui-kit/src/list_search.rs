@@ -13,9 +13,9 @@
 
 use crate::view::{Listing, Rows, Shell};
 use mail_core::client::query::{Conversations, Found, How, Which};
-use mail_core::client::search::{self, Highlight};
+use mail_core::client::search::{self, Highlight, Order};
 use mail_domain::AccountId;
-use mail_domain::{Filter, LabelId, MessageId, On, Query, Sort, ThreadId, ThreadSummary};
+use mail_domain::{Filter, LabelId, MessageId, On, Query, ThreadId, ThreadSummary};
 use mail_logic::history::Opened;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -42,6 +42,8 @@ pub struct Search {
     pub scope: mail_logic::scope::Scope,
     /// The place's own query, for a bare pattern. `None` while Drafts is selected.
     pub page: Option<Query>,
+    /// The order the matches are listed in.
+    pub order: Order,
     pub limit: u32,
 }
 
@@ -62,7 +64,14 @@ impl Request {
             return Self::Place(place.listing(limit));
         }
         let page = match place.listing(limit).rows {
-            Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. } => Some(query),
+            Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. } => {
+                // A pattern matches within the place's rows, in the order the search is in.
+                let sort = match shell.found_in {
+                    Order::By(sort) => sort,
+                    Order::Best => query.sort,
+                };
+                Some(Query { sort, ..query })
+            }
             Rows::Drafts | Rows::Scheduled | Rows::Waiting | Rows::History(_) => None,
         };
         Self::Search(Search {
@@ -71,6 +80,7 @@ impl Request {
             accounts: shell.accounts.clone(),
             scope: shell.listed_scope(),
             page,
+            order: shell.found_in,
             limit,
         })
     }
@@ -144,15 +154,15 @@ impl Request {
         }
     }
 
-    /// The order the place's rows are asked in; `None` for a search and for the lists a query
-    /// does not make.
-    pub fn sort(&self) -> Option<Sort> {
+    /// The order the rows are asked in; `None` for the lists a query does not make.
+    pub fn order(&self) -> Option<Order> {
         match self {
             Request::Place(Listing {
                 rows: Rows::Threads(query) | Rows::Messages(query) | Rows::Inbox { query, .. },
                 ..
-            }) => Some(query.sort),
-            _ => None,
+            }) => Some(Order::By(query.sort)),
+            Request::Search(search) => Some(search.order),
+            Request::Place(_) => None,
         }
     }
 
@@ -178,6 +188,7 @@ impl Request {
                     labels: search.labels.clone(),
                     accounts: search.accounts.clone(),
                     within: search.page.clone(),
+                    order: search.order,
                     limit: search.limit,
                 }),
             },

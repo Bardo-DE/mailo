@@ -12,7 +12,7 @@ use crate::search::StoreSource;
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::Term;
-use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, ThreadId, ThreadSummary};
+use mail_domain::{Filter, LabelId, MessageId, PageReq, Query, Sort, ThreadId, ThreadSummary};
 use mail_logic::history::Opened;
 use mail_logic::scope::Scope;
 use mail_logic::search::{self, Highlight, Source};
@@ -59,6 +59,8 @@ pub struct Search {
     pub accounts: Vec<(String, AccountId)>,
     /// What a bare pattern is run within. `None` when there is nothing to run it within.
     pub within: Option<Query>,
+    /// The order the matches are listed in.
+    pub order: search::Order,
     pub limit: u32,
 }
 
@@ -219,7 +221,10 @@ async fn searched(
         &search::Affinity::default(),
         &jiff::tz::TimeZone::system(),
         &label,
-        search::first(usize::try_from(search.limit).unwrap_or(usize::MAX)),
+        search::Ask {
+            order: search.order,
+            page: search::first(usize::try_from(search.limit).unwrap_or(usize::MAX)),
+        },
         now,
     )
     .await
@@ -278,12 +283,13 @@ impl Source for Scoped<'_> {
     async fn listed(
         &mut self,
         filter: &Filter,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> Vec<ThreadSummary> {
         let narrowed = self.narrow(filter);
         StoreSource(&mut *self.read)
-            .listed(&narrowed, page, now)
+            .listed(&narrowed, sort, page, now)
             .await
     }
 

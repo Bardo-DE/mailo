@@ -200,12 +200,16 @@ pub fn use_pictures(choice: &str) -> String {
 pub const ATTACH_FILE: &str = "Attach a File…";
 /// A warning under Send, once it was pressed: send it as it is.
 pub const SEND_ANYWAY: &str = "Send Anyway";
-/// The quick filter's toggles under the list's toolbar: what each keeps.
+/// The Filter menu's toggles: what each keeps.
 pub const FILTER_UNREAD: &str = "Unread";
 pub const FILTER_STARRED: &str = "Starred";
 pub const FILTER_ATTACHMENTS: &str = "Has Attachments";
-/// Turns every quick filter toggle off: at the end of its row, and in a list it emptied.
-pub const CLEAR_FILTER: &str = "Clear Filter";
+/// Takes away everything the Filter menu narrows by: at its end, and in a list it emptied.
+pub const CLEAR_FILTERS: &str = "Clear Filters";
+/// Take the day picked as the first a list holds mail of.
+pub const DATE_AFTER: &str = "After This Day";
+/// Take the day picked as the one a list holds mail from before.
+pub const DATE_BEFORE: &str = "Before This Day";
 // Settings › Contacts.
 pub const NEW_CONTACT: &str = "New Contact…";
 pub const ADD_CONTACT: &str = "Add Contact";

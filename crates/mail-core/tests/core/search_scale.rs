@@ -315,11 +315,12 @@ impl Source for Timed<'_> {
     async fn listed(
         &mut self,
         filter: &Filter,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> Vec<ThreadSummary> {
         let start = Instant::now();
-        let rows = self.source.listed(filter, page, now).await;
+        let rows = self.source.listed(filter, sort, page, now).await;
         self.listed += start.elapsed();
         rows
     }

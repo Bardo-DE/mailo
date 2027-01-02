@@ -7,12 +7,14 @@
 //! `mail-store`, and of `mail-core` only its client.
 
 pub mod bar;
+pub mod filter;
 pub mod marked;
 pub mod organise;
 pub mod page;
 pub mod pane;
 pub mod row;
 pub mod server_search;
+pub mod sort;
 pub mod view_groups;
 pub mod views;
 

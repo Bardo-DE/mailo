@@ -567,6 +567,7 @@ fn every_list_count_search_and_export_is_of_the_accounts_asked() {
                 labels: Vec::new(),
                 accounts: Vec::new(),
                 within: None,
+                order: mail_logic::search::Order::default(),
                 limit: 100,
             };
             let unread = client

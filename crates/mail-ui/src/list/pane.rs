@@ -41,12 +41,10 @@ use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
 
 mod first_sync;
-pub mod quick;
 mod status;
 mod unsent;
 
 use self::first_sync::FirstSyncRows;
-use self::quick::{FilterButton, QuickRow};
 use self::status::ListProgress;
 
 /// A `SectionHeader`'s height: its eyebrow line and its padding (27.05 px drawn).
@@ -794,8 +792,8 @@ pub fn ThreadList(
         }),
         Nothing::Filtered => Some(rsx! {
             Button {
-                label: copy::controls::CLEAR_FILTER,
-                onclick: on_primary(move || quick::clear(shell, pages)),
+                label: copy::controls::CLEAR_FILTERS,
+                onclick: on_primary(move || crate::list::filter::clear(shell, pages)),
             }
         }),
         Nothing::NoMatch(_) | Nothing::EmptyFolder => None,
@@ -814,10 +812,10 @@ pub fn ThreadList(
     rsx! {
         div { class: css::list_col,
             // The list's header is the UI kit's 52 px `Toolbar`: the place's title, New Message, the
-            // quick filter's button, the search and a ⋯ for the rest (`page::ListMore`). How fresh the mail is, and any
+            // Filter button, the search and a ⋯ for the rest (`page::ListMore`). How fresh the mail is, and any
             // warning, is the sidebar's sync mark's to say. While anything listed is picked, the
             // bar is the selection's: its count and its actions, and nothing else. While a search
-            // narrows the list it is the search's: the search across it, the server search, Filter, Save as View and the ×.
+            // narrows the list it is the search's: the search across it, the server search, Filter and the ×.
             Toolbar::<()> {
                 onpick: move |_| {},
                 center: rsx! {
@@ -845,8 +843,6 @@ pub fn ThreadList(
                     }
                 },
             }
-            // Unread, Starred and Has Attachments, while the Filter button shows them.
-            QuickRow { shell, pages }
             NotDone { shell }
             crate::list::server_search::NotSearched { line: line.clone(), accounts: servers.clone(), asked }
             unsent::NotSentYet { shell }
@@ -1062,21 +1058,8 @@ fn PlaceTools(
         div { class: css::bar_tools,
             // Trash and Spam alone: everything in them, deleted forever, once asked.
             mail_ui_kit::destroy::EmptyButton { shell }
-            // A search being typed can be kept as a view, and a view shown can be changed.
-            if !shell.read().search.trim().is_empty() {
-                Button {
-                    bezel: Bezel::Toolbar,
-                    size: ControlSize::Large,
-                    image: ImagePosition::Only,
-                    label: copy::aria::SAVE_AS_VIEW,
-                    icon: Some(IconSource::Glyph(Icon::Plus)),
-                    title: Some(copy::tooltips::SAVE_AS_VIEW.to_owned()),
-                    onclick: on_primary(move || {
-                        let search = shell.peek().search.clone();
-                        crate::list::views::open_new(shell, &search);
-                    }),
-                }
-            } else if let Some(view) = shell.read().saved_view().cloned() {
+            // A view shown can be changed.
+            if let Some(view) = shell.read().saved_view().cloned() {
                 Button {
                     bezel: Bezel::Toolbar,
                     size: ControlSize::Large,
@@ -1102,12 +1085,11 @@ fn PlaceTools(
                     });
                 }),
             }
-            // The quick filter's row, shown and hidden.
-            FilterButton { shell, pages }
+            // The order the list is in and what narrows it.
+            crate::list::filter::FilterButton { shell, pages }
         }
         // The search, at the toolbar's trailing end where the Mac keeps it: a magnifier that
-        // brings up the search panel. The ⋯ closes the row: Sort By, Group, Row Properties and
-        // Sync Now.
+        // brings up the search panel. The ⋯ closes the row: Group, Row Properties and Sync Now.
         crate::list::bar::SearchBox { shell }
         ListMore { shell, syncs, side }
     }

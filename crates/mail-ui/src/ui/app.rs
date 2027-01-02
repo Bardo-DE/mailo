@@ -574,7 +574,7 @@ fn Opened(boot: Booted) -> Element {
         // pane does not say "No account" for the moment the first read takes.
         let count = every.read().value().map_or(1, |accounts| accounts.len());
         let shell = shell.read();
-        nothing_to_show(count, &shell.search)
+        nothing_to_show(count, &shell.search, &shell.known())
     });
 
     // The keyboard.
@@ -759,7 +759,7 @@ fn Opened(boot: Booted) -> Element {
         }
         // Filtering the list is the list's, so a menu that is open takes the key first.
         if intent == Some(Intent::FilterUnread) {
-            super::pane::quick::toggle(shell, pages, mail_ui_kit::quick::Toggle::Unread);
+            crate::list::filter::toggle(shell, pages, mail_ui_kit::quick::Toggle::Unread);
             return;
         }
         // Return opens the row the keys moved to, wherever in the window the keyboard is: a field

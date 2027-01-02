@@ -219,7 +219,9 @@ impl<H: Host> Desk<H> {
         // Fifty fits any integer.
         let page = mail_logic::search::first(usize::try_from(limit).unwrap_or(usize::MAX));
         let now = self.mail.now();
-        let rows = asked.listed(&mut source, page, now).await;
+        let rows = asked
+            .listed(&mut source, mail_logic::search::NEWEST_FIRST, page, now)
+            .await;
         Ok(Found {
             conversations: rows
                 .iter()

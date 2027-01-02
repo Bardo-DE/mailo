@@ -6,14 +6,16 @@
 //! window of the newest matches. The window bounds the scoring cost whatever the word.
 
 use jiff::Timestamp;
-use mail_domain::{Filter, PageReq, ThreadId, ThreadSummary};
+use mail_domain::{Filter, PageReq, Sort, ThreadId, ThreadSummary};
 
 use super::RankedMail;
 use super::expanding::{Expansion, expand};
+use super::order::{Ask, NEWEST_FIRST, Order};
 use super::parsing::{Parsed, parse};
 use super::ranking::{Affinity, rank};
 use super::regex::{extract, hits as regex_hits};
-use super::source::Source;
+use super::source::{Source, first};
+use std::collections::BTreeSet;
 
 /// Top results the list and `mailo search` show above the date-ordered rows.
 pub const TOP_LIMIT: usize = 5;
@@ -108,24 +110,53 @@ impl Prepared {
         rows
     }
 
-    /// One page of the matches, newest first. Empty when nothing was typed.
+    /// One page of the matches, in the order `sort` says. Empty when nothing was typed.
     ///
     /// A pattern is applied to the page the store returned, so a page under `re:/…/` can hold
     /// fewer rows than it asked for.
     pub async fn listed(
         &self,
         source: &mut impl Source,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> Vec<ThreadSummary> {
         if self.is_blank() {
             return Vec::new();
         }
-        let mut rows = source.listed(&self.filter, page, now).await;
+        let mut rows = source.listed(&self.filter, sort, page, now).await;
         if let Some(regex) = &self.regex {
             rows.retain(|summary| regex_hits(regex, &summary.subject, &summary.snippet));
         }
         rows
+    }
+
+    /// One page of the matches, the best of the newest [`NEWEST_POOL`] first ([`Order::Best`]).
+    /// The pool is the same whatever the page's depth, so a longer page only adds to a shorter one.
+    async fn best(
+        &self,
+        source: &mut impl Source,
+        affinity: &Affinity,
+        page: PageReq,
+        now: Timestamp,
+    ) -> Vec<ThreadSummary> {
+        let pool = first(NEWEST_POOL).limit;
+        let limit = page.limit;
+        let deep = PageReq {
+            limit: limit.max(pool),
+            ..page
+        };
+        let rows = self.listed(source, NEWEST_FIRST, deep, now).await;
+        let window: Vec<ThreadId> = rows.iter().take(NEWEST_POOL).map(|row| row.id).collect();
+        let ranked = self.top(source, affinity, NEWEST_POOL, &window, now).await;
+        let lifted: BTreeSet<ThreadId> = ranked.iter().map(|(row, _)| row.id).collect();
+        ranked
+            .into_iter()
+            .map(|(row, _)| row)
+            .chain(rows.into_iter().filter(|row| !lifted.contains(&row.id)))
+            // A page longer than a `usize` counts is every row.
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .collect()
     }
 
     /// This query with `hits` as its ranked mail.
@@ -144,7 +175,7 @@ pub struct Searched {
     pub prepared: Prepared,
     /// Up to [`TOP_LIMIT`] top results, best first.
     pub top: Vec<(ThreadSummary, f64)>,
-    /// The page of matches, newest first. A top result is in here too, where its date puts it.
+    /// The page of matches, in the order asked for. A top result is in here too, in its own place.
     pub rows: Vec<ThreadSummary>,
 }
 
@@ -174,7 +205,8 @@ impl Searched {
     }
 }
 
-/// Parse and expand `input`, then ask for one `page` of its matches and its [`TOP_LIMIT`] top hits.
+/// Parse and expand `input`, then ask for one page of its matches, and for its [`TOP_LIMIT`] top
+/// hits while they are newest first: in any other order the person has said what comes first.
 ///
 /// An invalid `re:/pattern/` is `Err` of the `regex` crate's message.
 pub async fn search_list(
@@ -183,16 +215,24 @@ pub async fn search_list(
     affinity: &Affinity,
     zone: &jiff::tz::TimeZone,
     label: &(dyn crate::query::Names + Sync),
-    page: PageReq,
+    ask: impl Into<Ask>,
     now: Timestamp,
 ) -> Result<Searched, regex::Error> {
     let prepared = prepare(input, source, zone, label).await?;
-    let rows = prepared.listed(source, page, now).await;
-    // The strip ranks the page it sits above: those threads are already in hand.
-    let window: Vec<ThreadId> = rows.iter().map(|summary| summary.id).collect();
-    let top = prepared
-        .top(source, affinity, TOP_LIMIT, &window, now)
-        .await;
+    let Ask { order, page } = ask.into();
+    let rows = match order {
+        Order::By(sort) => prepared.listed(source, sort, page, now).await,
+        Order::Best => prepared.best(source, affinity, page, now).await,
+    };
+    let top = if order == Order::default() {
+        // The strip ranks the page it sits above: those threads are already in hand.
+        let window: Vec<ThreadId> = rows.iter().map(|summary| summary.id).collect();
+        prepared
+            .top(source, affinity, TOP_LIMIT, &window, now)
+            .await
+    } else {
+        Vec::new()
+    };
     Ok(Searched {
         prepared,
         top,

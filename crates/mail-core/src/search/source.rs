@@ -5,7 +5,7 @@
 
 use crate::error::Logged;
 use jiff::Timestamp;
-use mail_domain::{Filter, PageReq, Property, Query, Sort, SortDir, Term, ThreadId, ThreadSummary};
+use mail_domain::{Filter, PageReq, Query, Sort, Term, ThreadId, ThreadSummary};
 use mail_logic::search::Source;
 use mail_store::Reads;
 
@@ -34,15 +34,13 @@ impl<R: Reads + Send> Source for StoreSource<'_, R> {
     async fn listed(
         &mut self,
         filter: &Filter,
+        sort: Sort,
         page: PageReq,
         now: Timestamp,
     ) -> Vec<ThreadSummary> {
         let query = Query {
             filter: filter.clone(),
-            sort: Sort {
-                property: Property::Date,
-                dir: SortDir::Desc,
-            },
+            sort,
             page,
         };
         // A search box that panics because the store missed a row is worse than an empty

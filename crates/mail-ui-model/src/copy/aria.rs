@@ -66,7 +66,6 @@ pub fn actions_for(name: &str) -> String {
 
 // The list's toolbar.
 pub const SHOW_SIDEBAR: &str = "Show Sidebar";
-pub const SAVE_AS_VIEW: &str = "Save as View";
 /// The search shown across the list's header while it narrows the list: a press brings the panel
 /// back over it.
 pub const EDIT_SEARCH: &str = "Edit Search";
@@ -81,10 +80,8 @@ pub const MORE: &str = "More";
 pub const MORE_ON_SELECTED: &str = "More actions on the selection";
 /// The menu the ⋯ opens.
 pub const LIST_OPTIONS: &str = "List options";
-/// The button that shows or hides the quick filter's row.
+/// The button whose menu sorts the list and narrows it.
 pub const FILTER: &str = "Filter";
-/// The quick filter's row of toggles under the toolbar.
-pub const QUICK_FILTER: &str = "Quick Filter";
 
 // The composer's foot.
 /// Send ▾: not "Send", which is the button beside it.

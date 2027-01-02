@@ -110,9 +110,9 @@ fn a_list_sorted_anew_starts_at_its_top() {
             h.count(&item(1)) == 0
         });
 
-        let more = format!(".list-head button[aria-label=\"{}\"]", copy::aria::MORE);
-        window.click(&more);
-        window.until("the ⋯ opens", |h| h.count(".ds-menu") >= 1);
+        let filter = format!(".list-head button[aria-label=\"{}\"]", copy::aria::FILTER);
+        window.click(&filter);
+        window.until("the menu opens", |h| h.count(".ds-menu") >= 1);
         window.submenu_item(
             copy::menus::SORT_BY,
             copy::menus::sort_key(mail_domain::Property::Subject),

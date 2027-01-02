@@ -377,13 +377,14 @@ async fn tab_on_a_person_opens_them() {
     for words in [
         menus::NEW_MESSAGE,
         menus::COPY_ADDRESS,
-        menus::MAIL_FROM,
+        menus::SEARCH_FOR,
         menus::MAIL_WITH,
         menus::ADD_TO_CONTACTS,
     ] {
         assert!(has(&page, words), "no {words:?}:\n{page}");
     }
-    bar.typed("copy", |page| !has(page, menus::MAIL_FROM)).await;
+    bar.typed("copy", |page| !has(page, menus::SEARCH_FOR))
+        .await;
     assert_eq!(
         search(&bar.dom),
         "daniel",

@@ -105,7 +105,7 @@ pub(in crate::ui) fn Spotlight(
             Some(EventHandler::new(move |_: usize| back(shell))),
         ),
         BarListing::Message => (message::chips(&shell.read()), None, None),
-        BarListing::Search => match chips(&text) {
+        BarListing::Search => match chips(&text, &shell.read().known()) {
             // With nothing typed a chip is an example of its field; while a word is being
             // completed it is what the press will type.
             Chips::Offered(offered) => (
@@ -121,7 +121,7 @@ pub(in crate::ui) fn Spotlight(
                     .collect(),
                 Some(EventHandler::new(move |at: usize| {
                     let typed = field_text(&shell.peek());
-                    let Chips::Offered(now) = chips(&typed) else {
+                    let Chips::Offered(now) = chips(&typed, &shell.peek().known()) else {
                         return;
                     };
                     if let Some(chip) = now.get(at).filter(|chip| offered.get(at) == Some(chip)) {
@@ -135,9 +135,11 @@ pub(in crate::ui) fn Spotlight(
                 None,
                 Some(EventHandler::new(move |at: usize| {
                     let typed = field_text(&shell.peek());
-                    let still =
-                        matches!(chips(&typed), Chips::Held(now) if now.get(at) == held.get(at));
-                    if let Some(left) = still.then(|| without_operator(&typed, at)).flatten() {
+                    let still = matches!(chips(&typed, &shell.peek().known()), Chips::Held(now) if now.get(at) == held.get(at));
+                    if let Some(left) = still
+                        .then(|| without_operator(&typed, at, &shell.peek().known()))
+                        .flatten()
+                    {
                         set_text(shell, pages, left);
                     }
                 })),

@@ -1,6 +1,6 @@
 //! The search in the list's toolbar: a small affordance, not a field. A magnifier while the list
-//! is not searched; while it is, the search itself across the whole header, with a way to keep it
-//! as a view and a way to clear it, so the person sees the list is narrowed after the panel has
+//! is not searched; while it is, the search itself across the whole header, with a way to narrow
+//! it and a way to clear it, so the person sees the list is narrowed after the panel has
 //! gone. A press on either brings up the panel ([`super::spotlight`]), as ⌘K does; nothing is
 //! typed here.
 
@@ -54,9 +54,10 @@ pub struct Terms {
 /// `query` split as the header shows it. The operators are the ones the panel draws as chips
 /// under its field (`items::chips` once a search is typed). Each is the parser's own reading of
 /// the line (`search::Parsed`), so a word that merely contains an operator's text (`xfrom:ada`
-/// before `from:ada`) stays a word; what is left keeps its order, its spaces closed up.
-pub fn terms(query: &str) -> Terms {
-    let parsed = search::parse(query, &jiff::tz::TimeZone::UTC, &mail_logic::query::unnamed);
+/// before `from:ada`) stays a word; what is left keeps its order, its spaces closed up. `names` is
+/// what `label:` and `account:` resolve against: one that names nothing is a word.
+pub fn terms(query: &str, names: &dyn mail_logic::query::Names) -> Terms {
+    let parsed = search::parse(query, &jiff::tz::TimeZone::UTC, names);
     let words = parsed
         .rest_spans
         .iter()
@@ -91,7 +92,7 @@ pub fn SearchBox(shell: Signal<Shell>) -> Element {
 
 /// The list's header while a search narrows the list: the search, as the panel's field shows it
 /// but at the toolbar's size, across the header, with where it looks at its end (`scope`, in the
-/// danger ink when the search cannot be run); then the server search, Filter, Save as View and the × that clears it. A
+/// danger ink when the search cannot be run); then the server search, Filter and the × that clears it. A
 /// press on the search brings the panel back over it.
 #[component]
 pub fn SearchHead(
@@ -107,7 +108,10 @@ pub fn SearchHead(
     asked: Signal<Vec<Asked>>,
     hits: Memo<Vec<ThreadId>>,
 ) -> Element {
-    let Terms { chips, words } = terms(&shell.read().search);
+    let Terms { chips, words } = {
+        let shell = shell.read();
+        terms(&shell.search, &shell.known())
+    };
     rsx! {
         div {
             class: css::search_face,
@@ -138,20 +142,8 @@ pub fn SearchHead(
         }
         // Where the server can be asked, its button.
         crate::list::server_search::ServerStrip { input: line, accounts: servers, asked, hits }
-        // A search is filtered as a place is, and the row it shows is the same.
-        crate::list::pane::quick::FilterButton { shell, pages }
-        Button {
-            bezel: Bezel::Toolbar,
-            size: ControlSize::Large,
-            image: ImagePosition::Only,
-            label: copy::aria::SAVE_AS_VIEW,
-            icon: Some(IconSource::Glyph(Icon::Plus)),
-            title: Some(copy::tooltips::SAVE_AS_VIEW.to_owned()),
-            onclick: on_primary(move || {
-                let search = shell.peek().search.clone();
-                crate::list::views::open_new(shell, &search);
-            }),
-        }
+        // A search is filtered and sorted as a place is, from the same menu.
+        crate::list::filter::FilterButton { shell, pages }
         Button {
             bezel: Bezel::Toolbar,
             size: ControlSize::Large,
@@ -231,7 +223,7 @@ mod tests {
                 chips: chips.iter().map(|chip| (*chip).to_owned()).collect(),
                 words: (*words).to_owned(),
             };
-            assert_eq!(terms(query), want, "{query}");
+            assert_eq!(terms(query, &mail_logic::query::unnamed), want, "{query}");
         }
     }
 }

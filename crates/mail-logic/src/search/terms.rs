@@ -1,13 +1,13 @@
 //! Operators of a search line as a set of switches: whether the line holds one, adding it, taking
 //! it away, and whether the line is made of nothing else.
 //!
-//! The list's Filter row is three such switches over the search (`is:unread`, `is:starred`,
-//! `has:attachment`). A term is found by what it means, as the parser reads it, not by its
+//! The list's Filter menu is such switches over the search (`is:unread`, `newer:7d`,
+//! `in:sent`). A term is found by what it means, as the parser reads it, not by its
 //! spelling, and is cut out by the parser's own spans, so a word or a phrase that merely holds the
 //! term's text is left alone.
 
 use super::parse;
-use crate::query::{parse_with, unnamed};
+use crate::query::{Names, parse_with, unnamed};
 use mail_domain::Filter;
 use std::ops::Range;
 
@@ -29,6 +29,49 @@ fn spans_of(line: &str, term: &Filter) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// Whether `line` searches for a word or a phrase, and not by operators alone.
+pub fn has_words(line: &str, names: &dyn Names) -> bool {
+    let parsed = parse(line, &jiff::tz::TimeZone::UTC, names);
+    !parsed.query_words().is_empty() || !parsed.phrases.is_empty()
+}
+
+/// The operators of `line` that `wanted` picks out, each as the filter it is. `names` is what
+/// `label:` and `account:` resolve against.
+pub fn terms_like(line: &str, names: &dyn Names, wanted: impl Fn(&Filter) -> bool) -> Vec<Filter> {
+    parse(line, &jiff::tz::TimeZone::system(), names)
+        .operators
+        .into_iter()
+        .filter(|operator| wanted(operator))
+        .collect()
+}
+
+/// `line` without the operators `wanted` picks out, each cut out as [`without_terms`] cuts one.
+pub fn without_terms_like(
+    line: &str,
+    names: &dyn Names,
+    wanted: impl Fn(&Filter) -> bool,
+) -> String {
+    let parsed = parse(line, &jiff::tz::TimeZone::system(), names);
+    let cuts = parsed
+        .operators
+        .iter()
+        .zip(parsed.operator_spans)
+        .filter(|(operator, _)| wanted(operator))
+        .flat_map(|(_, spans)| spans)
+        .collect();
+    cut_all(line, cuts)
+}
+
+/// `line` with `term` after everything in it.
+pub fn with_term(line: &str, term: &str) -> String {
+    let line = line.trim_end();
+    if line.is_empty() {
+        term.to_owned()
+    } else {
+        format!("{line} {term}")
+    }
+}
+
 /// Whether `line` holds the operator `term` means.
 pub fn has_term(line: &str, term: &str) -> bool {
     !spans_of(line, &meaning(term)).is_empty()
@@ -39,22 +82,22 @@ pub fn toggle_term(line: &str, term: &str) -> String {
     if has_term(line, term) {
         without_terms(line, &[term])
     } else {
-        let line = line.trim_end();
-        if line.is_empty() {
-            term.to_owned()
-        } else {
-            format!("{line} {term}")
-        }
+        with_term(line, term)
     }
 }
 
 /// `line` without any operator that means one of `terms`, each taken out with the space after it
 /// (or before it, at the end of the line), and the rest of the line exactly as typed.
 pub fn without_terms(line: &str, terms: &[&str]) -> String {
-    let mut cuts: Vec<Range<usize>> = terms
+    let cuts = terms
         .iter()
         .flat_map(|term| spans_of(line, &meaning(term)))
         .collect();
+    cut_all(line, cuts)
+}
+
+/// `line` with every one of `cuts` taken out, and nothing left at its ends.
+fn cut_all(line: &str, mut cuts: Vec<Range<usize>>) -> String {
     cuts.sort_by_key(|cut| cut.start);
     cuts.dedup();
     let mut out = line.to_owned();
@@ -65,9 +108,10 @@ pub fn without_terms(line: &str, terms: &[&str]) -> String {
 }
 
 /// `line` without the operator it holds at `at` (as the parser lists them, an either-or whole),
-/// cut out as [`without_terms`] cuts one. `None` when there is no such operator.
-pub fn without_operator(line: &str, at: usize) -> Option<String> {
-    let parsed = parse(line, &jiff::tz::TimeZone::UTC, &unnamed);
+/// cut out as [`without_terms`] cuts one. `names` is what the line was listed against. `None` when
+/// there is no such operator.
+pub fn without_operator(line: &str, at: usize, names: &dyn Names) -> Option<String> {
+    let parsed = parse(line, &jiff::tz::TimeZone::UTC, names);
     let spans = parsed.operator_spans.get(at)?;
     let start = spans.iter().map(|span| span.start).min()?;
     let end = spans.iter().map(|span| span.end).max()?;
@@ -88,14 +132,13 @@ fn cut_out(out: &mut String, cut: Range<usize>) {
     out.replace_range(start..cut.end + after, "");
 }
 
-/// Whether `line` has something in it and all of it is operators that mean one of `terms`: a
-/// line that narrows without searching for anything.
-pub fn only_terms(line: &str, terms: &[&str]) -> bool {
+/// Whether `line` has something in it and all of it is operators `wanted` picks out: a line that
+/// narrows without searching for anything.
+pub fn only_terms_like(line: &str, wanted: impl Fn(&Filter) -> bool) -> bool {
     let parsed = parse(line, &jiff::tz::TimeZone::UTC, &unnamed);
-    let meant: Vec<Filter> = terms.iter().map(|term| meaning(term)).collect();
     !parsed.operators.is_empty()
         && parsed.rest_spans.is_empty()
-        && parsed.operators.iter().all(|op| meant.contains(op))
+        && parsed.operators.iter().all(wanted)
 }
 
 #[cfg(test)]
@@ -182,7 +225,22 @@ mod tests {
             ("is:read", false),
         ];
         for (line, want) in cases {
-            assert_eq!(only_terms(line, &ALL), want, "{line:?}");
+            let meant = ALL.map(meaning);
+            let only = only_terms_like(line, |term| meant.contains(term));
+            assert_eq!(only, want, "{line:?}");
         }
+    }
+
+    /// Terms are found and cut by what they are, whatever their value.
+    #[test]
+    fn terms_of_a_kind_are_cut_together() {
+        let newer = |term: &Filter| matches!(term, Filter::NewerThan(_));
+        let line = "lunch newer:7d from:ada newer:2w";
+        assert_eq!(
+            terms_like(line, &unnamed, newer),
+            [Filter::NewerThan(7), Filter::NewerThan(14)]
+        );
+        assert_eq!(without_terms_like(line, &unnamed, newer), "lunch from:ada");
+        assert_eq!(with_term("lunch ", "newer:1y"), "lunch newer:1y");
     }
 }

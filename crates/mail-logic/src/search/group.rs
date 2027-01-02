@@ -90,7 +90,9 @@ pub async fn empty_query(
     commands: &[Command],
     now: Timestamp,
 ) -> Results {
-    let recent = source.listed(&Filter::All, first(RECENT), now).await;
+    let recent = source
+        .listed(&Filter::All, super::NEWEST_FIRST, first(RECENT), now)
+        .await;
     let mut mail: Vec<MailHit> = recent
         .into_iter()
         .map(|summary| MailHit {

@@ -2,6 +2,7 @@ use super::*;
 use crate::view::{Grouping, Source, places_with};
 use mail_domain::*;
 use mail_logic::mailbox_filter::without_bins;
+use mail_logic::search::Order;
 use mail_ui_model::settings::GroupByDate;
 
 fn labels() -> Vec<(String, LabelId)> {
@@ -77,13 +78,13 @@ fn a_list_sorted_by_something_else_is_not_grouped_by_date() {
         ..Shell::default()
     };
     assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::On));
-    shell.sort_by(Sort {
+    shell.sort_by(Order::By(Sort {
         property: Property::Sender,
         dir: SortDir::Asc,
-    });
+    }));
     assert_eq!(shell.page_group(), GroupByDate::Off);
     assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::Off));
-    shell.sort_by(crate::view::NEWEST_FIRST);
+    shell.sort_by(Order::By(crate::view::NEWEST_FIRST));
     assert_eq!(shell.grouping(), Grouping::Page(GroupByDate::On));
 }
 
@@ -161,7 +162,7 @@ fn a_sort_is_kept_by_the_place_it_sorts() {
     };
     let inbox = shell.places[0].id.clone();
     assert_eq!(
-        shell.sort_by(by_size),
+        shell.sort_by(Order::By(by_size)),
         Some(SortKept::Place(inbox.clone(), by_size))
     );
     assert_eq!(shell.sorts.get(&inbox), Some(&by_size));
@@ -178,7 +179,7 @@ fn a_sort_is_kept_by_the_place_it_sorts() {
         property: Property::Subject,
         dir: SortDir::Asc,
     };
-    let Some(SortKept::View(changed)) = shell.sort_by(by_subject) else {
+    let Some(SortKept::View(changed)) = shell.sort_by(Order::By(by_subject)) else {
         panic!("a view keeps its own order");
     };
     assert_eq!(changed.sort, by_subject);
@@ -186,11 +187,19 @@ fn a_sort_is_kept_by_the_place_it_sorts() {
     assert_eq!(shell.query(50).sort, by_subject);
     assert_eq!(shell.sorts.len(), 1, "no key for a view");
 
-    // A search lists its own way.
+    // A search has its own order, newest first, which nothing keeps and the next search is rid
+    // of.
     shell.search = "lunch".to_owned();
-    assert!(!shell.sortable());
-    assert_eq!(shell.sort_by(by_size), None);
     assert_eq!(shell.query(50).sort, NEWEST_FIRST);
+    assert_eq!(shell.sort_by(Order::By(by_size)), None);
+    assert_eq!(shell.query(50).sort, by_size);
+    assert_eq!(shell.sort_by(Order::Best), None);
+    assert_eq!(shell.order(), Order::Best);
+    shell.search.clear();
+    assert_eq!(shell.query(50).sort, by_subject);
+    shell.open_bar();
+    shell.search = "dinner".to_owned();
+    assert_eq!(shell.order(), Order::default());
 }
 
 /// A sort that could not be kept is put back: a place's order to what it was before, a view's
@@ -208,22 +217,24 @@ fn a_sort_that_was_not_kept_is_put_back() {
     };
     let mut shell = Shell::default();
     let before = shell.sort();
-    let kept = shell.sort_by(by_size).expect("the inbox sorts");
+    let kept = shell.sort_by(Order::By(by_size)).expect("the inbox sorts");
     assert_eq!(shell.sort(), by_size);
     shell.unsort(&kept, before);
     assert_eq!(shell.sort(), NEWEST_FIRST);
     assert!(shell.sorts.is_empty(), "no key left for the default order");
 
     // A place that was sorted before goes back to that order, not to the default.
-    shell.sort_by(by_size);
-    let kept = shell.sort_by(by_subject).expect("the inbox sorts");
+    shell.sort_by(Order::By(by_size));
+    let kept = shell
+        .sort_by(Order::By(by_subject))
+        .expect("the inbox sorts");
     shell.unsort(&kept, by_size);
     assert_eq!(shell.sort(), by_size);
 
     let view = saved("Trips", "label:travel");
     show_kept(&mut shell, &view);
     let was = shell.sort();
-    let kept = shell.sort_by(by_subject).expect("a view sorts");
+    let kept = shell.sort_by(Order::By(by_subject)).expect("a view sorts");
     assert_eq!(shell.sort(), by_subject);
     shell.unsort(&kept, was);
     assert_eq!(shell.sort(), was);

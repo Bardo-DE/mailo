@@ -294,6 +294,14 @@ fn place_item(
     ListItem::row(PlaceKey::Place(index), name, content)
 }
 
+/// What a right click on a place's row offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowPick {
+    /// The search panel, on what the place holds.
+    Search,
+    EditLabel,
+}
+
 #[component]
 fn PlaceRow(
     index: usize,
@@ -364,26 +372,47 @@ fn PlaceRow(
             count.map_or(Accessory::None, |count| Accessory::Badge(count_of(count)))
         }
     };
-    let menu = match (&label, menu_at()) {
-        (Some(label), Some(at)) => rsx! {
-            Menu::<&'static str> {
+    // What a right click offers: the search panel on what the place holds, and a label's editor.
+    let term = {
+        let shell = shell.read();
+        let place = shell.places.get(index);
+        place.and_then(|place| mail_ui_kit::quick::search_of(place, &shell.labels))
+    };
+    let offers = term.is_some() || label.is_some();
+    let menu = menu_at().filter(|_| offers).map(|at| {
+        let search = term.as_ref().map(|_| {
+            MenuItem::new(RowPick::Search, copy::menus::SEARCH_FOR)
+                .with_image(MenuImage::Icon(Icon::Search))
+        });
+        let edit = label.as_ref().map(|_| {
+            MenuItem::new(RowPick::EditLabel, copy::menus::EDIT_LABEL)
+                .with_image(MenuImage::Icon(Icon::Pen))
+        });
+        let term = term.clone();
+        rsx! {
+            Menu::<RowPick> {
                 placement: MenuPlacement::Context,
                 anchor: mail_ui_kit::menu::anchor_for(row_ref(), Some(at)),
-                items: vec![MenuItem::new(copy::menus::EDIT_LABEL, copy::menus::EDIT_LABEL).with_image(MenuImage::Icon(Icon::Pen))],
+                items: search.into_iter().chain(edit).collect::<Vec<_>>(),
                 common: Common {
-                    aria_label: Some(copy::aria::actions_for(&label.name)),
+                    aria_label: Some(copy::aria::actions_for(&name)),
                     ..Common::default()
                 },
-                onpick: move |_: &'static str| {
+                onpick: move |pick: RowPick| {
                     menu_at.set(None);
-                    editing.set(true);
+                    match pick {
+                        RowPick::Search => {
+                            if let Some(term) = &term {
+                                mail_ui_kit::summon::summon_for(shell, term);
+                            }
+                        }
+                        RowPick::EditLabel => editing.set(true),
+                    }
                 },
                 onclose: move |()| menu_at.set(None),
             }
-        },
-        _ => rsx! {},
-    };
-    let labelled = label.is_some();
+        }
+    });
     let said = count.map(|count| copy::aria::with_unread(&name, count));
     let said = if let Some(mark) = not_sent {
         let row = said.unwrap_or_else(|| name.clone());
@@ -418,10 +447,10 @@ fn PlaceRow(
                 ..RowState::default()
             },
             onclick: move |press: Press| {
-                // A label's right click is its menu, the row having no ⋯ of its own: Edit Label…
-                // at the pointer. The row has taken the event's default, so the Space's menu
+                // A right click is the row's menu, at the pointer, the row having no ⋯ of its own.
+                // The row has taken the event's default, so the Space's menu
                 // around the sidebar does not open as well.
-                if labelled && press.button == PointerButton::Secondary {
+                if offers && press.button == PointerButton::Secondary {
                     menu_at.set(Some(Rect {
                         origin: press.at,
                         size: Size { width: Px(0.0), height: Px(0.0) },

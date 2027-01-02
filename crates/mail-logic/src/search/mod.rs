@@ -15,6 +15,7 @@ mod fuzzy;
 mod group;
 mod highlight;
 mod index;
+mod order;
 #[path = "parse.rs"]
 mod parsing;
 mod pipeline;
@@ -35,6 +36,7 @@ pub use fuzzy::{FuzzyHit, match_list};
 pub use group::{ActionHit, Command, MailHit, PersonHit, Results, Top};
 pub use highlight::{Hit, hit, marks, snippet};
 pub use index::message_index;
+pub use order::{Ask, NEWEST_FIRST, Order};
 pub use parsing::{Parsed, parse};
 pub use pipeline::{
     IN_SIGHT, NEWEST_POOL, Prepared, QUICK_LIMIT, Searched, TOP_LIMIT, prepare, search_list,
@@ -42,7 +44,10 @@ pub use pipeline::{
 pub use ranking::{Affinity, MAX_BONUS, SenderStats, WEIGHTS, rank};
 pub use regex::{Extracted, compile, extract, hits as regex_hits};
 pub use source::{Source, first};
-pub use terms::{has_term, only_terms, toggle_term, without_operator, without_terms};
+pub use terms::{
+    has_term, has_words, only_terms_like, terms_like, toggle_term, with_term, without_operator,
+    without_terms, without_terms_like,
+};
 pub use vocabulary::{PrefixRange, is_cjk_bigram, prefix_range};
 pub use within::{Found, MOST_FOUND, find_in, find_terms};
 
@@ -57,7 +62,7 @@ pub struct RankedMail {
 /// The newest [`NEWEST_POOL`] matches of `prepared`: the window its top hits are chosen from.
 async fn newest(prepared: &Prepared, source: &mut impl Source, now: Timestamp) -> Vec<ThreadId> {
     prepared
-        .listed(source, first(NEWEST_POOL), now)
+        .listed(source, NEWEST_FIRST, first(NEWEST_POOL), now)
         .await
         .iter()
         .map(|summary| summary.id)
@@ -120,7 +125,7 @@ pub async fn run(
             .await
     } else {
         let newest = prepared
-            .listed(source, first(QUICK_LIMIT), now)
+            .listed(source, NEWEST_FIRST, first(QUICK_LIMIT), now)
             .await
             .into_iter()
             .map(|summary| (summary, 0.0))

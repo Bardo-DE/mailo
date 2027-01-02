@@ -6,9 +6,10 @@
 //! people already know. What it writes is [`mail_ui_kit::saved`]'s to decide; this only draws the draft and hands it
 //! to the client.
 
-use crate::list::page::{SORT_KEYS, sorts_by};
+use crate::list::sort::{SORT_KEYS, sorts_by};
 use dioxus::prelude::*;
 use mail_domain::{Property, SortDir, View};
+use mail_logic::search::Order;
 use mail_ui_kit::common::{Seg, in_card, refusal};
 use mail_ui_kit::menu::{Floating, MenuItem, Right, Tile};
 use mail_ui_kit::motion::Restore;
@@ -26,9 +27,15 @@ use ui_components::host::measure::MountedRef;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
-/// Open the sheet on a new view of what `search` finds.
+/// Open the sheet on a new view of what `search` finds, in the order it is listed.
 pub fn open_new(mut shell: Signal<Shell>, search: &str) {
-    shell.write().view_editor = Some(ViewDraft::from_search(search));
+    let mut draft = ViewDraft::from_search(search);
+    // A view is in the order of something its conversations have, which a best match is not.
+    if let Order::By(sort) = shell.peek().found_in {
+        draft.property = sort.property;
+        draft.dir = sort.dir;
+    }
+    shell.write().view_editor = Some(draft);
 }
 
 /// Open the sheet on `view`.
