@@ -6,8 +6,9 @@
 //! - **What a message's words say** is [`score`]: Robinson's way of combining each word's
 //!   spamminess (Fisher's method over the fifteen words that say most), a pure function of the
 //!   counts. Nothing is said until the filter has learned [`ENOUGH`] of each kind.
-//! - **Whether it is judged at all** is [`spared`]: never mail from someone in Contacts, someone
-//!   the user has written to, or mail addressed to the user's full name, as Mail spares them.
+//! - **Whether it is judged at all** is [`spared`]: never mail from a sender the user has called
+//!   Not Spam, nor, as Mail spares them, mail from someone in Contacts, someone the user has
+//!   written to, or mail addressed to the user's full name.
 //! - **What is done** is the [`Policy`]'s: moved to Spam, or left where it is with a Junk label.
 //!   The server's own word (`X-Spam-Flag: YES`, `X-Spam-Status: Yes`) counts as spam when the
 //!   policy trusts it, and mail the server filed in its own Junk is learned from, not judged.
@@ -77,8 +78,10 @@ pub struct Policy {
 pub const JUNK_LABEL: &str = "Junk";
 
 /// Messages of each kind the filter must have learned before it judges anything: until then
-/// its counts are an accident of the first few messages.
-pub const ENOUGH: u64 = 50;
+/// its counts are an accident of the first few messages. SpamBayes and Thunderbird ask for one of
+/// each and SpamAssassin for 200; here a wrong verdict hides wanted mail, and a person's Spam
+/// folder gathers thirty in weeks and not two hundred.
+pub const ENOUGH: u64 = 30;
 
 /// How sure the filter must be before it calls a message junk.
 pub const THRESHOLD: f64 = 0.9;
@@ -86,13 +89,18 @@ pub const THRESHOLD: f64 = 0.9;
 /// How many of a message's words decide: the ones furthest from neutral.
 const TELLING: usize = 15;
 
+/// How far from a half a word must lean to have a say, as in SpamBayes and Thunderbird: words
+/// both kinds of mail use are noise.
+const LEANING: f64 = 0.1;
+
 /// The most words one message teaches or is judged by: a message of a hundred thousand
 /// different tokens is not worth more than its first two thousand.
 pub const MOST_WORDS: usize = 2000;
 
 /// The distinct words a message is judged by: its sender's domain as one word, then its
-/// subject's and its text's, folded to lower case, three to twenty letters or digits long, at
-/// most [`MOST_WORDS`] of them, the earlier first.
+/// subject's and its text's, at most [`MOST_WORDS`] of them, the earlier first. A word is a run
+/// of three to twenty letters or digits, folded to lower case. Chinese, Japanese, Korean and
+/// Thai are not cut into such words, so a run of them gives each pair of neighbouring characters.
 pub fn words(message: &Message) -> Vec<String> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut out: Vec<String> = Vec::new();
@@ -111,17 +119,45 @@ pub fn words(message: &Message) -> Vec<String> {
         Body::Absent => "",
     };
     for source in [message.subject.as_str(), text] {
-        for word in source.split(|c: char| !c.is_alphanumeric()) {
-            let count = word.chars().count();
-            if (3..=20).contains(&count)
-                && !word.chars().all(|c| c.is_ascii_digit())
-                && add(word.to_lowercase())
-            {
-                return out;
+        for run in source.split(|c: char| !c.is_alphanumeric() && !unspaced(c)) {
+            let chars: Vec<char> = run.chars().collect();
+            for part in chars.chunk_by(|a, b| unspaced(*a) == unspaced(*b)) {
+                if part.first().is_some_and(|c| unspaced(*c)) {
+                    for pair in part.windows(2) {
+                        if add(pair.iter().collect()) {
+                            return out;
+                        }
+                    }
+                } else if (3..=20).contains(&part.len())
+                    && !part.iter().all(char::is_ascii_digit)
+                    && add(part.iter().collect::<String>().to_lowercase())
+                {
+                    return out;
+                }
             }
         }
     }
     out
+}
+
+/// Whether `c` is of a script whose words are too short or too run together to be found between
+/// spaces: CJK ideographs, kana, Hangul and Thai.
+fn unspaced(c: char) -> bool {
+    matches!(c,
+        '\u{0e01}'..='\u{0e3a}'      // Thai, without its currency sign
+        | '\u{0e40}'..='\u{0e4e}'
+        | '\u{1100}'..='\u{11ff}'    // Hangul Jamo
+        | '\u{3005}'                 // the ideograph repeat mark
+        | '\u{3041}'..='\u{309f}'    // Hiragana
+        | '\u{30a1}'..='\u{30fa}'    // Katakana, without its middle dot
+        | '\u{30fc}'..='\u{30ff}'
+        | '\u{3131}'..='\u{318e}'    // Hangul compatibility Jamo
+        | '\u{3400}'..='\u{4dbf}'    // CJK ideographs
+        | '\u{4e00}'..='\u{9fff}'
+        | '\u{ac00}'..='\u{d7a3}'    // Hangul syllables
+        | '\u{f900}'..='\u{faff}'
+        | '\u{ff66}'..='\u{ff9f}'    // half-width Katakana
+        | '\u{20000}'..='\u{3ffff}')
 }
 
 /// How likely a message is junk, from `counts` of the words it has: near 1 junk, near 0 not, 0.5
@@ -142,6 +178,7 @@ pub fn score(counts: &JunkCounts) -> Option<f64> {
             let p = if b + g == 0.0 { 0.5 } else { b / (b + g) };
             ((0.5 + seen * p) / (1.0 + seen)).clamp(0.01, 0.99)
         })
+        .filter(|f: &f64| (f - 0.5).abs() >= LEANING)
         .collect();
     if each.is_empty() {
         return Some(0.5);
@@ -170,10 +207,11 @@ fn chi_squared_survival(x: f64, freedom: usize) -> f64 {
 }
 
 /// What the user's own records say of a sender: whether they are in Contacts (by the user's
-/// hand or an address book's, not just by having written), and whether the user has written to
-/// them.
+/// hand or an address book's, not just by having written), whether the user has written to them,
+/// and whether the last the user said of their mail was Not Spam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Acquaintance {
+    pub called_not_spam: bool,
     pub in_contacts: bool,
     pub written_to: bool,
 }
@@ -181,6 +219,10 @@ pub struct Acquaintance {
 /// Whether `message` is spared judging, by whom it is from or to: `from` is what the records
 /// say of its sender, `names` are the user's full names, from their identities.
 pub fn spared(from: Acquaintance, message: &Message, policy: &Policy, names: &[String]) -> bool {
+    // The user's own word about this sender: no setting sets it aside.
+    if from.called_not_spam {
+        return true;
+    }
     if policy.contacts == Heed::Yes && from.in_contacts {
         return true;
     }
@@ -253,6 +295,79 @@ mod tests {
             "a free 2026 lottery",
         ));
         assert_eq!(words, ["from:prizes.example", "free", "prize", "lottery"]);
+    }
+
+    #[test]
+    fn unspaced_scripts_give_pairs_of_characters_and_the_other_words_stay_as_they_were() {
+        let cases: &[(&str, &[&str])] = &[
+            ("中獎通知", &["中獎", "獎通", "通知"]),
+            ("おめでとう", &["おめ", "めで", "でと", "とう"]),
+            ("당첨 안내", &["당첨", "안내"]),
+            ("รางวัล", &["รา", "าง", "งว", "วั", "ัล"]),
+            ("Q3報告書 ready", &["報告", "告書", "ready"]),
+            ("中、獎", &[]),
+            ("Résumé 2026 of ab", &["résumé"]),
+        ];
+        for (subject, want) in cases {
+            let mut message = message(1, "a@x.example", subject, "");
+            message.from = None;
+            assert_eq!(words(&message), *want, "{subject}");
+        }
+    }
+
+    /// A filter that has only just begun, with as much of each kind, calls none of the ordinary
+    /// mail junk, though it shares words with the junk.
+    #[test]
+    fn a_small_even_corpus_does_not_call_ordinary_mail_junk() {
+        let spam: Vec<Vec<String>> = (0..ENOUGH)
+            .map(|n| {
+                let text = format!(
+                    "hello your account claim the free prize winner today offer{n} please click"
+                );
+                words(&message(1, "promo@prizes.example", "You won", &text))
+            })
+            .collect();
+        let topics = ["budget", "lunch", "invoice", "school", "garden", "flight"];
+        let ham: Vec<Vec<String>> = (0..ENOUGH as usize)
+            .map(|n| {
+                let topic = topics[n % topics.len()];
+                let text = format!(
+                    "hello about the {topic} tomorrow, please tell your team today note{n} thanks"
+                );
+                words(&message(1, "bob@work.example", topic, &text))
+            })
+            .collect();
+        let judged = |subject: &str, text: &str| {
+            let of = words(&message(1, "carol@friends.example", subject, text));
+            let held = |corpus: &[Vec<String>], word: &String| {
+                corpus.iter().filter(|m| m.contains(word)).count() as u64
+            };
+            score(&JunkCounts {
+                spam: ENOUGH,
+                ham: ENOUGH,
+                words: of
+                    .iter()
+                    .map(|w| (w.clone(), held(&spam, w), held(&ham, w)))
+                    .filter(|(_, s, h)| s + h > 0)
+                    .collect(),
+            })
+            .unwrap()
+        };
+        let ordinary = [
+            ("Dinner", "hello, are you free today? please tell me"),
+            (
+                "Your account",
+                "please click the invoice and tell your team today",
+            ),
+            ("Flight", "about the flight tomorrow, thanks"),
+            ("Nothing known", "zebras quietly juggle marmalade"),
+        ];
+        for (subject, text) in ordinary {
+            let p = judged(subject, text);
+            assert!(p < THRESHOLD, "{subject}: {p}");
+        }
+        let p = judged("You won", "claim the free prize winner, click");
+        assert!(p >= THRESHOLD, "junk is still told: {p}");
     }
 
     #[test]

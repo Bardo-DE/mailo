@@ -77,7 +77,13 @@ pub enum Row {
         words: Vec<String>,
         judged: Judged,
     },
-    /// The junk filter forgets what `message` taught it as `judged`.
+    /// The user said of `message`'s sender what `judged` says: a sender last said not to be
+    /// junk is never judged so.
+    JunkSender { message: MessageId, judged: Judged },
+    /// The junk filter itself called `message` junk, so it is not learned from as it lies.
+    JunkJudged { message: MessageId },
+    /// The junk filter forgets what `message` taught it as `judged`, and what was said of its
+    /// sender by it.
     JunkForgotten {
         account: AccountId,
         message: MessageId,

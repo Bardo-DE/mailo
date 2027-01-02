@@ -258,14 +258,20 @@ async fn standing_of(
     })
 }
 
-/// What the records say of the sender at `address`: whether the contacts hold them, and whether
-/// the user has written to them.
+/// What the records say of the sender at `address`: whether the contacts hold them, whether the
+/// user has written to them, and whether the user last called their mail Not Spam.
 async fn acquaintance(reads: &mut impl Reads, address: &str) -> mail_logic::junk::Acquaintance {
     let contact = mail_store::contact::get(reads, address)
         .await
         .or_log("a sender could not be looked up")
         .flatten();
+    let called_not_spam = mail_store::junk::sender_spared(reads, address)
+        .await
+        .or_log("what was said of a sender could not be looked up")
+        // unread, nothing was said
+        .unwrap_or(false);
     mail_logic::junk::Acquaintance {
+        called_not_spam,
         in_contacts: contact
             .as_ref()
             .is_some_and(|contact| contact.origin != mail_store::contact::Origin::History),

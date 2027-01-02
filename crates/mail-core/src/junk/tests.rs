@@ -449,3 +449,85 @@ async fn taking_the_junk_label_off_teaches_not_spam() {
     assert!(crate::act::take_back(&store, &off).await.is_ok());
     assert_eq!(ham().await, before);
 }
+
+#[tokio::test]
+async fn mail_already_here_teaches_once_from_spam_and_from_what_was_wanted_and_stays_put() {
+    use mail_domain::{Mute, ReadState, ReplyMark, Star};
+    let (_dir, store) = mail_store::testing::open().await;
+    mail_store::testing::add(&store, &account(), "ada@example.test").await;
+    let put = async |n: u128, role: MailboxRole, change: fn(&mut Message)| {
+        let mut m = message(n, "bob@work.example", "Minutes", HAMMY);
+        m.mailbox = role;
+        change(&mut m);
+        stored(&store, m, b"").await
+    };
+    let plain: fn(&mut Message) = |_| {};
+    let read: fn(&mut Message) = |m| m.read = ReadState::Read;
+    let spam = put(1, MailboxRole::Spam, plain).await;
+    put(2, MailboxRole::Inbox, |m| {
+        m.marks = m.marks.with(ReplyMark::Replied);
+    })
+    .await;
+    put(3, MailboxRole::Inbox, |m| m.star = Star::Starred).await;
+    put(4, MailboxRole::Archive, read).await;
+    // None of these teach: unread and left, opened and left, archived unread, thrown away,
+    // muted, and called junk by the filter itself.
+    put(5, MailboxRole::Inbox, plain).await;
+    put(6, MailboxRole::Inbox, read).await;
+    put(7, MailboxRole::Archive, plain).await;
+    put(8, MailboxRole::Trash, read).await;
+    let muted = put(9, MailboxRole::Archive, read).await;
+    let judged = put(10, MailboxRole::Spam, plain).await;
+    let mut write = store.write().await.unwrap();
+    crate::write::apply(
+        &mut write,
+        &account(),
+        &Patch {
+            id: ChangeId::generate(),
+            changes: vec![Change::ThreadMute(muted.thread, Mute::Muted)],
+        },
+        Timestamp::now(),
+    )
+    .await
+    .unwrap();
+    mail_store::junk::judged_here(&mut write, judged.id)
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+
+    let stop = tokio_util::sync::CancellationToken::new();
+    assert_eq!(learn_held(&store, &account(), &stop).await.unwrap(), 4);
+    assert_eq!(counts(&store).await, (1, 3));
+    assert_eq!(learn_held(&store, &account(), &stop).await.unwrap(), 0);
+    assert_eq!(held(&store, spam.id).await.role, MailboxRole::Spam);
+}
+
+#[tokio::test]
+async fn not_spam_spares_the_sender_whatever_the_server_says_until_called_spam_again() {
+    let (_dir, store) = trained().await;
+    let arrive = async |n: u128| {
+        let m = message(n, "promo@prizes.example", "Hello", SPAMMY);
+        let m = stored(&store, m, b"X-Spam-Flag: YES\r\n\r\n").await;
+        let sifted = sift(&store, account(), &caps(), &[m.id], &on(), at(1000))
+            .await
+            .unwrap();
+        (m, sifted.junk.contains(&m.id))
+    };
+    let act = async |thread, op| {
+        crate::act::perform(
+            &store,
+            mail_domain::On::Conversation(thread),
+            op,
+            mail_logic::erase::Delete::ToTrash,
+            at(2000),
+        )
+        .await
+        .unwrap();
+    };
+    let (first, junked) = arrive(500).await;
+    assert!(junked);
+    act(first.thread, Op::Restore).await;
+    assert!(!arrive(501).await.1, "Not Spam sticks");
+    act(first.thread, Op::Spam).await;
+    assert!(arrive(502).await.1, "and Spam undoes it");
+}

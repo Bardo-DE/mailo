@@ -1,7 +1,8 @@
 //! The junk filter's memory: the tables `junk_word`, `junk_total`, `junk_learned` and
 //! `junk_learned_word`. They count, per account, how many learned messages held each word, and
 //! remember what each message taught so that changing one's mind subtracts exactly that. What
-//! the counts mean is `mail_logic::junk`'s.
+//! the counts mean is `mail_logic::junk`'s. Beside them, `junk_sender` holds what the person
+//! said of senders, and `junk_judged` which messages the filter itself called junk.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -25,6 +26,12 @@ const TAKE_BACK_TOTAL: &str = include_str!("../sql/junk/take_back_total.sql");
 const COUNT_WORDS: &str = include_str!("../sql/junk/count_words.sql");
 const COUNT_TOTAL: &str = include_str!("../sql/junk/count_total.sql");
 const TOTALS: &str = include_str!("../sql/junk/totals.sql");
+const UNLEARNED_SPAM: &str = include_str!("../sql/junk/unlearned_spam.sql");
+const UNLEARNED_WANTED: &str = include_str!("../sql/junk/unlearned_wanted.sql");
+const SENDER_PUT: &str = include_str!("../sql/junk/sender_put.sql");
+const SENDER_FORGET: &str = include_str!("../sql/junk/sender_forget.sql");
+const SENDER_VERDICT: &str = include_str!("../sql/junk/sender_verdict.sql");
+const JUDGED_PUT: &str = include_str!("../sql/junk/judged_put.sql");
 
 /// How many words one statement binds: well under SQLite's limit on variables.
 const WORDS_PER_STATEMENT: usize = 400;
@@ -101,9 +108,73 @@ pub async fn learn(
     Ok(learned)
 }
 
+/// Messages of `account` that teach the filter `judged` by where they are and what was done with
+/// them, and have not taught it yet, at most `most`. As spam: what is in Spam, among the newest
+/// `newest` there. As wanted, among the account's newest `newest` messages: one in the inbox or
+/// Archive that was replied to, forwarded or starred, or one read and archived from a
+/// conversation that is not muted. Never one whose body has not come, nor one the filter itself
+/// called junk; as spam, none from a sender since called Not Spam.
+pub async fn unlearned(
+    reads: &mut impl Reads,
+    account: &AccountId,
+    judged: Judged,
+    newest: u32,
+    most: u32,
+) -> Result<Vec<MessageId>, StoreError> {
+    let sql = match judged {
+        Judged::Spam => UNLEARNED_SPAM,
+        Judged::Ham => UNLEARNED_WANTED,
+    };
+    sqlx::query(sql)
+        .bind(account.as_str())
+        .bind(newest)
+        .bind(most)
+        .fetch_all(reads.connection())
+        .await?
+        .iter()
+        .map(|row| crate::message::message_id(&row.try_get::<Vec<u8>, _>("id")?))
+        .collect()
+}
+
+/// Keeps that the person said `judged` of the sender of `message`, as the latest word on them. A
+/// message that names no sender, or is not there, says nothing.
+pub async fn sender_judged(
+    write: &mut Write,
+    message: MessageId,
+    judged: Judged,
+) -> Result<(), StoreError> {
+    sqlx::query(SENDER_PUT)
+        .bind(codec::id_blob(message.as_uuid()))
+        .bind(judged.word())
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
+/// Whether the latest the person said of the sender at `address` is that their mail is not junk.
+pub async fn sender_spared(reads: &mut impl Reads, address: &str) -> Result<bool, StoreError> {
+    let said = sqlx::query(SENDER_VERDICT)
+        .bind(address.to_ascii_lowercase())
+        .fetch_optional(reads.connection())
+        .await?
+        .map(|row| row.try_get::<String, _>("verdict"))
+        .transpose()?;
+    Ok(said.as_deref() == Some(Judged::Ham.word()))
+}
+
+/// Keeps that the filter itself called `message` junk.
+pub async fn judged_here(write: &mut Write, message: MessageId) -> Result<(), StoreError> {
+    sqlx::query(JUDGED_PUT)
+        .bind(codec::id_blob(message.as_uuid()))
+        .execute(write.connection())
+        .await?;
+    Ok(())
+}
+
 /// Takes back what `message` taught `account`'s filter, when it was learned as `judged`: the
-/// words it was learned with are subtracted and it counts as not learned. `false` when it was not
-/// learned, or was learned the other way, which is then left as it is.
+/// words it was learned with are subtracted and it counts as not learned. What was said of its
+/// sender as `judged` is taken back with it. `false` when it was not learned, or was learned the
+/// other way, which is then left as it is.
 pub async fn forget(
     write: &mut Write,
     account: &AccountId,
@@ -111,6 +182,11 @@ pub async fn forget(
     judged: Judged,
 ) -> Result<bool, StoreError> {
     let blob = codec::id_blob(message.as_uuid());
+    sqlx::query(SENDER_FORGET)
+        .bind(&blob)
+        .bind(judged.word())
+        .execute(write.connection())
+        .await?;
     let held = sqlx::query(LEARNED_VERDICT)
         .bind(&blob)
         .fetch_optional(write.connection())

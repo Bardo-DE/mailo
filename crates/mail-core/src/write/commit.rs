@@ -108,6 +108,10 @@ async fn write_row(write: &mut Write, commit: &Commit, row: &Row) -> Result<bool
         } => junk::learn(write, account, *message, words, *judged)
             .await
             .map(|_| false),
+        Row::JunkSender { message, judged } => junk::sender_judged(write, *message, *judged)
+            .await
+            .map(|()| false),
+        Row::JunkJudged { message } => junk::judged_here(write, *message).await.map(|()| false),
         Row::JunkForgotten {
             account,
             message,

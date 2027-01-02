@@ -584,6 +584,9 @@ impl<'a> Fold<'a> {
             if !judged {
                 continue;
             }
+            // So that the filter never teaches itself from its own verdict.
+            self.rows
+                .push(mail_domain::Row::JunkJudged { message: *id });
             let op = match policy.treat {
                 Treat::Move => Op::Spam,
                 Treat::Mark => Op::Label(
@@ -1064,6 +1067,10 @@ mod tests {
         };
         let before = run(Order::BeforeRules);
         assert_eq!(before.junk, vec![id]);
+        assert_eq!(
+            before.commit.rows,
+            [mail_domain::Row::JunkJudged { message: id }]
+        );
         assert!(before.acted.is_empty(), "the rule never saw it");
         let after = run(Order::AfterRules);
         assert_eq!(after.junk, vec![id]);

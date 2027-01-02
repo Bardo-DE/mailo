@@ -122,6 +122,8 @@ First public release.
   and stepped through with Enter and ⌘G.
 - Rules and a junk filter that learns run in mailo, over new mail once its text is here; where the
   server has ManageSieve, rules and an away reply can be pushed to it.
+- The junk filter learns by itself from Spam and from mail you replied to, forwarded, starred or
+  read and archived, and a sender whose mail you call Not Spam stays out of Spam.
 - A rule can be started from a message (⋯ › Make a Rule…) or from a suggestion, says how many
   conversations it matches as it is written, and says in the list what it does.
 - `is:list` finds, and rules act on, mail that came through a mailing list (a `List-Id` or

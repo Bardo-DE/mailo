@@ -65,6 +65,7 @@ impl crate::mail::SyncOps<'_> {
         crate::attachment_words::read_later(mail);
         crate::list_mail::read_later(mail);
         crate::reread::read_later(mail);
+        crate::junk::learn_later(mail, due);
         Ok(ends)
     }
 }

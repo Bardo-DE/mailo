@@ -243,33 +243,49 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
     if matches!(act.op, Op::Restore | Op::RestoreFrom(_)) {
         acted = sent_to_sent(acted, view, on);
     }
-    let taught = taught_by(&act.op, &view.messages, junk_label(labels));
-    acted
-        .commit
-        .rows
-        .extend(taught.into_iter().flat_map(|(judged, messages)| {
-            messages.into_iter().map(move |message| Row::JunkTaught {
+    if let Some((judged, messages)) = taught_by(&act.op, &view.messages, junk_label(labels)) {
+        let own = own_of(on);
+        for message in messages {
+            acted.commit.rows.push(Row::JunkTaught {
                 account: message.account.clone(),
                 message: message.id,
                 words: crate::junk::words(message),
                 judged,
-            })
-        }));
+            });
+            // Junk often claims to be from the person it is sent to, so what is said of their
+            // own mail says nothing of the sender.
+            if message
+                .from
+                .as_ref()
+                .is_some_and(|from| !own.includes(&from.email))
+            {
+                acted.commit.rows.push(Row::JunkSender {
+                    message: message.id,
+                    judged,
+                });
+            }
+        }
+    }
     Ok(acted)
 }
 
-/// `acted`, which brings mail back to the inbox, with what the person wrote themselves going back
-/// to Sent instead. Trash and Spam take a conversation with its replies, which came from Sent;
-/// what is in Archive came from the inbox, and goes back there.
-fn sent_to_sent(mut acted: Acted, view: &ThreadView, on: &Account) -> Acted {
-    let own = Own::new(
+/// The addresses `on` sends as.
+fn own_of(on: &Account) -> Own {
+    Own::new(
         on.plan
             .identities
             .iter()
             .map(|identity| identity.from.email.clone())
             // An account address that is no address is not one mail was sent from.
             .chain(on.address.parse().ok()),
-    );
+    )
+}
+
+/// `acted`, which brings mail back to the inbox, with what the person wrote themselves going back
+/// to Sent instead. Trash and Spam take a conversation with its replies, which came from Sent;
+/// what is in Archive came from the inbox, and goes back there.
+fn sent_to_sent(mut acted: Acted, view: &ThreadView, on: &Account) -> Acted {
+    let own = own_of(on);
     let sent: Vec<MessageId> = view
         .messages
         .iter()
@@ -1219,8 +1235,9 @@ mod tests {
                 .commit
                 .rows
                 .iter()
-                .map(|row| match row {
-                    Row::JunkTaught { judged, words, .. } => (*judged, words.clone()),
+                .filter_map(|row| match row {
+                    Row::JunkTaught { judged, words, .. } => Some((*judged, words.clone())),
+                    Row::JunkSender { .. } => None,
                     other => panic!("{other:?}"),
                 })
                 .collect::<Vec<_>>()
@@ -1239,6 +1256,32 @@ mod tests {
         );
         assert_eq!(taught(Op::Label(junk, Membership::In), 0), []);
         assert_eq!(taught(Op::Archive, 0), []);
+    }
+
+    #[test]
+    fn spam_and_not_spam_say_it_of_the_sender_unless_the_sender_is_oneself() {
+        let accounts = accounts_with_server();
+        let said = |view: &ThreadView, op: Op| {
+            decide(&accounts, view, &[], op)
+                .unwrap()
+                .commit
+                .rows
+                .iter()
+                .filter_map(|row| match row {
+                    Row::JunkSender { message, judged } => Some((*message, *judged)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let theirs = within(view(1), MailboxRole::Spam);
+        let id = theirs.messages[0].id;
+        assert_eq!(said(&theirs, Op::Restore), [(id, Judged::Ham)]);
+        assert_eq!(said(&view(1), Op::Spam), [(id, Judged::Spam)]);
+        let mut mine = within(view(2), MailboxRole::Spam);
+        mine.messages[0].from = Some(mail_domain::Address::new(
+            "me@example.test".parse().unwrap(),
+        ));
+        assert_eq!(said(&mine, Op::Restore), []);
     }
 
     // -- taking back --------------------------------------------------------------------

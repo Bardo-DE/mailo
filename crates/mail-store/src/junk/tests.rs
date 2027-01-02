@@ -140,3 +140,30 @@ async fn counts_are_looked_up_for_more_words_than_one_statement_asks_about() {
     );
     assert_eq!(got.words[1199].0, "word1199");
 }
+
+#[tokio::test]
+async fn a_sender_is_spared_by_the_latest_word_on_them_and_taking_it_back_restores_the_one_before()
+{
+    let (_dir, store, ada) = ada().await;
+    let thread = mail_domain::ThreadId::generate();
+    let records = [
+        fixture::record(&ada, thread, 1),
+        fixture::record(&ada, thread, 2),
+    ];
+    fixture::put(&store, &records).await;
+    let m = [records[0].id, records[1].id];
+    let sender = records[0].from.clone().unwrap().email.as_str().to_owned();
+    let spared = async || {
+        let mut read = store.read().await.unwrap();
+        sender_spared(&mut read, &sender.to_uppercase())
+            .await
+            .unwrap()
+    };
+    assert!(!spared().await);
+    committed!(store, w => sender_judged(&mut w, m[0], Judged::Ham).await.unwrap());
+    assert!(spared().await);
+    committed!(store, w => sender_judged(&mut w, m[1], Judged::Spam).await.unwrap());
+    assert!(!spared().await);
+    committed!(store, w => forget(&mut w, &ada, m[1], Judged::Spam).await.unwrap());
+    assert!(spared().await, "the spam press was taken back");
+}

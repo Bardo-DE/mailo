@@ -42,6 +42,10 @@
 
 ## Search and rules
 
+- A junk filter of mailo's own. It learns from Spam and Not Spam, and by itself from what is in
+  Spam and from mail you replied to, forwarded, starred, or read and archived. It starts judging
+  new mail once it has seen 30 of each. Not Spam also spares that sender from then on, whatever
+  your server says of their mail.
 - Full-text search over the local store (SQLite FTS5), attachments' names and words included, plus
   server-side search where the protocol has it.
 - Rules that run in mailo. Where the server offers ManageSieve, rules can be pushed to it, and an
