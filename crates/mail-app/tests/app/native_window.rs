@@ -235,6 +235,7 @@ fn press_open_in_window(harness: &mut Harness) {
 async fn asked_for(store: &Store, subject: &str) -> Vec<Ask> {
     vec![Ask {
         thread: thread(store, subject).await.id,
+        place: None,
         title: subject.to_owned(),
     }]
 }

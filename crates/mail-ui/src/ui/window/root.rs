@@ -30,9 +30,9 @@ pub struct MessageOpen(pub ThreadId);
 /// The window as the UI kit opens it: the settings watched as the first window's root watches them,
 /// then [`MessageShell`].
 #[component]
-pub(super) fn MessageWindow(thread: ThreadId) -> Element {
+pub(super) fn MessageWindow(thread: ThreadId, place: Option<MailboxRole>) -> Element {
     mail_ui_kit::prefs::use_window_settings();
-    rsx! { MessageShell { thread } }
+    rsx! { MessageShell { thread, place } }
 }
 
 /// The window as a test drives it: [`MessageShell`] on the conversation its [`MessageOpen`]
@@ -42,9 +42,9 @@ pub fn message_root() -> Element {
     rsx! { MessageShell { thread } }
 }
 
-/// One conversation's reader, in a window of its own.
+/// One conversation's reader, in a window of its own, opened from the list of `place`.
 #[component]
-pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
+pub(in crate::ui) fn MessageShell(thread: ThreadId, place: Option<MailboxRole>) -> Element {
     // The provider icons, as the first window holds them.
     let loaded =
         try_consume_context::<mail_core::client::provider::icon::Loaded>().unwrap_or_default();
@@ -74,6 +74,7 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId) -> Element {
         keymap: try_consume_context::<mail_ui_kit::appearance::WindowDirs>()
             .map(|dirs| mail_ui_kit::keymap::load(&dirs.config))
             .unwrap_or_default(),
+        only_from: place,
         ..Shell::on(thread)
     });
     // Before the first frame, so a chip's name is there to be drawn, and as each is read again.

@@ -708,6 +708,8 @@ pub struct Shell {
     /// The one conversation a window of its own is on, which stays open in it: closing starts its
     /// reading over.
     pub only: Option<ThreadId>,
+    /// The place mail is filed to that [`Self::only`] was opened from.
+    pub only_from: Option<MailboxRole>,
     /// Whether the window has room for the list or the reader, not both.
     pub one_pane: bool,
     /// The conversation left by going back to the list from the reader where the two are not
@@ -899,6 +901,7 @@ impl Default for Shell {
             filter_row: crate::quick::Row::default(),
             reading: None,
             only: None,
+            only_from: None,
             single: Vec::new(),
             picked: Picked::none(),
             wanted: None,

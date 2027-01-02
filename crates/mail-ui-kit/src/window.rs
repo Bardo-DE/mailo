@@ -3,7 +3,7 @@
 //! context) and not theirs.
 
 use dioxus::prelude::*;
-use mail_domain::ThreadId;
+use mail_domain::{MailboxRole, ThreadId};
 use std::sync::Arc;
 use ui_blitz::WindowLife;
 use ui_components::prelude::Icon;
@@ -12,6 +12,8 @@ use ui_components::prelude::Icon;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub thread: ThreadId,
+    /// Where mail is filed to that it was opened from ([`crate::bin::filed_shown`]).
+    pub place: Option<MailboxRole>,
     /// The conversation's subject.
     pub title: String,
 }
@@ -33,9 +35,9 @@ impl std::fmt::Debug for Windows {
     }
 }
 
-/// Open `thread` in a window of its own, titled with its subject. A conversation the client no
+/// Open `thread`, listed in `place`, in a window of its own, titled with its subject. A conversation the client no
 /// longer has opens nothing, and so does a window given no [`Windows`].
-pub fn open_in_window(thread: ThreadId) {
+pub fn open_in_window(thread: ThreadId, place: Option<MailboxRole>) {
     let client = crate::live::client();
     let windows = try_consume_context::<Windows>();
     // The menu that asks closes as it picks, and takes its own tasks with it: the ask is the
@@ -46,6 +48,7 @@ pub fn open_in_window(thread: ThreadId) {
         };
         let ask = Ask {
             thread,
+            place,
             title: mail_domain::subject_or_none(&loaded.summary.subject).into_owned(),
         };
         if let Some(windows) = windows {

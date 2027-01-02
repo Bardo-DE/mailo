@@ -226,11 +226,12 @@ pub fn seen_in(place: Option<MailboxRole>, summary: &ThreadSummary) -> ThreadSum
     seen
 }
 
-/// `op` as it is meant for `on` where `place` is listed: bringing a conversation back brings what
-/// is there.
+/// `op` as it is meant for `on` where `place` is listed: bringing a conversation back, or moving it
+/// to a folder, takes what is there.
 pub fn meant_in(place: Option<MailboxRole>, on: On, op: Op) -> Op {
     match (op, on, place) {
         (Op::Restore, On::Conversation(_), Some(place)) => Op::RestoreFrom(place),
+        (Op::File(label), On::Conversation(_), Some(place)) => Op::FileFrom(place, label),
         (op, _, _) => op,
     }
 }

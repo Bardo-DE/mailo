@@ -47,6 +47,9 @@ impl Bin {
 /// The bin the window is showing: the Trash or Spam place, with no search over it. `None`
 /// anywhere else, including a search run from Trash, whose results are not Trash's.
 pub fn bin_shown(shell: &Shell) -> Option<Bin> {
+    if shell.only.is_some() {
+        return None;
+    }
     match filed_shown(shell)? {
         MailboxRole::Trash => Some(Bin::Trash),
         MailboxRole::Spam => Some(Bin::Spam),
@@ -55,8 +58,12 @@ pub fn bin_shown(shell: &Shell) -> Option<Bin> {
 }
 
 /// The place mail is filed to that the window is showing, Archive, Trash or Spam, with no search
-/// over it. What is offered there, and what Move to Inbox brings back, is what is in it.
+/// over it; for a conversation's own window, the one it was opened from. What is offered there,
+/// and what Move to Inbox brings back, is what is in it.
 pub fn filed_shown(shell: &Shell) -> Option<MailboxRole> {
+    if shell.only.is_some() {
+        return shell.only_from;
+    }
     if shell.replaces_place() {
         return None;
     }

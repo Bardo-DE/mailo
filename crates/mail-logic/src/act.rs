@@ -223,7 +223,7 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
     // place of the stored capabilities would change nothing on the server, and the conversation
     // would come back on the next full sync.
     let caps = caps_here(accounts, &account, now);
-    if let Op::File(label) | Op::Copy(label) = &act.op
+    if let Op::File(label) | Op::FileFrom(_, label) | Op::Copy(label) = &act.op
         && Filing::of(&on.plan.incoming, &caps) == Filing::Folders
         && labels
             .iter()
@@ -291,25 +291,22 @@ fn admits(view: &ThreadView, act: &Act, labels: &[Label]) -> Result<(), Refused>
             Err(Refused::NotOffered(kind))
         }
     };
+    let leaves = |places: &[MailboxRole]| places.iter().any(|place| mailboxes.contains(*place));
     match &act.op {
         Op::Archive => moves(OpKind::Archive, Whereabouts::Archive),
-        // One message of an archived conversation in Trash leaves the rest to be thrown away too.
-        Op::Trash if here == Whereabouts::Trash && mailboxes.contains(MailboxRole::Archive) => {
+        // What of it is elsewhere still goes, whichever place counts as where it is: Archive lists
+        // what it holds of a conversation that has one message in Trash.
+        Op::Trash if leaves(&[MailboxRole::Archive, MailboxRole::Spam]) => Ok(()),
+        Op::Trash => moves(OpKind::Trash, Whereabouts::Trash),
+        Op::Spam if leaves(&[MailboxRole::Archive]) => Ok(()),
+        Op::Spam => moves(OpKind::Spam, Whereabouts::Spam),
+        Op::RestoreFrom(role @ (MailboxRole::Archive | MailboxRole::Trash | MailboxRole::Spam))
+            if mailboxes.contains(*role) =>
+        {
             Ok(())
         }
-        Op::Trash => moves(OpKind::Trash, Whereabouts::Trash),
-        Op::Spam => moves(OpKind::Spam, Whereabouts::Spam),
-        Op::Restore => moves(OpKind::Restore, Whereabouts::Inbox),
-        Op::RestoreFrom(role) => match role {
-            MailboxRole::Archive | MailboxRole::Trash | MailboxRole::Spam
-                if mailboxes.contains(*role) =>
-            {
-                Ok(())
-            }
-            _ if here == Whereabouts::Inbox => Err(Refused::Already),
-            _ => Err(Refused::NotOffered(OpKind::Restore)),
-        },
-        Op::Label(label, _) | Op::File(label) | Op::Copy(label) => labels
+        Op::Restore | Op::RestoreFrom(_) => moves(OpKind::Restore, Whereabouts::Inbox),
+        Op::Label(label, _) | Op::File(label) | Op::FileFrom(_, label) | Op::Copy(label) => labels
             .iter()
             .any(|known| known.id == *label)
             .then_some(())
@@ -437,7 +434,13 @@ fn taught_by<'a>(
 ) -> Option<(Judged, Vec<&'a Message>)> {
     let picked: Vec<&Message> = match op {
         Op::Spam => return Some((Judged::Spam, messages.iter().collect())),
-        Op::Restore | Op::RestoreFrom(MailboxRole::Spam) => messages
+        // Brought back from another place that holds some of it, what is in Spam stays there.
+        Op::RestoreFrom(role)
+            if *role != MailboxRole::Spam && messages.iter().any(|m| m.mailbox == *role) =>
+        {
+            return None;
+        }
+        Op::Restore | Op::RestoreFrom(_) => messages
             .iter()
             .filter(|m| m.mailbox == MailboxRole::Spam)
             .collect(),
@@ -837,6 +840,50 @@ mod tests {
                 why,
                 "{op:?} in {role:?}"
             );
+        }
+    }
+
+    /// Whatever a place's list offers for a conversation in two places is done when pressed there.
+    #[test]
+    fn what_a_list_offers_is_admitted() {
+        use crate::conversation::{meant_in, seen_in};
+        use MailboxRole::{Archive, Inbox, Spam, Trash};
+        let accounts = accounts_with_server();
+        for roles in [
+            [Archive, Trash],
+            [Archive, Spam],
+            [Inbox, Trash],
+            [Inbox, Spam],
+            [Trash, Spam],
+        ] {
+            let mut view = view(1);
+            let mut second = message(2, "a@example.test", "hello", "cheap pills");
+            second.thread = view.thread.summary.id;
+            view.thread.messages.push(second.id);
+            view.messages.push(second);
+            let placed = view.messages.iter().zip(roles);
+            let changes = placed.map(|(m, role)| Change::MessageMailbox(m.id, role));
+            let patch = Patch {
+                id: mail_domain::ChangeId::generate(),
+                changes: changes.collect(),
+            };
+            view.apply(&patch);
+            assert!(
+                roles
+                    .iter()
+                    .all(|r| view.thread.summary.mailboxes.contains(*r))
+            );
+            let on = mail_domain::On::Conversation(view.thread.summary.id);
+            for place in roles {
+                let seen = seen_in(Some(place), &view.thread.summary);
+                for op in [Op::Archive, Op::Trash, Op::Spam, Op::Restore] {
+                    if offers(&seen, op.kind()) {
+                        let op = meant_in(Some(place), on, op);
+                        let done = decide(&accounts, &view, &[], op.clone());
+                        assert!(done.is_ok(), "{op:?} on {roles:?} in the list of {place:?}");
+                    }
+                }
+            }
         }
     }
 

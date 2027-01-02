@@ -110,8 +110,13 @@ pub enum Op {
     /// Out of Trash, Archive or Spam, back to Inbox.
     Restore,
     /// [`Op::Restore`] for what the conversation has in this one of the three: pressed where the
-    /// Archive is listed, it leaves in Trash what was deleted.
+    /// Archive is listed, it leaves in Trash what was deleted. [`Op::Restore`] itself once the
+    /// conversation has nothing there.
     RestoreFrom(MailboxRole),
+    /// [`Op::File`] for what the conversation has in this one place: pressed where Trash is
+    /// listed, it files what was deleted. [`Op::File`] itself once the conversation has nothing
+    /// there.
+    FileFrom(MailboxRole, LabelId),
     Spam,
     SetRead(ReadState),
     SetStar(Star),
@@ -463,12 +468,13 @@ impl Op {
             Op::Trash => move_into(&selected, MailboxRole::Trash),
             Op::Spam => move_into(&selected, MailboxRole::Spam),
             Op::Restore => restore(&selected),
-            Op::RestoreFrom(role) => restore(&placed_in(&selected, &[*role])),
+            Op::RestoreFrom(role) => restore(&from_place(&selected, *role)),
             Op::SetRead(state) => set_read(&selected, *state),
             Op::SetStar(star) => set_star(&selected, *star),
             Op::Flag(hue) => set_flag(&selected, *hue),
             Op::Label(label, membership) => set_label(&selected, *label, *membership),
             Op::File(label) => file_into(&selected, *label),
+            Op::FileFrom(role, label) => file_into(&from_place(&selected, *role), *label),
             Op::Copy(label) => set_label(&selected, *label, Membership::In),
             Op::Destroy => destroy(&selected),
             Op::SetSnooze(snooze) => {
@@ -588,8 +594,20 @@ impl Op {
                 }
             }
             Op::RestoreFrom(role) => {
-                if BROUGHT_BACK.contains(role) && summary.mailboxes.contains(*role) {
+                if !summary.mailboxes.contains(*role) {
+                    return Op::Restore.preview(summary);
+                }
+                if BROUGHT_BACK.contains(role) {
                     next.mailboxes = summary.mailboxes.without(*role).with(MailboxRole::Inbox);
+                }
+            }
+            Op::FileFrom(role, label) => {
+                if !summary.mailboxes.contains(*role) {
+                    return Op::File(*label).preview(summary);
+                }
+                next.mailboxes = summary.mailboxes.without(*role).with(MailboxRole::Archive);
+                if !next.labels.contains(label) {
+                    next.labels.push(*label);
                 }
             }
             Op::File(label) => {
@@ -697,7 +715,7 @@ impl Op {
             },
             // Where a message is filed decides both halves, so it follows archiving: nothing to
             // say to a server that has no notion of where a message is.
-            Op::File(label) => match caps.archive {
+            Op::File(label) | Op::FileFrom(_, label) => match caps.archive {
                 ArchiveMeans::LocalOnly => None,
                 ArchiveMeans::DropInbox | ArchiveMeans::MoveToFolder(_) => {
                     Some(RemoteIntent::File {
@@ -745,7 +763,7 @@ impl Op {
             Op::SetFollowUp(_) => OpKind::FollowUp,
             Op::Destroy => OpKind::Destroy,
             // Filing is archiving into a named place: the row leaves the inbox the same way.
-            Op::File(_) => OpKind::Archive,
+            Op::File(_) | Op::FileFrom(..) => OpKind::Archive,
             // Copying is labelling with a folder: the row stays, and gains a place.
             Op::Copy(_) => OpKind::AddLabel,
         }
@@ -845,6 +863,16 @@ const FILED_TOGETHER: [&[MailboxRole]; 3] = [
     &[MailboxRole::Trash],
     &[MailboxRole::Spam],
 ];
+
+/// Those of `selected` in `role`, or all of them when none is.
+fn from_place<'a>(selected: &[&'a Message], role: MailboxRole) -> Vec<&'a Message> {
+    let there = placed_in(selected, &[role]);
+    if there.is_empty() {
+        selected.to_vec()
+    } else {
+        there
+    }
+}
 
 /// Those of `selected` that are in one of `roles`.
 fn placed_in<'a>(selected: &[&'a Message], roles: &[MailboxRole]) -> Vec<&'a Message> {

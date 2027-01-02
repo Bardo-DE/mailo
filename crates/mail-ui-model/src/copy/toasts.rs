@@ -204,7 +204,7 @@ pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String
         }
         Op::SetFollowUp(FollowUp::Returned { .. }) => "No reply yet".to_owned(),
         Op::SetFollowUp(FollowUp::Inactive) => "Reminder cleared".to_owned(),
-        Op::File(_) => "Moved to folder".to_owned(),
+        Op::File(_) | Op::FileFrom(..) => "Moved to folder".to_owned(),
         Op::Copy(_) => "Copied to folder".to_owned(),
         Op::Destroy => "Deleted forever".to_owned(),
     }

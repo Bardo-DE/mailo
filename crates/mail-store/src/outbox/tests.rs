@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use mail_domain::{
-    BlobHash, Change, ChangeId, DeliveryReport, DraftId, IdentityId, IsDefault, MailboxRef,
-    MessageId, Missed, ReadState, RemoteRef, Retry, Star, ThreadId, UndoId,
+    BlobHash, Change, ChangeId, DeliveryReport, DraftId, FollowUp, IdentityId, IsDefault,
+    MailboxRef, MessageId, Missed, ReadState, RemoteRef, Retry, Star, ThreadId, UndoId,
 };
 use mail_logic::dispatch::{Dispatch, Place};
 use mail_logic::outbox::Waits;
@@ -567,6 +567,38 @@ async fn a_refusal_for_good_puts_back_the_undo_and_drops_the_entry() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// An archive refused brings back the reminder it ended, its undo refused ends it again, and
+/// neither touches one the person set since.
+#[tokio::test]
+async fn a_refusal_puts_back_a_reminder_but_not_over_one_set_since() {
+    let (_dir, store, ada, _identity) = setup().await;
+    let (thread, messages) = thread_of(&store, &ada, 1, 1).await;
+    let (set, due) = (at(1_000), at(5_000));
+    let returned = FollowUp::Returned { at: due, set };
+    let newer = FollowUp::Until {
+        at: at(9_000),
+        set: due,
+    };
+    for (held, before, after) in [
+        (FollowUp::Inactive, returned, returned),
+        (returned, FollowUp::Inactive, FollowUp::Inactive),
+        (newer, returned, newer),
+        (newer, FollowUp::Inactive, newer),
+    ] {
+        committed!(store, w => thread::set_follow_up(&mut w, thread, held).await.unwrap());
+        let undo = vec![Change::ThreadFollowUp(thread, before)];
+        let id = queue_read(&store, &ada, &messages, undo, None, 1_000).await;
+        let refused = Settle::Failed {
+            reason: "refused".to_owned(),
+            retry: Retry::Fatal,
+        };
+        settle_as(&store, id, refused, 2_000).await;
+        let mut read = store.read().await.unwrap();
+        let row = thread::get(&mut read, thread).await.unwrap().unwrap();
+        assert_eq!(row.follow_up, after, "{held:?}, put back to {before:?}");
+    }
 }
 
 #[tokio::test]

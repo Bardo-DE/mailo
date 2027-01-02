@@ -26,7 +26,7 @@ pub(super) struct Onward {
 pub(super) fn files(op: &Op) -> bool {
     matches!(
         op,
-        Op::Archive | Op::Trash | Op::Spam | Op::File(_) | Op::Destroy
+        Op::Archive | Op::Trash | Op::Spam | Op::File(_) | Op::FileFrom(..) | Op::Destroy
     )
 }
 

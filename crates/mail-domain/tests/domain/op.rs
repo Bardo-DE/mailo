@@ -802,6 +802,26 @@ fn filing_takes_what_is_in_the_inbox_or_archive_first() {
     }
 }
 
+/// Filed from the list of Trash, a conversation's deleted message goes, and its inbox stays.
+#[test]
+fn filing_from_a_place_takes_what_is_there() {
+    let messages = mixed_thread();
+    let thread = thread_of(&messages, Snooze::Inactive, Pin::Unpinned, Mute::Unmuted);
+    let target = Target::Threads(vec![THREAD]);
+    for (place, filed) in [
+        (MailboxRole::Trash, vec![mid(3)]),
+        (MailboxRole::Spam, vec![mid(1), mid(2)]),
+    ] {
+        let applied =
+            Op::FileFrom(place, LABEL_C).apply(&target, &thread, &messages, &server_caps(), now());
+        let want = Some(RemoteIntent::File {
+            messages: filed,
+            label: LABEL_C,
+        });
+        assert_eq!(applied.remote, want, "from {place:?}");
+    }
+}
+
 /// Archiving answers a reminder that came back, and undoing brings it back; one still waiting is
 /// left to wait.
 #[test]
@@ -1163,6 +1183,8 @@ fn arb_op() -> impl Strategy<Value = Op> {
         Just(Op::RestoreFrom(MailboxRole::Archive)),
         Just(Op::RestoreFrom(MailboxRole::Trash)),
         Just(Op::RestoreFrom(MailboxRole::Sent)),
+        arb_label().prop_map(|label| Op::FileFrom(MailboxRole::Trash, label)),
+        arb_label().prop_map(|label| Op::FileFrom(MailboxRole::Archive, label)),
         Just(Op::Spam),
         arb_read().prop_map(Op::SetRead),
         arb_star().prop_map(Op::SetStar),

@@ -98,7 +98,7 @@ fn ViewMenu(
             on_pick: move |key: String| {
                 on_close.call(());
                 if key == mail_ui_kit::window::OPEN_KEY {
-                    mail_ui_kit::window::open_in_window(thread);
+                    mail_ui_kit::window::open_in_window(thread, mail_ui_kit::bin::filed_shown(&shell.peek()));
                 } else if let Some(mode) = MODES.iter().find(|mode| mode.slug() == key) {
                     shell.write().peek = *mode;
                 }

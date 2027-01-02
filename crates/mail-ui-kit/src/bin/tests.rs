@@ -64,6 +64,19 @@ fn archive_trash_and_spam_are_where_mail_is_filed_and_only_without_a_search() {
     }
 }
 
+/// A conversation's own window goes by the list it was opened from, and has no bin to empty.
+#[test]
+fn a_window_of_its_own_is_where_it_was_opened_from() {
+    for place in [None, Some(MailboxRole::Archive), Some(MailboxRole::Trash)] {
+        let shell = Shell {
+            only_from: place,
+            ..Shell::on(ThreadId::generate())
+        };
+        assert_eq!(filed_shown(&shell), place);
+        assert_eq!(bin_shown(&shell), None);
+    }
+}
+
 #[test]
 fn a_row_offers_delete_forever_only_with_mail_in_the_bin_shown() {
     // (bin shown, where the conversation's mail is, offered)

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use jiff::Timestamp;
 use mail_domain::{
     Change, FollowUp, Hue, LabelId, MailboxRole, Membership, MessageId, OutboxId, Patch, ProtoOp,
-    ReadState, ReplyMark, Retry, Star, UndoId,
+    ReadState, ReplyMark, Retry, Star, ThreadId, UndoId,
 };
 
 use super::{Entry, get, touch};
@@ -427,16 +427,26 @@ async fn put_back_thread(write: &mut Write, change: Change) -> Result<(), StoreE
         Change::ThreadSnooze(id, snooze) => thread::set_snooze(write, id, snooze).await,
         Change::ThreadPin(id, pin) => thread::set_pin(write, id, pin).await,
         Change::ThreadMute(id, mute) => thread::set_mute(write, id, mute).await,
-        // Only archiving has the server told and a reminder ended; one set since is kept.
-        Change::ThreadFollowUp(id, follow_up) => match thread::get(write, id).await? {
-            Some(row) if row.follow_up == FollowUp::Inactive => {
-                thread::set_follow_up(write, id, follow_up).await
+        // Of what the server is told, archiving ends a reminder that came back, and its undo
+        // brings that one back: either is taken back, and one the person set since is kept.
+        Change::ThreadFollowUp(id, before) => match (before, held_reminder(write, id).await?) {
+            (FollowUp::Inactive, Some(FollowUp::Returned { .. }))
+            | (FollowUp::Until { .. } | FollowUp::Returned { .. }, Some(FollowUp::Inactive)) => {
+                thread::set_follow_up(write, id, before).await
             }
             _ => Ok(()),
         },
         _ => Ok(()),
     };
     passed_over(done)
+}
+
+/// The reminder the conversation has now; `None` when it is gone.
+async fn held_reminder(
+    reads: &mut impl Reads,
+    id: ThreadId,
+) -> Result<Option<FollowUp>, StoreError> {
+    Ok(thread::get(reads, id).await?.map(|row| row.follow_up))
 }
 
 async fn put_back_folder(write: &mut Write, change: Change) -> Result<(), StoreError> {

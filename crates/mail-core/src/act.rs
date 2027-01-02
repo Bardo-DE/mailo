@@ -95,21 +95,22 @@ pub async fn take_back_in(write: &mut Write, entry: &Undo) -> Result<(), CoreErr
     Ok(())
 }
 
-/// `entry` without the reminder it would put back, where another was set since: archiving ends one
-/// that came back ([`Op::Archive`]), and the person's next is not to be lost to taking that back.
+/// `entry` without the reminder it would put back, where another was set since it ended one:
+/// archiving ends one that came back ([`Op::Archive`]), and the person's next is not to be lost to
+/// taking that back.
 async fn keeping_reminder(reads: &mut impl Reads, entry: &Undo) -> Result<Undo, StoreError> {
     let mut entry = entry.clone();
-    let left = entry
+    let ended = entry
         .forward
         .changes
         .iter()
         .find_map(|change| match change {
-            Change::ThreadFollowUp(thread, left) => Some((*thread, *left)),
+            Change::ThreadFollowUp(thread, FollowUp::Inactive) => Some(*thread),
             _ => None,
         });
-    if let Some((thread, left)) = left
+    if let Some(thread) = ended
         && let Some(held) = crate::read::summary(reads, thread).await?
-        && held.follow_up != left
+        && held.follow_up != FollowUp::Inactive
     {
         let reminder = |change: &Change| matches!(change, Change::ThreadFollowUp(..));
         entry.inverse.changes.retain(|change| !reminder(change));

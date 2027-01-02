@@ -75,7 +75,10 @@ fn open_window(ask: Ask) {
     match ui_blitz::open_window_with(
         spec,
         root::MessageWindow,
-        root::MessageWindowProps { thread: ask.thread },
+        root::MessageWindowProps {
+            thread: ask.thread,
+            place: ask.place,
+        },
     ) {
         Some(handle) => {
             opened.0.borrow_mut().insert(ask.thread, handle);

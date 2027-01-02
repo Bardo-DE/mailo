@@ -1586,6 +1586,11 @@ fixtures! {
         target: Target::Threads(vec![ThreadId::from_uuid(uuid(6))]),
         op: Op::RestoreFrom(MailboxRole::Archive),
     }],
+    // Into a folder from one place alone.
+    "actions_file_from.json" => Vec<Action> = vec![Action {
+        target: Target::Threads(vec![ThreadId::from_uuid(uuid(6))]),
+        op: Op::FileFrom(MailboxRole::Trash, LabelId::from_uuid(uuid(3))),
+    }],
     "proto_ops_copy.json" => Vec<ProtoOp> = vec![ProtoOp::Copy {
         remotes: vec![
             imap_ref(),

@@ -315,6 +315,22 @@ async fn undoing_an_archive_keeps_a_reminder_set_since() {
     }
 }
 
+/// Undoing a reminder stops it, though it came back meanwhile.
+#[tokio::test]
+async fn undoing_a_reminder_stops_it_once_it_has_come_back() {
+    let (_dir, store) = store().await;
+    let t = thread(1);
+    put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
+    let on = mail_domain::On::Conversation(t);
+    let delete = mail_logic::erase::Delete::ToTrash;
+    let undo = crate::act::perform(&store, on, remind(day(1), day(0)), delete, day(0))
+        .await
+        .unwrap();
+    sweep(&store, day(1)).await.unwrap();
+    crate::act::take_back(&store, &undo).await.unwrap();
+    assert_eq!(state(&store, t).await, FollowUp::Inactive);
+}
+
 /// A draft queued to leave, as `crate::compose` leaves it.
 async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
     let draft = mail_store::in_write!(store, |write| crate::compose::draft_new(

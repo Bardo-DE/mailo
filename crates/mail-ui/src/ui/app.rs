@@ -808,7 +808,10 @@ fn Opened(boot: Booted) -> Element {
         if intent == Some(Intent::OpenInWindow) {
             let open = shell.read().opened();
             if let Some(open) = open {
-                mail_ui_kit::window::open_in_window(open);
+                mail_ui_kit::window::open_in_window(
+                    open,
+                    mail_ui_kit::bin::filed_shown(&shell.peek()),
+                );
             }
             return;
         }
