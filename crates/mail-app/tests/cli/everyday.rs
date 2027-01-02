@@ -49,7 +49,9 @@ impl Terminal {
         let now = Timestamp::from_second(1_700_000_100).unwrap();
         let mail = crate::cli_mail::mail_at(&self.store, now)
             .with_config(Some(self.dir.path().to_owned()));
-        mail_app::cli::run(&mail, &command).await
+        // On the heap: a test runs dozens, and unoptimised each would have its own room on the
+        // stack.
+        Box::pin(mail_app::cli::run(&mail, &command)).await
     }
 
     async fn says(&self, line: &str) -> String {

@@ -61,7 +61,7 @@ fn keep(label: &Label, hue: Option<Hue>) {
 }
 
 /// The editor for `label`, hung from `anchor`. `on_change` hears each colour kept. The name is
-/// kept by Return or by leaving for somewhere else; Escape leaves it as it was.
+/// kept by Return, as a folder's is; Escape or a click outside leaves it as it was.
 #[component]
 pub(super) fn LabelEditor(
     label: Label,
@@ -83,14 +83,13 @@ pub(super) fn LabelEditor(
             on_close.call(());
         }
     };
-    let keep_on_leaving = keep_name.clone();
     rsx! {
         Popover {
             anchor: anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
             arrow: false,
-            onclose: move |()| keep_on_leaving(),
+            onclose: move |()| on_close.call(()),
             div {
                 class: css::label_editor,
                 "data-label-editor": "",

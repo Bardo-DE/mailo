@@ -230,6 +230,40 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
     });
 }
 
+/// Edit Label… has the label's name, selected: Escape leaves it, Return keeps what was typed.
+#[test]
+fn a_label_is_renamed_where_its_colour_is_picked() {
+    crate::lane(async move {
+        let mut window = Window::open(async |store| {
+            seed::label(store, &account(), "Travel").await;
+        })
+        .await;
+        let row = |name: &str| format!(".ds-row[data-place=\"{name}\"]");
+        let field = format!(
+            "[data-label-editor] input[aria-label=\"{}\"]",
+            copy::fields::NAME
+        );
+        let begin = |window: &mut Window| {
+            right_click(window, &row("Travel"));
+            menu_item(&mut window.harness, copy::menus::EDIT_LABEL);
+            window.until("the name has the keyboard, selected", |h| {
+                h.is_focused(&field) && h.selected_text(&field).as_deref() == Some("Travel")
+            });
+        };
+        begin(&mut window);
+        window.type_text("Trips");
+        window.press(&[], Key::Escape, 1);
+        window.until("Escape closes it", |h| h.count(&field) == 0);
+        assert_eq!(window.harness.count(&row("Travel")), 1);
+
+        begin(&mut window);
+        window.type_text("Trips\n");
+        window.until("the row has the new name", |h| {
+            h.count(&field) == 0 && h.count(&row("Trips")) == 1 && h.count(&row("Travel")) == 0
+        });
+    });
+}
+
 /// The sidebar's head, which names the Space on screen.
 const SPACE_HEAD: &str = ".side .ds-space-head";
 
