@@ -104,7 +104,7 @@ impl Sorting {
                 if asleep(held, now).is_some() {
                     steps.push((all, Op::SetSnooze(Snooze::Inactive)));
                 }
-                if !in_inbox && !put_aside {
+                if !in_inbox {
                     let archived = placed
                         .iter()
                         .filter(|(_, place)| *place == MailboxRole::Archive);

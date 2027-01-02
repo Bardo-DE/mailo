@@ -283,10 +283,10 @@ fn admits(view: &ThreadView, act: &Act, labels: &[Label]) -> Result<(), Refused>
             mailboxes,
             ..view.thread.summary.clone()
         };
-        if here == there {
-            Err(Refused::Already)
-        } else if offers(&summary, kind) {
+        if offers(&summary, kind) {
             Ok(())
+        } else if here == there {
+            Err(Refused::Already)
         } else {
             Err(Refused::NotOffered(kind))
         }

@@ -527,7 +527,8 @@ async fn a_conversation_in_several_places_keeps_the_rest_where_it_is() {
         assert_eq!(asleep["conversations"][0]["done"], false, "{asleep}");
         let asked = json!({ "conversations": all, "action": "move_to_inbox" });
         let back = assistant.does("sort_mail", asked).await;
-        assert_eq!(back["conversations"][0]["done"], other == Sent, "{back}");
+        assert_eq!(back["conversations"][0]["done"], true, "{back}");
+        assert_eq!(places(&assistant.store, &held).await, was, "{other:?}");
     }
 }
 

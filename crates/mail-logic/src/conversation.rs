@@ -53,7 +53,8 @@ pub fn mute_for_all(summaries: &[ThreadSummary]) -> Mute {
 /// 4. **Elsewhere**: only Sent or Drafts, the person's own mail that was never filed.
 ///
 /// The Archive place lists by the same rule ([`crate::mailbox_filter::for_role`]), so what it lists is
-/// always offered Move to Inbox and never Archive.
+/// always offered Move to Inbox and never Archive, but for one a reminder has brought back to the
+/// top of the inbox, which Archive clears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Whereabouts {
     Inbox,
@@ -195,10 +196,21 @@ pub fn turns_off(kind: OpKind, summary: &ThreadSummary, now: Timestamp) -> Optio
     }
 }
 
+/// Whether a reminder nobody answered has put the conversation at the top of the inbox with none
+/// of its mail there ([`crate::follow_up`]): archiving it is how it is cleared.
+fn brought_back(summary: &ThreadSummary) -> bool {
+    matches!(summary.follow_up, FollowUp::Returned { .. })
+        && summary.mailboxes.contains(MailboxRole::Sent)
+        && matches!(
+            Whereabouts::of(summary.mailboxes),
+            Whereabouts::Archive | Whereabouts::Elsewhere
+        )
+}
+
 /// What a row offers for a thread, in its menu, the reader's ⋯ and the keyboard.
 ///
 /// Derived from where the thread is ([`Whereabouts`]) and its state, one side of each pair:
-/// Archive in the inbox, Move to Inbox out of Archive or Trash, Not Spam out of Spam (both
+/// Archive in the inbox, and where a reminder has brought it back to the top of it, Move to Inbox out of Archive or Trash, Not Spam out of Spam (both
 /// [`OpKind::Restore`]), Trash anywhere but Trash, Spam anywhere but Spam or the person's own
 /// mail, and read and star as the conversation needs them. Pin, mute, snooze, the follow-up, a
 /// label and a forward are always offered; [`says`] names which way the first four go. Returns
@@ -208,6 +220,7 @@ pub fn allowed_actions(summary: &ThreadSummary) -> Vec<OpKind> {
     let here = Whereabouts::of(summary.mailboxes);
     let mut out = Vec::new();
     match here {
+        _ if brought_back(summary) => out.push(OpKind::Archive),
         Whereabouts::Inbox => out.push(OpKind::Archive),
         Whereabouts::Archive | Whereabouts::Trash | Whereabouts::Spam => out.push(OpKind::Restore),
         Whereabouts::Elsewhere => {}
@@ -815,7 +828,15 @@ mod tests {
                     .copied()
                     .filter(|say| removal.contains(say))
                     .collect();
-                assert_eq!(removed, *sides, "{place}, {state}");
+                // A reminder that came back shows it in the inbox, for the reply in Sent.
+                let brought_back =
+                    roles.contains(&Sent) && matches!(thread.follow_up, FollowUp::Returned { .. });
+                let mut sides = sides.to_vec();
+                if brought_back {
+                    sides.retain(|say| *say != Say::MoveToInbox);
+                    sides.insert(0, Say::Archive);
+                }
+                assert_eq!(removed, sides, "{place}, {state}");
                 let kept: Vec<Say> = said
                     .iter()
                     .copied()

@@ -265,6 +265,27 @@ async fn a_returned_conversation_leaves_the_top_when_archived_or_snoozed() {
     assert_eq!(state(&store, t).await, FollowUp::Inactive, "answered");
 }
 
+/// A conversation archived while its reminder waited, and one that is only a message sent, come back
+/// to the top of the inbox with no mail of theirs in it. Archiving clears each.
+#[tokio::test]
+async fn what_a_reminder_brought_back_is_cleared_by_archiving() {
+    for first in [MailboxRole::Inbox, MailboxRole::Sent] {
+        let (_dir, store) = store().await;
+        let t = thread(1);
+        put(&store, message(2, t, ME, day(0), first)).await;
+        put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
+        remind_on(&store, t, remind(day(1), day(0)), day(0)).await;
+        if first == MailboxRole::Inbox {
+            remind_on(&store, t, Op::Archive, day(0)).await;
+        }
+        sweep(&store, day(1)).await.unwrap();
+        assert_eq!(returned_at(&store, day(1)).await.len(), 1, "{first:?}");
+        remind_on(&store, t, Op::Archive, day(1)).await;
+        assert_eq!(returned_at(&store, day(1)).await.len(), 0, "{first:?}");
+        assert_eq!(state(&store, t).await, FollowUp::Inactive, "{first:?}");
+    }
+}
+
 /// A draft queued to leave, as `crate::compose` leaves it.
 async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
     let draft = mail_store::in_write!(store, |write| crate::compose::draft_new(

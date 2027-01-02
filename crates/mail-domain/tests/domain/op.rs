@@ -792,6 +792,13 @@ fn archiving_answers_a_reminder_that_came_back() {
         };
         assert_eq!(reminder(&applied.forward.changes), left, "{had:?}");
         assert_eq!(reminder(&applied.inverse.changes), left.map(|_| had));
+
+        // Of two messages in the inbox one is archived: the conversation is still there.
+        let mut both = messages.clone();
+        both[1].mailbox = MailboxRole::Inbox;
+        let one = Target::Messages(vec![mid(1)]);
+        let applied = Op::Archive.apply(&one, &thread, &both, &server_caps(), now());
+        assert_eq!(reminder(&applied.forward.changes), None, "{had:?}");
     }
 }
 

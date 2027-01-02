@@ -447,7 +447,11 @@ impl Op {
             Op::Archive => {
                 let (mut forward, mut inverse) = archive(&selected);
                 let prior = thread.summary.follow_up;
-                if !forward.is_empty() && prior != answered(prior) {
+                let stays = messages
+                    .iter()
+                    .filter(|m| m.mailbox == MailboxRole::Inbox)
+                    .any(|m| !selected.iter().any(|gone| gone.id == m.id));
+                if !selected.is_empty() && !stays && prior != answered(prior) {
                     forward.push(Change::ThreadFollowUp(id, answered(prior)));
                     inverse.push(Change::ThreadFollowUp(id, prior));
                 }
@@ -564,8 +568,8 @@ impl Op {
                         .mailboxes
                         .without(MailboxRole::Inbox)
                         .with(MailboxRole::Archive);
-                    next.follow_up = answered(summary.follow_up);
                 }
+                next.follow_up = answered(summary.follow_up);
             }
             Op::Trash => next.mailboxes = filed(MailboxRole::Trash),
             Op::Spam => next.mailboxes = filed(MailboxRole::Spam),
@@ -795,7 +799,7 @@ fn move_into(selected: &[&Message], role: MailboxRole) -> (Vec<Change>, Vec<Chan
     (forward, inverse)
 }
 
-/// The reminder `prior` is once its conversation is archived: one that came back with no reply is
+/// The reminder `prior` is once nothing of its conversation is left in the inbox: one that came back with no reply is
 /// answered, or it would stay at the top of the inbox for the reply still in Sent. One still
 /// waiting waits on.
 fn answered(prior: FollowUp) -> FollowUp {
