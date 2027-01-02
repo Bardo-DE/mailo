@@ -1622,9 +1622,11 @@ async fn merged_into_a(store: &Store, at_one: SocketAddr, at_other: SocketAddr) 
 /// `b` is still on its server and, here, a card again.
 async fn assert_b_is_back(other: &Shared, store: &Store, at_other: SocketAddr) {
     synced(&dav(at_other, ada()), store, at_other).await;
-    let server = other.lock().unwrap();
-    assert!(server.deletes.is_empty(), "{:?}", server.deletes);
-    assert!(server.cards.contains_key(&format!("{BOOK}b.vcf")));
+    {
+        let server = other.lock().unwrap();
+        assert!(server.deletes.is_empty(), "{:?}", server.deletes);
+        assert!(server.cards.contains_key(&format!("{BOOK}b.vcf")));
+    }
     let id = at(at_other, "b");
     let held = in_read!(store, |read| contact::card(&mut read, &id).await.unwrap());
     assert!(held.is_some(), "the card did not come back");
