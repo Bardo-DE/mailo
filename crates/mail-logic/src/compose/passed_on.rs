@@ -1,9 +1,11 @@
 //! The HTML a forward passes on, made from the message's own.
 
 use crate::reader::{SanitizePolicy, escape_html, sanitize};
+use email_sanitize::Sanitized;
 
 /// The HTML that goes under what is written when a message is forwarded: its `header` lines,
-/// then `html`, the message's own, sanitised as mail going out ([`SanitizePolicy::PASSED_ON`]).
+/// then `html`, the message's own, sanitised as mail going out ([`SanitizePolicy::PASSED_ON`])
+/// with its style sheets written onto its elements, so that none reaches what is written above.
 /// A fragment with its lines ended by line feeds, which `cid:` references name bare.
 ///
 /// `None` when nothing of `html` is left to show, or it is past the sanitizer's limits: the
@@ -14,6 +16,7 @@ pub fn passed_on(header: &[String], html: &str) -> Option<String> {
     if safe.as_str().trim().is_empty() {
         return None;
     }
+    let safe = styled_in_place(&safe)?;
     let head: Vec<String> = header.iter().map(|line| escape_html(line)).collect();
     // The sanitizer writes the style for the inside of a quoted attribute.
     let opened = match safe.body_style() {
@@ -26,6 +29,26 @@ pub fn passed_on(header: &[String], html: &str) -> Option<String> {
         safe.as_str()
     );
     Some(bare_cids(&passed.replace('\r', "")))
+}
+
+/// `safe` with its style sheets written onto the elements they style, and no sheet left. Rules that
+/// no element can carry, as those for a narrow window, are lost. Sanitised again, since what wrote
+/// it is another parser. `None` when a sheet would stay or cannot be read.
+fn styled_in_place(safe: &Sanitized) -> Option<Sanitized> {
+    let inliner = css_inline::CssInliner::options()
+        .style_tags(css_inline::TagHandling::Inline)
+        .link_tags(css_inline::TagHandling::Remove)
+        .keep_uninlined_css(css_inline::KeepUninlinedCss::None)
+        .build();
+    let page = format!(
+        "<html><body style=\"{}\">{}</body></html>",
+        safe.body_style().unwrap_or_default(), // no style of the page's own
+        safe.as_str()
+    );
+    // CSS it cannot read, or a page past the limits: the message is passed on as text.
+    let inlined = inliner.inline(&page).ok()?;
+    let safe = sanitize(&inlined, SanitizePolicy::PASSED_ON).ok()?;
+    (!safe.as_str().contains("<style")).then_some(safe)
 }
 
 /// `html` with `cid:<id>`, as some senders write it, naming `cid:id`: the spelling a message's
@@ -98,6 +121,21 @@ mod tests {
             assert!(!out.contains(gone), "{gone:?} in {out}");
         }
         assert_eq!(passed_on(&header, "<script>alert(1)</script>"), None);
+    }
+
+    #[test]
+    fn its_styles_stay_on_its_own_elements_and_reach_nothing_else() {
+        let html = "<html><head><style>div{display:none} .b{color:#102030;padding:4px}\
+                    @media (max-width:600px){div{color:red}}</style>\
+                    <style media=\"print\">p{color:green}</style>\
+                    <style data-css-inline=\"keep\">p{color:blue}</style></head>\
+                    <body bgcolor=\"#fafafa\"><p class=\"b\">Sale</p></body></html>";
+        let out = passed_on(&["From: A".to_owned()], html).expect("something to pass on");
+        assert!(!out.contains("<style"), "{out}");
+        assert!(!out.contains("display"), "{out}");
+        assert!(out.contains("#102030") && out.contains("4px"), "{out}");
+        assert!(out.contains("fafafa"), "{out}");
+        assert!(out.starts_with("<div>From: A</div>"), "{out}");
     }
 
     #[test]

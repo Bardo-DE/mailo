@@ -18,6 +18,8 @@ email-crypto.workspace = true
 email-headers.workspace = true
 # Sanitizing untrusted HTML and finding a reply's quoted tail are libraries of their own; the
 # reader (`reader`) is mailo's policy over them (what it keeps, the words, the frame's document).
+# Writes a message's style sheets onto its elements, for a forward: a sheet would reach the words above it.
+css-inline.workspace = true
 email-sanitize.workspace = true
 email-quote.workspace = true
 ammonia.workspace = true
