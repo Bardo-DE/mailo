@@ -7,7 +7,7 @@ const TEXT: &str = include_str!("../../lookalike.toml");
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Words {
-    pub brand_words: Vec<String>,
+    pub notice_words: Vec<String>,
     pub staff_words: Vec<String>,
     pub file_suffixes: Vec<String>,
 }

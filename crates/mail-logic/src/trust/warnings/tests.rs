@@ -1,8 +1,9 @@
 //! Realistic mail, half of which must draw no warning.
 
-use super::{Correspondent, Finding, Known, Sent, findings};
+use super::{Correspondent, Finding, Heard, Known, Sent, Vouched, findings};
 use crate::auth::Standing;
 use crate::trust::{Link, links_of};
+use jiff::Timestamp;
 use mail_domain::{Address, EmailAddress};
 
 fn email(text: &str) -> EmailAddress {
@@ -16,21 +17,47 @@ fn address(name: &str, at: &str) -> Address {
     }
 }
 
-/// Ada at Acme Corp, who writes to Grace and to a supplier.
-fn known() -> Known {
-    Known {
-        own: vec![email("ada@acmecorp.com")],
-        correspondents: vec![
-            Correspondent {
-                address: email("grace@navy.org"),
-                name: Some("Grace Hopper".to_owned()),
-            },
-            Correspondent {
-                address: email("billing@northwind-traders.com"),
-                name: None,
-            },
-        ],
+/// `messages` from `address` under `name`, the first and the last `days` apart.
+fn heard(address: &str, name: &str, messages: u32, days: i64) -> Heard {
+    let at = |day: i64| Timestamp::from_second(1_700_000_000 + day * 86_400).expect("an instant");
+    Heard {
+        address: address.to_owned(),
+        name: (!name.is_empty()).then(|| name.to_owned()),
+        messages,
+        first: at(0),
+        last: at(days),
     }
+}
+
+/// Ada at Acme Corp.
+fn own() -> Vec<EmailAddress> {
+    vec![email("ada@acmecorp.com")]
+}
+
+/// Ada writes to Grace and to a supplier, and has had mail from a few companies.
+fn known() -> Known {
+    let correspondents = vec![
+        Correspondent {
+            address: email("grace@navy.org"),
+            name: Some("Grace Hopper".to_owned()),
+        },
+        Correspondent {
+            address: email("billing@northwind-traders.com"),
+            name: None,
+        },
+    ];
+    let mail = [
+        heard("service@paypal.com", "PayPal", 12, 90),
+        heard("ship-confirm@amazon.com", "Amazon.com", 40, 200),
+        heard("no_reply@email.apple.com", "Apple", 3, 14),
+        heard("no.reply@alerts.chase.com", "Chase Bank", 9, 60),
+        // Each under a different person's name: none is GitHub's own.
+        heard("notifications@github.com", "Octo Cat", 2, 30),
+        heard("notifications@github.com", "Mona Lisa", 3, 40),
+        heard("jane.doe@initech.com", "Jane Doe", 5, 30),
+        heard("grace@navy.org", "Grace Hopper", 8, 300),
+    ];
+    Known::new(own(), correspondents, &mail)
 }
 
 /// What the table says of one message.
@@ -59,7 +86,7 @@ const PLAIN: Case = Case {
 
 fn kind(finding: &Finding) -> &'static str {
     match finding {
-        Finding::ImitatesBrand { .. } => "brand",
+        Finding::ImitatesSender { .. } => "sender",
         Finding::ImitatesDomain { .. } => "domain",
         Finding::ImitatesContact { .. } => "contact",
         Finding::ImitatesOrganisation { .. } => "organisation",
@@ -70,7 +97,7 @@ fn kind(finding: &Finding) -> &'static str {
     }
 }
 
-fn judged(case: &Case, fine: &[String]) -> Vec<Finding> {
+fn judged(case: &Case, known: &Known, vouched: &Vouched<'_>) -> Vec<Finding> {
     let from = address(case.name, case.from);
     let reply_to: Vec<Address> = (!case.reply_to.is_empty())
         .then(|| address("", case.reply_to))
@@ -92,7 +119,17 @@ fn judged(case: &Case, fine: &[String]) -> Vec<Finding> {
         standing: Some(case.standing),
         links: &links,
     };
-    findings(&sent, &known(), fine)
+    findings(&sent, known, vouched)
+}
+
+fn check(cases: &[Case], known: &Known) {
+    for case in cases {
+        let got: Vec<&str> = judged(case, known, &Vouched::default())
+            .iter()
+            .map(kind)
+            .collect();
+        assert_eq!(got, case.want, "{}", case.what);
+    }
 }
 
 #[test]
@@ -125,7 +162,7 @@ fn ordinary_mail_draws_no_warning_and_each_trick_draws_its_own() {
             ..PLAIN
         },
         Case {
-            what: "a link that claims a brand's site, from a stranger who passes the checks",
+            what: "a link that claims a known site, from a stranger who passes the checks",
             name: "Notice",
             from: "notice@random-host.ru",
             link: Some(("https://www.paypal.com/verify", "http://evil-host.com/x")),
@@ -155,7 +192,7 @@ fn ordinary_mail_draws_no_warning_and_each_trick_draws_its_own() {
             ..PLAIN
         },
         Case {
-            what: "a shop whose name holds a brand's word",
+            what: "a shop whose name holds a known sender's word",
             name: "Apple Pie Bakery",
             from: "hello@applepiebakery.com",
             ..PLAIN
@@ -180,23 +217,23 @@ fn ordinary_mail_draws_no_warning_and_each_trick_draws_its_own() {
             what: "digits for letters beside a notice's word",
             name: "Service",
             from: "service@paypa1-billing.com",
-            want: &["brand"],
+            want: &["domain"],
             ..PLAIN
         },
         Case {
-            what: "a Cyrillic letter in a brand's domain",
+            what: "a Cyrillic letter in a known domain",
             name: "",
             from: "id@xn--pple-43d.com",
-            want: &["brand"],
+            want: &["domain"],
             ..PLAIN
         },
         Case {
-            what: "a brand's name from somebody else, with a link that lies",
+            what: "a known sender's name from somebody else, with a link that lies",
             name: "PayPal Security",
             from: "x@random-host.ru",
             standing: Standing::Unsure,
             link: Some(("https://www.paypal.com/verify", "http://evil-host.com/x")),
-            want: &["brand", "link"],
+            want: &["sender", "link"],
             ..PLAIN
         },
         Case {
@@ -238,26 +275,185 @@ fn ordinary_mail_draws_no_warning_and_each_trick_draws_its_own() {
             ..PLAIN
         },
     ];
-    for case in &cases {
-        let got: Vec<&str> = judged(case, &[]).iter().map(kind).collect();
-        assert_eq!(got, case.want, "{}", case.what);
+    check(&cases, &known());
+}
+
+#[test]
+fn an_established_sender_is_imitated_by_spelling_or_by_name_with_a_second_sign() {
+    let cases = [
+        Case {
+            what: "a digit for a letter",
+            name: "Amazon",
+            from: "orders@amaz0n.com",
+            want: &["domain"],
+            ..PLAIN
+        },
+        Case {
+            what: "the real name beside a notice's words, passing its own checks",
+            name: "PayPal",
+            from: "x@paypal-secure-login.com",
+            want: &["domain"],
+            ..PLAIN
+        },
+        Case {
+            what: "the same name under another ending",
+            name: "Amazon.it",
+            from: "shipping@amazon.it",
+            ..PLAIN
+        },
+        Case {
+            what: "the same name under another ending, failing its checks",
+            name: "Amazon.it",
+            from: "shipping@amazon.it",
+            standing: Standing::Failed,
+            want: &["domain", "failed"],
+            ..PLAIN
+        },
+        Case {
+            what: "the same name under another ending, its link claiming the real site",
+            name: "",
+            from: "x@paypal.xyz",
+            link: Some(("paypal.com", "https://paypal.xyz/login")),
+            want: &["domain", "link"],
+            ..PLAIN
+        },
+        Case {
+            what: "a known name alone, from another domain",
+            name: "PayPal",
+            from: "x@random-host.ru",
+            ..PLAIN
+        },
+        Case {
+            what: "a known name from a public address",
+            name: "PayPal Service",
+            from: "x@gmail.com",
+            want: &["sender"],
+            ..PLAIN
+        },
+        Case {
+            what: "the name a sender writes under, replies sent elsewhere",
+            name: "Chase Bank Alerts",
+            from: "x@collect.net",
+            reply_to: "y@another.net",
+            want: &["sender"],
+            ..PLAIN
+        },
+        Case {
+            what: "a name that only holds a known one",
+            name: "Fiona Apple",
+            from: "fiona.apple@gmail.com",
+            ..PLAIN
+        },
+        Case {
+            what: "a name a notification service once wrote under",
+            name: "Octo Cat",
+            from: "octocat@gmail.com",
+            ..PLAIN
+        },
+        Case {
+            what: "a person's name, from their private address",
+            name: "Jane Doe",
+            from: "jd@gmail.com",
+            ..PLAIN
+        },
+    ];
+    check(&cases, &known());
+}
+
+#[test]
+fn the_first_mail_from_a_name_nobody_here_has_heard_of_is_accepted() {
+    let cases = [
+        Case {
+            what: "a fake PayPal before any real one",
+            name: "PayPal",
+            from: "service@gmail.com",
+            reply_to: "x@collect.net",
+            ..PLAIN
+        },
+        Case {
+            what: "a lookalike domain before any real one",
+            name: "Service",
+            from: "service@paypa1-billing.com",
+            ..PLAIN
+        },
+    ];
+    check(&cases, &Known::new(own(), Vec::new(), &[]));
+}
+
+#[test]
+fn a_domain_is_established_by_being_written_to_or_by_enough_mail_over_enough_days() {
+    let written = Correspondent {
+        address: email("clerk@written.example.com"),
+        name: None,
+    };
+    let known = Known::new(
+        own(),
+        vec![written],
+        &[
+            heard("a@twice.org", "", 2, 30),
+            heard("a@hasty.org", "", 3, 13),
+            heard("a@steady.org", "", 3, 14),
+            heard("a@split.org", "", 2, 20),
+            heard("b@news.split.org", "", 1, 0),
+            heard("a@gmail.com", "", 50, 100),
+            heard("a@hotmail.co.uk", "", 50, 100),
+        ],
+    );
+    for (domain, want) in [
+        ("acmecorp.com", true),
+        ("example.com", true),
+        ("steady.org", true),
+        ("split.org", true),
+        ("twice.org", false),
+        ("hasty.org", false),
+        ("gmail.com", false),
+        ("hotmail.co.uk", false),
+    ] {
+        assert_eq!(known.established(domain), want, "{domain}");
     }
 }
 
 #[test]
-fn calling_a_sender_fine_holds_for_that_address_and_not_for_failed_checks() {
+fn a_sender_the_person_spoke_for_is_not_questioned_by_name() {
     let case = Case {
         name: "PayPal",
         from: "x@random-host.ru",
+        reply_to: "y@collect.net",
         ..PLAIN
     };
-    assert!(judged(&case, &["X@random-host.ru".to_owned()]).is_empty());
-    assert!(!judged(&case, &["y@random-host.ru".to_owned()]).is_empty());
+    let spoken = ["X@random-host.ru".to_owned()];
+    let other = ["y@random-host.ru".to_owned()];
+    let fine = Vouched {
+        fine: &spoken,
+        trusted: &[],
+    };
+    let trusted = Vouched {
+        fine: &[],
+        trusted: &spoken,
+    };
+    let stranger = Vouched {
+        fine: &other,
+        trusted: &other,
+    };
     let forged = Case {
         standing: Standing::Failed,
         ..case
     };
-    assert!(!judged(&forged, &["x@random-host.ru".to_owned()]).is_empty());
+    let unsure = Case {
+        standing: Standing::Unsure,
+        ..case
+    };
+    let known = known();
+    for (what, case, vouched, want) in [
+        ("fine", &case, fine, &[] as &[&str]),
+        ("trusted", &case, trusted, &[]),
+        ("another address", &case, stranger, &["sender"]),
+        ("fine, but failing", &forged, fine, &["failed", "reply"]),
+        ("trusted, but unproven", &unsure, trusted, &["sender"]),
+    ] {
+        let got: Vec<&str> = judged(case, &known, &vouched).iter().map(kind).collect();
+        assert_eq!(got, want, "{what}");
+    }
 }
 
 #[test]

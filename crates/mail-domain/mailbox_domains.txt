@@ -1,0 +1,132 @@
+# Domains anyone at all may have an address at, one to a line: what `providers.toml` lists as a
+# provider's `addresses` is public already and need not be here. Read by
+# `mail_domain::providers::public_mailbox`.
+
+# Microsoft
+hotmail.co.uk
+hotmail.fr
+hotmail.de
+hotmail.it
+hotmail.es
+hotmail.co.jp
+live.co.uk
+live.fr
+live.de
+live.it
+live.nl
+live.ca
+live.com.au
+outlook.de
+outlook.fr
+outlook.it
+outlook.es
+outlook.jp
+outlook.co.uk
+outlook.com.au
+outlook.com.br
+
+# Yahoo and AOL
+yahoo.co.uk
+yahoo.co.jp
+yahoo.co.in
+yahoo.fr
+yahoo.de
+yahoo.it
+yahoo.es
+yahoo.ca
+yahoo.com.au
+yahoo.com.br
+yahoo.com.tw
+yahoo.com.hk
+aol.com
+aim.com
+
+# Proton, Tuta and other privacy hosts
+proton.me
+protonmail.com
+protonmail.ch
+pm.me
+tutanota.com
+tuta.com
+tuta.io
+posteo.de
+posteo.net
+mailbox.org
+hey.com
+duck.com
+
+# Germany, Austria, Switzerland
+web.de
+t-online.de
+freenet.de
+arcor.de
+bluewin.ch
+
+# France, Italy, Netherlands, Britain
+orange.fr
+wanadoo.fr
+free.fr
+sfr.fr
+laposte.net
+libero.it
+virgilio.it
+tiscali.it
+ziggo.nl
+kpnmail.nl
+btinternet.com
+virginmedia.com
+sky.com
+
+# North America
+comcast.net
+verizon.net
+att.net
+sbcglobal.net
+bellsouth.net
+cox.net
+charter.net
+shaw.ca
+rogers.com
+sympatico.ca
+
+# China, Taiwan, Korea, Japan
+qq.com
+foxmail.com
+163.com
+126.com
+yeah.net
+sina.com
+sina.cn
+sohu.com
+139.com
+aliyun.com
+hinet.net
+pchome.com.tw
+naver.com
+daum.net
+hanmail.net
+docomo.ne.jp
+ezweb.ne.jp
+softbank.ne.jp
+
+# Russia, Central Europe
+mail.ru
+yandex.ru
+yandex.com
+bk.ru
+inbox.ru
+list.ru
+rambler.ru
+wp.pl
+o2.pl
+onet.pl
+interia.pl
+seznam.cz
+
+# Elsewhere
+mail.com
+email.com
+zoho.com
+rediffmail.com
+uol.com.br
+bol.com.br

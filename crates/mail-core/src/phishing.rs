@@ -60,8 +60,9 @@ pub async fn reported(store: &Store, ids: &[MessageId]) -> Result<Vec<MessageId>
     Ok(mail_store::message::reported(&mut read, ids).await?)
 }
 
-/// Who the person is and whom they know: their own addresses, and everyone they wrote to or
-/// entered. Someone only received from is left out.
+/// Who the person is and whom they know: their own addresses, everyone they wrote to or entered,
+/// and what their mail outside Spam and Trash has brought. Someone only received from is no
+/// correspondent.
 pub async fn known(reads: &mut impl Reads) -> Result<Known, StoreError> {
     let own = own_addresses(reads).await?.addresses().to_vec();
     let correspondents = mail_store::contact::list(reads)
@@ -77,8 +78,6 @@ pub async fn known(reads: &mut impl Reads) -> Result<Known, StoreError> {
             })
         })
         .collect();
-    Ok(Known {
-        own,
-        correspondents,
-    })
+    let heard = mail_store::message::heard(reads).await?;
+    Ok(Known::new(own, correspondents, &heard))
 }

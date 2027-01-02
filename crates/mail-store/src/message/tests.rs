@@ -822,6 +822,56 @@ async fn a_sender_is_replied_to_when_one_of_the_accounts_has_written_to_them() {
 }
 
 #[tokio::test]
+async fn what_was_heard_leaves_out_spam_and_trash_and_is_read_from_its_index() {
+    let (_dir, store, ada) = account().await;
+    let records: Vec<_> = [
+        (1, "Shop", MailboxRole::Inbox),
+        (2, "Shop", MailboxRole::Archive),
+        (3, "Shop Offers", MailboxRole::Inbox),
+        (4, "Shop", MailboxRole::Spam),
+        (5, "Shop", MailboxRole::Trash),
+    ]
+    .into_iter()
+    .map(|(n, name, role)| {
+        let mut message = record(&ada, ThreadId::generate(), n);
+        message.from = Some(Address::named(name, "news@shop.test".parse().unwrap()));
+        message.role = role;
+        message
+    })
+    .collect();
+    fixture::put(&store, &records).await;
+
+    let mut read = store.read().await.unwrap();
+    let heard: Vec<_> = heard(&mut read)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|h| (h.address, h.name, h.messages, h.first, h.last))
+        .collect();
+    let shop = |name: &str| ("news@shop.test".to_owned(), Some(name.to_owned()));
+    let ((address, name), (other_address, other_name)) = (shop("Shop"), shop("Shop Offers"));
+    assert_eq!(
+        heard,
+        vec![
+            (address, name, 2, at(1_000), at(2_000)),
+            (other_address, other_name, 1, at(3_000), at(3_000)),
+        ]
+    );
+
+    let steps = plan(&store, include_str!("../../sql/message/heard.sql")).await;
+    assert!(
+        steps
+            .iter()
+            .any(|step| step.contains("COVERING INDEX message_heard")),
+        "{steps:?}"
+    );
+    assert!(
+        !steps.iter().any(|step| step.contains("TEMP B-TREE")),
+        "{steps:?}"
+    );
+}
+
+#[tokio::test]
 async fn an_ingest_is_written_in_chunks_one_transaction_each_and_a_chunk_not_committed_is_not_there()
  {
     let (_dir, store, ada) = account().await;

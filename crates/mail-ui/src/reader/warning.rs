@@ -10,7 +10,7 @@ use mail_core::client::auth::standing;
 use mail_domain::Message;
 use mail_logic::reader::FrameBody;
 use mail_logic::trust::links_of;
-use mail_logic::trust::warnings::{Finding, Known, Sent, findings};
+use mail_logic::trust::warnings::{Finding, Known, Sent, Vouched, findings};
 use mail_ui_kit::banner::BannerButton;
 use mail_ui_model::copy;
 use mail_ui_model::settings::MailSettings;
@@ -30,10 +30,16 @@ pub fn Warning(
     let checks = use_checks(message.id, message.body.raw());
     let settings = use_hook(try_consume_context::<Signal<MailSettings>>);
     let mut all = use_signal(|| false);
-    let fine = settings
-        .map(|settings| settings.read().reading.senders_not_warned.clone())
-        .unwrap_or_default();
-    let found = use_memo(use_reactive!(|message, body, known, fine| {
+    let (fine, trusted) = settings
+        .map(|settings| {
+            let reading = &settings.read().reading;
+            (
+                reading.senders_not_warned.clone(),
+                reading.trusted_image_senders.clone(),
+            )
+        })
+        .unwrap_or_default(); // a reader with no window around it has been told of no sender
+    let found = use_memo(use_reactive!(|message, body, known, fine, trusted| {
         let checked = checks();
         let Some(known) = known else {
             return Vec::new();
@@ -56,7 +62,11 @@ pub fn Warning(
             standing: checked.flatten().as_ref().map(standing),
             links: &links,
         };
-        findings(&sent, &known, &fine)
+        let vouched = Vouched {
+            fine: &fine,
+            trusted: &trusted,
+        };
+        findings(&sent, &known, &vouched)
     }));
     if reported {
         return rsx! {

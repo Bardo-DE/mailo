@@ -67,7 +67,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     // Put back to how version 13 left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(
-        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+        "DROP INDEX message_heard; DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
          DROP INDEX message_via_list; DROP INDEX message_via_unread; \
          ALTER TABLE message DROP COLUMN via_list; \
          ALTER TABLE outbox DROP COLUMN begun; DROP TABLE server_owed; DROP TABLE relisting; \
@@ -84,7 +84,7 @@ async fn an_older_database_holds_its_mail_as_of_unknown_list_until_it_is_read() 
     .unwrap();
     write.commit().await.unwrap();
     drop(store);
-    assert_eq!(migrate::MIGRATIONS.len(), 21);
+    assert_eq!(migrate::MIGRATIONS.len(), 22);
 
     let store = Store::open(&path).await.unwrap();
     let mut read = store.read().await.unwrap();
@@ -115,7 +115,7 @@ async fn a_reply_an_older_build_owed_off_is_still_owed() {
     // Put back to how the version before `server_owed` left it.
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+        "DROP INDEX message_heard; DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
          DROP TABLE server_owed; \
          CREATE TABLE vacation_off (account TEXT PRIMARY KEY REFERENCES account(id) ON DELETE CASCADE) STRICT; \
          INSERT INTO vacation_off (account) VALUES ('{}'); \
@@ -438,7 +438,7 @@ async fn mail_an_older_reading_got_wrong_is_marked_to_be_read_again() {
     testing::put(&store, &all).await;
     let mut write = store.write().await.unwrap();
     sqlx::raw_sql(
-        "DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
+        "DROP INDEX message_heard; DROP INDEX message_reread; ALTER TABLE message DROP COLUMN reread; \
          PRAGMA user_version = 19",
     )
     .execute(write.connection())

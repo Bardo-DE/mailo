@@ -1,6 +1,6 @@
-//! The spoof table, the link table, and the registered domain they both stand on.
+//! The link table, and the registered domain it stands on.
 
-use super::{Destination, Spoof, destination, registered, spoof};
+use super::{Destination, destination, registered};
 
 #[test]
 fn the_registered_domain_reads_the_public_suffix_list() {
@@ -20,67 +20,6 @@ fn the_registered_domain_reads_the_public_suffix_list() {
     ];
     for (host, want) in CASES {
         assert_eq!(registered(host).as_deref(), *want, "host {host:?}");
-    }
-}
-
-#[test]
-fn a_brand_in_the_name_is_checked_against_the_brands_domains() {
-    /// (display name, address, the flag as brand and domain)
-    type Case = (
-        Option<&'static str>,
-        &'static str,
-        Option<(&'static str, &'static str)>,
-    );
-    const CASES: &[Case] = &[
-        // The brand's own domains, and their subdomains, are genuine.
-        (Some("Google"), "no-reply@accounts.google.com", None),
-        (Some("Google"), "someone@gmail.com", None),
-        (Some("PayPal"), "service@paypal.co.uk", None),
-        (Some("Amazon.com"), "ship-confirm@amazon.com", None),
-        (Some("Amazon"), "orders@mail.amazon.co.uk", None),
-        (
-            Some("Microsoft account team"),
-            "account-security@microsoft.com",
-            None,
-        ),
-        // Off the list: the flag names the brand and where the mail really came from.
-        (
-            Some("Google"),
-            "security@g00gle-security.xyz",
-            Some(("Google", "g00gle-security.xyz")),
-        ),
-        (
-            Some("Google Security"),
-            "alert@mail.google.com.evil.example",
-            Some(("Google", "evil.example")),
-        ),
-        (
-            Some("PayPal Service"),
-            "service@evil-paypal.com",
-            Some(("PayPal", "evil-paypal.com")),
-        ),
-        (
-            Some("Apple Support"),
-            "id@apple.co.uk.example.com",
-            Some(("Apple", "example.com")),
-        ),
-        (
-            Some("Amazon"),
-            "orders@amazon.shop.co.uk",
-            Some(("Amazon", "shop.co.uk")),
-        ),
-        // No brand named, as a whole word: nothing to check.
-        (Some("Googleplex Cafe"), "hello@cafe.example", None),
-        (Some("Dana Okafor"), "dana@example.org", None),
-        (None, "security@g00gle-security.xyz", None),
-    ];
-    for (name, email, want) in CASES {
-        let got = spoof(*name, email);
-        let want = want.map(|(brand, domain)| Spoof {
-            brand,
-            domain: domain.to_owned(),
-        });
-        assert_eq!(got, want, "{name:?} <{email}>");
     }
 }
 
@@ -146,6 +85,15 @@ fn a_link_is_checked_against_the_domain_its_text_names() {
             "Your order at amazon.co.uk",
             "https://www.amazon.co.uk/orders",
             web("www.", "amazon.co.uk", "/orders"),
+        ),
+        // The same name under another ending may be anyone's.
+        (
+            "paypal.com",
+            "https://paypal.xyz/login",
+            Destination::Lies {
+                goes_to: "paypal.xyz".into(),
+                claims: "paypal.com".into(),
+            },
         ),
         // It names a different one.
         (

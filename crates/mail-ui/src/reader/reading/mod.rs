@@ -688,7 +688,7 @@ pub fn Reader(
             return None;
         }
         let passed = images::dmarc_known(&looks, &looked.borrow(), message, &mut wanted)?;
-        (!images::suspicious(from.name.as_deref(), &from.email, passed)).then(|| from.email.key())
+        passed.then(|| from.email.key())
     });
     if !wanted.is_empty() {
         let messages = shown.iter().map(|(message, ..)| message.clone()).collect();
