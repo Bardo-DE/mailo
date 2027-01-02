@@ -3,6 +3,10 @@
 use crate::reader::{SanitizePolicy, escape_html, sanitize};
 use email_sanitize::Sanitized;
 
+/// Opens the box a message passed on is drawn in: what it places or shifts stays inside, and does
+/// not cover the words above.
+const KEPT_IN: &str = "<div style=\"position:relative;overflow:hidden\">";
+
 /// The HTML that goes under what is written when a message is forwarded: its `header` lines,
 /// then `html`, the message's own, sanitised as mail going out ([`SanitizePolicy::PASSED_ON`])
 /// with its style sheets written onto its elements, so that none reaches what is written above.
@@ -24,7 +28,7 @@ pub fn passed_on(header: &[String], html: &str) -> Option<String> {
         None => "<div>".to_owned(),
     };
     let passed = format!(
-        "<div>{}</div><br>{opened}{}</div>",
+        "<div>{}</div><br>{KEPT_IN}{opened}{}</div></div>",
         head.join("<br>"),
         safe.as_str()
     );
@@ -136,6 +140,8 @@ mod tests {
         assert!(out.contains("#102030") && out.contains("4px"), "{out}");
         assert!(out.contains("fafafa"), "{out}");
         assert!(out.starts_with("<div>From: A</div>"), "{out}");
+        let (_, kept_in) = out.split_once(KEPT_IN).expect("its own box");
+        assert!(kept_in.contains("Sale"), "{out}");
     }
 
     #[test]
