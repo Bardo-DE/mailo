@@ -54,10 +54,11 @@ pub fn remove(thread: ThreadId) {
 
 fn cleared(mut shell: Signal<Shell>) {
     shell.write().clearing = Clearing::NotAsked;
+    let scope = shell.peek().listed_scope();
     let client = crate::live::client();
     let motion = motion();
     dioxus::core::spawn_forever(async move {
-        match client.history().clear().await {
+        match client.history().clear(scope, Timestamp::now()).await {
             Ok(()) => tell_through(motion, copy::toasts::HISTORY_CLEARED.to_owned()),
             Err(why) => tell_through(
                 motion,

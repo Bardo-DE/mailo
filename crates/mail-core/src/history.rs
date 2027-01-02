@@ -58,10 +58,13 @@ pub async fn put_back(store: &Store, opened: Opened) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Forget all of History, in every Space. No mail is touched.
-pub async fn clear(store: &Store) -> Result<(), CoreError> {
+/// Forget what History lists `within` what is on screen: a Space clears its own and leaves the
+/// others theirs. No mail is touched.
+pub async fn clear(store: &Store, within: &Filter, now: Timestamp) -> Result<(), CoreError> {
     let mut write = store.write().await?;
-    mail_store::history::clear(&mut write).await?;
+    for summary in listed(&mut write, None, within, now).await?.threads {
+        mail_store::history::forget(&mut write, summary.id).await?;
+    }
     write.commit().await?;
     Ok(())
 }
@@ -292,7 +295,15 @@ mod tests {
         put_back(&store, had).await.unwrap();
         assert_eq!(numbers(&shown(None).await.threads), [3, 2, 1]);
 
-        clear(&store).await.unwrap();
+        clear(&store, &Filter::Account(account(9)), day(9))
+            .await
+            .unwrap();
+        assert_eq!(
+            numbers(&shown(None).await.threads),
+            [3, 2, 1],
+            "another Space's History was cleared"
+        );
+        clear(&store, &Filter::All, day(9)).await.unwrap();
         assert!(shown(Some(&held)).await.threads.is_empty());
         let mut read = store.read().await.unwrap();
         let still = crate::read::summary(&mut read, thread(1)).await.unwrap();

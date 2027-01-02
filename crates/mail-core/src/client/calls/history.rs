@@ -4,6 +4,7 @@ use crate::client::{CallError, Client};
 use jiff::Timestamp;
 use mail_domain::*;
 use mail_logic::history::Opened;
+use mail_logic::scope::Scope;
 
 /// What the client calls in `crate::history`.
 #[derive(Clone, Copy, Debug)]
@@ -49,10 +50,10 @@ impl History<'_> {
     }
 
     /// `crate::history::clear`.
-    pub async fn clear(&self) -> Result<(), CallError> {
+    pub async fn clear(&self, scope: Scope, now: Timestamp) -> Result<(), CallError> {
         self.0
             .on_runtime(async move |client| {
-                crate::history::clear(client.store())
+                crate::history::clear(client.store(), &scope.over(Filter::All), now)
                     .await
                     .map_err(CallError::from)
             })

@@ -202,7 +202,7 @@ pub fn remove_profile_loses(leaving: &mail_core::client::profile::Leaving) -> St
 
 /// Under [`crate::copy::titles::CLEAR_HISTORY`].
 pub const CLEAR_HISTORY: &str =
-    "Every conversation in History, in every Space, is forgotten. No mail is deleted.";
+    "Every conversation this History lists is forgotten. No mail is deleted.";
 
 /// Asked before a label is deleted.
 pub fn delete_label(name: &str) -> String {
