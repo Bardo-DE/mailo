@@ -150,23 +150,34 @@ impl UndoStack {
 ///
 /// Only the kind of change the forward op sent: an archive that was local-only (no `remote`)
 /// has nothing to reverse on the server, and a thread's snooze never had a server half at all.
-/// `None` when the inverse changes nothing of that kind.
-pub fn reverse_intent(remote: &RemoteIntent, inverse: &Patch) -> Option<RemoteIntent> {
+/// Empty when the inverse changes nothing of that kind. A move is told once for each place its
+/// messages came from: a deleted conversation goes back to the inbox and its replies to Sent.
+pub fn reverse_intents(remote: &RemoteIntent, inverse: &Patch) -> Vec<RemoteIntent> {
     match remote {
-        RemoteIntent::SetMailbox { .. } => {
-            let mut by_role: BTreeMap<MailboxRole, Vec<MessageId>> = BTreeMap::new();
-            for change in &inverse.changes {
-                if let Change::MessageMailbox(id, role) = change {
-                    by_role.entry(*role).or_default().push(*id);
-                }
-            }
-            // One intent carries one role. An undo that scatters messages back to several
-            // places is rare (a thread archived from two folders) and goes back by the largest.
-            by_role
-                .into_iter()
-                .max_by_key(|(_, ids)| ids.len())
-                .map(|(role, messages)| RemoteIntent::SetMailbox { messages, role })
+        RemoteIntent::SetMailbox { .. } => moves(inverse),
+        _ => reverse_intent(remote, inverse).into_iter().collect(),
+    }
+}
+
+/// The moves `patch` makes, as the server is told them: one for each place, since one intent
+/// carries one.
+pub fn moves(patch: &Patch) -> Vec<RemoteIntent> {
+    let mut by_role: BTreeMap<MailboxRole, Vec<MessageId>> = BTreeMap::new();
+    for change in &patch.changes {
+        if let Change::MessageMailbox(id, role) = change {
+            by_role.entry(*role).or_default().push(*id);
         }
+    }
+    by_role
+        .into_iter()
+        .map(|(role, messages)| RemoteIntent::SetMailbox { messages, role })
+        .collect()
+}
+
+/// [`reverse_intents`] for everything but a move.
+fn reverse_intent(remote: &RemoteIntent, inverse: &Patch) -> Option<RemoteIntent> {
+    match remote {
+        RemoteIntent::SetMailbox { .. } => None,
         RemoteIntent::SetFlag { messages, hue } => reverse_flag(messages, *hue, inverse),
         RemoteIntent::SetFlags { .. } => {
             if let Some(coloured) = recolour(inverse) {

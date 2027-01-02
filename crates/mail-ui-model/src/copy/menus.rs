@@ -403,10 +403,5 @@ pub fn sort_dirs(property: mail_domain::Property) -> [&'static str; 2] {
     }
 }
 
-/// A row of the Search on Server menu: one account whose server can be asked.
-pub fn search_account_on_server(address: &str) -> String {
-    format!("Search {address}")
-}
-
 /// The sidebar menu's way to Settings' Profiles page.
 pub const PROFILES: &str = "Profiles…";

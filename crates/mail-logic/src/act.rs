@@ -6,9 +6,10 @@
 //! [`take_back`] reads the outbox as a list of what is waiting and decides what puts an act back,
 //! and what leaves the outbox with it.
 
-use crate::accounts::Accounts;
+use crate::accounts::{Account, Accounts};
 use crate::conversation::{Whereabouts, offers};
-use crate::undo::{Undo, reverse_intent};
+use crate::own::Own;
+use crate::undo::{Undo, moves, reverse_intents};
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
@@ -239,6 +240,9 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
             _ => Refused::Already,
         });
     }
+    if matches!(act.op, Op::Restore | Op::RestoreFrom(_)) {
+        acted = sent_to_sent(acted, view, on);
+    }
     let taught = taught_by(&act.op, &view.messages, junk_label(labels));
     acted
         .commit
@@ -252,6 +256,103 @@ pub fn act(snapshot: &ActSnapshot<'_>, act: &Act, now: Timestamp) -> Result<Acte
             })
         }));
     Ok(acted)
+}
+
+/// `acted`, which brings mail back to the inbox, with what the person wrote themselves going back
+/// to Sent instead. Trash and Spam take a conversation with its replies, which came from Sent;
+/// what is in Archive came from the inbox, and goes back there.
+fn sent_to_sent(mut acted: Acted, view: &ThreadView, on: &Account) -> Acted {
+    let own = Own::new(
+        on.plan
+            .identities
+            .iter()
+            .map(|identity| identity.from.email.clone())
+            // An account address that is no address is not one mail was sent from.
+            .chain(on.address.parse().ok()),
+    );
+    let sent: Vec<MessageId> = view
+        .messages
+        .iter()
+        .filter(|m| matches!(m.mailbox, MailboxRole::Trash | MailboxRole::Spam))
+        .filter(|m| is_sent(m, &own))
+        .map(|m| m.id)
+        .collect();
+    for change in &mut acted.commit.forward.changes {
+        if let Change::MessageMailbox(message, role @ MailboxRole::Inbox) = change
+            && sent.contains(message)
+        {
+            *role = MailboxRole::Sent;
+        }
+    }
+    acted.undo.forward = acted.commit.forward.clone();
+    let forward = &acted.commit.forward;
+    acted.commit.queue = acted
+        .commit
+        .queue
+        .iter()
+        .flat_map(|queue| {
+            in_parts(moves(forward), &queue.undo)
+                .into_iter()
+                .map(|(intent, undo)| Queue {
+                    intent,
+                    undo,
+                    ..queue.clone()
+                })
+        })
+        .collect();
+    acted
+}
+
+/// Whether `message` is one the person sent from an account whose addresses are `own`: from one of
+/// them, and to none of them. Mail written to oneself arrived like any other.
+fn is_sent(message: &Message, own: &Own) -> bool {
+    message
+        .from
+        .as_ref()
+        .is_some_and(|from| own.includes(&from.email))
+        && !message
+            .to
+            .iter()
+            .chain(&message.cc)
+            .chain(&message.bcc)
+            .any(|to| own.includes(&to.email))
+}
+
+/// Each of `intents` with its part of `undo`, what puts the local change back should the server
+/// refuse it: the changes to the messages it names. What `undo` says of anything else goes with
+/// the first. One intent takes the patch whole.
+fn in_parts(intents: Vec<RemoteIntent>, undo: &Patch) -> Vec<(RemoteIntent, Patch)> {
+    if intents.len() < 2 {
+        return intents
+            .into_iter()
+            .map(|intent| (intent, undo.clone()))
+            .collect();
+    }
+    intents
+        .into_iter()
+        .enumerate()
+        .map(|(nth, intent)| {
+            let changes = undo
+                .changes
+                .iter()
+                .filter(|change| match message_of(change) {
+                    Some(message) => moved_by(&intent).contains(&message),
+                    None => nth == 0,
+                })
+                .cloned()
+                .collect();
+            let id = ChangeId::generate();
+            (intent, Patch { id, changes })
+        })
+        .collect()
+}
+
+/// The messages a move names. Only a move is told in more parts than one ([`reverse_intents`]).
+fn moved_by(intent: &RemoteIntent) -> &[MessageId] {
+    match intent {
+        RemoteIntent::SetMailbox { messages, .. } => messages,
+        _ => &[],
+    }
 }
 
 /// The label among an account's `labels` that marks junk, if it has one.
@@ -510,7 +611,7 @@ pub fn take_back(
         return Err(Refused::TooLate);
     }
     let has_server = snapshot.accounts.has_server(&entry.account);
-    // A copy the server has made stays made (`reverse_intent`): taking the copy out of its folder
+    // A copy the server has made stays made (`reverse_intents`): taking the copy out of its folder
     // here would put it back at the next sync, so once it has left the outbox there is nothing to
     // take back.
     if matches!(entry.remote, Some(RemoteIntent::Copy { .. }))
@@ -523,7 +624,8 @@ pub fn take_back(
         .remote
         .as_ref()
         .filter(|_| has_server)
-        .and_then(|remote| reverse_intent(remote, &entry.inverse));
+        .map(|remote| reverse_intents(remote, &entry.inverse))
+        .unwrap_or_default(); // nothing was told, so nothing is untold
     let mut rows = Vec::new();
     if withdrawable(snapshot.waiting, entry) {
         rows.push(Row::Withdrawn {
@@ -544,11 +646,11 @@ pub fn take_back(
         account: entry.account.clone(),
         at: now,
         forward: entry.inverse.clone(),
-        queue: reverse
+        queue: in_parts(reverse, &entry.forward)
             .into_iter()
-            .map(|intent| Queue {
+            .map(|(intent, undo)| Queue {
                 intent,
-                undo: entry.forward.clone(),
+                undo,
                 id: None,
                 resolve: Resolve::AfterForward,
                 unplaced: Unplaced::Skip,
@@ -612,7 +714,7 @@ fn queued_filing<'a>(waiting: &'a [Waiting], entry: &Undo) -> Option<&'a Waiting
 /// Whether a move or a copy to a folder, taken back before the server heard of it, is taken out of
 /// the outbox too.
 ///
-/// A filing has no reverse the server can be sent (`reverse_intent`), so once it has gone the
+/// A filing has no reverse the server can be sent (`reverse_intents`), so once it has gone the
 /// server keeps it filed. Until it has been tried, though, it is only a queued intention, and
 /// leaving it queued would move the message on the next sync after the user said not to, and hold
 /// its row out of the folder it is back in meanwhile, because a queued move is a message leaving.
@@ -643,20 +745,22 @@ fn withdrawable(waiting: &[Waiting], entry: &Undo) -> bool {
 
 /// The messages a patch writes to.
 fn messages_in(patch: &Patch) -> Vec<MessageId> {
-    patch
-        .changes
-        .iter()
-        .filter_map(|change| match change {
-            Change::MessageRead(m, _)
-            | Change::MessageStar(m, _)
-            | Change::MessageMark(m, _, _)
-            | Change::MessageMailbox(m, _)
-            | Change::MessageLabel(m, _, _)
-            | Change::MessageDelete(m) => Some(*m),
-            Change::MessageUpsert(message) => Some(message.id),
-            _ => None,
-        })
-        .collect()
+    patch.changes.iter().filter_map(message_of).collect()
+}
+
+/// The message a change is to, when it is to one.
+fn message_of(change: &Change) -> Option<MessageId> {
+    match change {
+        Change::MessageRead(m, _)
+        | Change::MessageStar(m, _)
+        | Change::MessageFlag(m, _)
+        | Change::MessageMark(m, _, _)
+        | Change::MessageMailbox(m, _)
+        | Change::MessageLabel(m, _, _)
+        | Change::MessageDelete(m) => Some(*m),
+        Change::MessageUpsert(message) => Some(message.id),
+        _ => None,
+    }
 }
 
 /// Whether a queued entry acts on any of `messages`, or on any server message `filing` names.
@@ -969,6 +1073,110 @@ mod tests {
             assert_eq!(done.commit.queue.len(), usize::from(queued), "{what}");
             assert!(!done.commit.forward.changes.is_empty(), "{what}");
             assert_eq!(done.undo.forward, done.commit.forward, "{what}");
+        }
+    }
+
+    /// Two received messages and a reply to them, one account's whole conversation.
+    fn replied(places: [MailboxRole; 3], reply_to: &str) -> ThreadView {
+        let mut it = view(1);
+        let first = it.messages[0].clone();
+        it.messages = vec![
+            first.clone(),
+            Message {
+                from: Some("me@example.test".parse().unwrap()),
+                to: vec![reply_to.parse().unwrap()],
+                ..message(2, "me@example.test", "hello", "thanks")
+            },
+            message(3, "a@example.test", "hello", "welcome"),
+        ];
+        for (message, place) in it.messages.iter_mut().zip(places) {
+            message.thread = first.thread;
+            message.mailbox = place;
+        }
+        it.apply(&Patch {
+            id: ChangeId::generate(),
+            changes: Vec::new(),
+        });
+        it
+    }
+
+    /// Where each message of `view` is once `acted` is written.
+    fn places(view: &ThreadView, acted: &Acted) -> Vec<MailboxRole> {
+        let mut after = view.clone();
+        after.apply(&acted.commit.forward);
+        after.messages.iter().map(|m| m.mailbox).collect()
+    }
+
+    /// What the server is told, as the places and how many messages go to each.
+    fn told(commit: &Commit) -> Vec<(MailboxRole, usize)> {
+        commit
+            .queue
+            .iter()
+            .map(|queue| match &queue.intent {
+                RemoteIntent::SetMailbox { messages, role } => {
+                    // Refused, each part puts back its own messages and no other's.
+                    assert_eq!(messages_in(&queue.undo).len(), messages.len());
+                    (*role, messages.len())
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_deleted_reply_goes_back_to_sent_and_the_rest_to_the_inbox() {
+        use MailboxRole::{Archive, Inbox, Sent, Spam, Trash};
+        let accounts = accounts_with_server();
+        let table = [
+            (Trash, "a@example.test", Sent),
+            (Spam, "a@example.test", Sent),
+            // What is in Archive came from the inbox.
+            (Archive, "a@example.test", Inbox),
+            // Written to oneself, it arrived.
+            (Trash, "me@example.test", Inbox),
+        ];
+        for (from, to, back) in table {
+            let what = format!("{from:?} to {to}");
+            let view = replied([from; 3], to);
+            for op in [Op::Restore, Op::RestoreFrom(from)] {
+                let acted = decide(&accounts, &view, &[], op).unwrap();
+                assert_eq!(places(&view, &acted), [Inbox, back, Inbox], "{what}");
+                assert_eq!(acted.undo.forward, acted.commit.forward, "{what}");
+                let want = match back {
+                    Sent => vec![(Inbox, 2), (Sent, 1)],
+                    _ => vec![(Inbox, 3)],
+                };
+                assert_eq!(told(&acted.commit), want, "{what}");
+            }
+        }
+    }
+
+    /// Taking a deletion back tells the server of every place the messages came from, not only
+    /// the one most of them did.
+    #[test]
+    fn a_deletion_taken_back_is_told_for_each_place() {
+        use MailboxRole::{Archive, Inbox, Sent};
+        let accounts = accounts_with_server();
+        for (came, want) in [
+            ([Inbox, Sent, Inbox], vec![(Inbox, 2), (Sent, 1)]),
+            (
+                [Inbox, Sent, Archive],
+                vec![(Inbox, 1), (Archive, 1), (Sent, 1)],
+            ),
+        ] {
+            let view = replied(came, "a@example.test");
+            let acted = decide(&accounts, &view, &[], Op::Trash).unwrap();
+            let snapshot = TakeBackSnapshot {
+                accounts: &accounts,
+                waiting: &[],
+                junk_label: None,
+            };
+            let back = super::take_back(&snapshot, &acted.undo, now()).unwrap();
+            let mut told = told(&back);
+            told.sort();
+            let mut want = want;
+            want.sort();
+            assert_eq!(told, want);
         }
     }
 

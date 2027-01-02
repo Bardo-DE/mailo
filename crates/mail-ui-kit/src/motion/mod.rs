@@ -407,12 +407,26 @@ pub fn performed(
         }
         return (0, None);
     };
-    let said = with_refused(say(op, count), &refused);
+    let words = match done.iter().all(|(_, op, undo)| is_to_sent(op, undo)) {
+        true => copy::toasts::MOVED_TO_SENT.to_owned(),
+        false => say(op, count),
+    };
+    let said = with_refused(words, &refused);
     let undos = done.into_iter().map(|(.., undo)| undo).collect();
     match record_through(motion, shell, undos, said) {
         Some(handle) => (count, Some(handle)),
         None => (0, None),
     }
+}
+
+/// Whether `op` brought back only what the person had sent, which goes to Sent and not the inbox.
+fn is_to_sent(op: &Op, undo: &Undo) -> bool {
+    matches!(op, Op::Restore | Op::RestoreFrom(_))
+        && undo
+            .forward
+            .changes
+            .iter()
+            .all(|change| matches!(change, Change::MessageMailbox(_, MailboxRole::Sent)))
 }
 
 /// Why a gesture that did nothing did nothing: the first refusal that is about more than a thing

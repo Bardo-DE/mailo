@@ -595,6 +595,47 @@ fn moving_back_to_the_inbox_on_gmail_only_adds_the_inbox_label() {
     assert_eq!(replay(&mut driven, trace).unwrap(), Told::Applied);
 }
 
+/// Out of Gmail's Trash or Spam into Sent or the archive is a move to All Mail: archived is no
+/// label, and `\\Sent` is Gmail's own to give. From anywhere else it is labels alone.
+#[test]
+fn back_to_sent_on_gmail_is_a_move_out_of_trash() {
+    let mut roles = caps(ServerLabels::Supported, ArchiveMeans::DropInbox);
+    roles.folders = FolderRoles(vec![
+        ("[Gmail]/All Mail".to_owned(), MailboxRole::Archive),
+        ("[Gmail]/Trash".to_owned(), MailboxRole::Trash),
+        ("[Gmail]/Spam".to_owned(), MailboxRole::Spam),
+    ]);
+    let hello = concat!(
+        "S: * OK Gimap ready\n",
+        "C: a001 AUTHENTICATE XOAUTH2 dXNlcj1hZGFAZXhhbXBsZS50ZXN0AWF1dGg9QmVhcmVyIHlhMjkudG9rZW4BAQ==\n",
+        "S: a001 OK authenticated\n",
+    );
+    for from in ["[Gmail]/Trash", "[Gmail]/Spam"] {
+        for role in [MailboxRole::Sent, MailboxRole::Archive] {
+            let walk = format!(
+                "# SYNTHETIC.\n{hello}C: a002 SELECT \"{from}\"\n\
+                 S: a002 OK [READ-WRITE] SELECT completed\n\
+                 C: a003 UID MOVE 42 \"[Gmail]/All Mail\"\n\
+                 S: * OK [COPYUID 1 42 99] Done\n\
+                 S: a003 OK Success\n\
+                 DONE\n"
+            );
+            let mut driven = Driven::new(
+                backend(roles.clone()),
+                Ask::SetMailbox {
+                    remotes: vec![imap_ref(from, 42)],
+                    role,
+                },
+            );
+            let told = replay(&mut driven, &walk).unwrap();
+            let Told::Moved { moved, into } = told else {
+                panic!("{from} to {role:?}: {told:?}");
+            };
+            assert_eq!((into.as_str(), moved.len()), ("[Gmail]/All Mail", 1));
+        }
+    }
+}
+
 /// On a server with folders, each role goes to its own folder. Trash went to the archive
 /// folder, because the archive folder was the only one this arm knew.
 #[test]

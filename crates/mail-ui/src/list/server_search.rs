@@ -1,11 +1,13 @@
 //! "Search on Server", in the search shown in the list's header.
 //!
 //! A search lists what the client holds. Wherever a search narrows the list, the header offers
-//! each account in view that has a server to search it (`mail_core::client::server_search`); pressed,
-//! the account's server is asked without the window waiting, what it finds is kept as headers, and
-//! the conversations it named follow the list under "From the server", each with the chip that
-//! says so. The header says that it is asking and then how it went. What the server could not be
-//! asked is said instead of searched for.
+//! to ask the servers of the accounts in view that can be searched
+//! (`mail_core::client::server_search`). Pressed, they are asked without the window waiting, what
+//! they find is kept as headers, and the conversations they named follow the list under "Server".
+//! The header has room for one icon, so that is all it is: the globe, a spinner while a server is
+//! asked, and a warning sign when one could not be; its tip says how it went. What a
+//! press came to is also said where it cannot be missed: a banner over the list for a server that
+//! was not searched, and a toast when there was nothing more to find.
 //!
 //! It runs by itself only when "Search the server automatically" is on, from the effect of
 //! [`use_server_search`] that sees a search settle (an effect's task is polled, a render's is
@@ -20,14 +22,15 @@ use mail_core::client::survive;
 use mail_domain::AccountId;
 use mail_domain::ThreadId;
 use mail_proto::search::Searched;
-use mail_ui_kit::menu::anchor_at;
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::space::Scope;
 use mail_ui_model::copy;
 use std::sync::Arc;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
+use ui_components::components::controls::progress::model::{Progress, ProgressStyle};
+use ui_components::components::controls::progress::view::ProgressIndicator;
 use ui_components::components::overlays::tooltip::Tooltip;
-use ui_components::host::measure::MountedRef;
+use ui_components::motion::detail::operation::{Operation, PendingToken};
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 use ui_components::style::tokens::control_size::ControlSize;
@@ -88,7 +91,16 @@ impl ServerSearcher {
 pub struct Asked {
     pub input: String,
     pub account: AccountId,
+    pub how: How,
     pub answer: Answer,
+}
+
+/// Who asked: what a person asked for and did not get is put in front of them, and what was asked
+/// by itself is left to the globe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    Pressed,
+    ByItself,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,27 +150,46 @@ pub fn found_threads(
     out
 }
 
-/// What the header says of an account's search once it has an answer.
-pub fn said(address: &str, answer: &Answer) -> Option<String> {
-    Some(match answer {
-        Answer::Running => copy::status::server_searching(address),
-        Answer::Found { threads, .. } if threads.is_empty() => {
-            copy::status::server_found_nothing(address)
+/// How the servers' search for a line went, all accounts together: what the globe's tip says.
+/// `brought` is how many conversations they named that the list does not already hold. `None`
+/// before any was asked.
+pub fn outcome(answers: &[&Answer], brought: usize) -> Option<String> {
+    if answers.is_empty() {
+        return None;
+    }
+    if answers.contains(&&Answer::Running) {
+        return Some(copy::status::SEARCHING_SERVER.to_owned());
+    }
+    let more: u64 = answers
+        .iter()
+        .map(|answer| match answer {
+            Answer::Found { more, .. } => *more,
+            Answer::Running | Answer::Unsaid(_) | Answer::Failed(_) => 0,
+        })
+        .sum();
+    Some(match (brought, more) {
+        (0, 0) if answers.iter().any(|answer| answer.is_refused()) => {
+            copy::status::SERVER_NOT_SEARCHED.to_owned()
         }
-        Answer::Found {
-            threads,
-            fetched,
-            more,
-        } => copy::status::server_found(address, threads.len(), *fetched, *more),
-        Answer::Unsaid(what) => copy::status::server_not_searched(address, what),
-        Answer::Failed(why) => why.clone(),
+        (0, 0) => copy::status::NOTHING_MORE_ON_SERVER.to_owned(),
+        _ => copy::status::found_on_server(brought, more),
     })
+}
+
+impl Answer {
+    /// Whether the server was not searched.
+    fn is_refused(&self) -> bool {
+        match self {
+            Answer::Unsaid(_) | Answer::Failed(_) => true,
+            Answer::Running | Answer::Found { .. } => false,
+        }
+    }
 }
 
 /// Ask `account`'s server for `input`, in a task of the window's, and put its answer in `asked`.
 ///
 /// From a press, or from [`use_server_search`]'s effect: never from a render.
-pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
+pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId, how: How) {
     if matches!(
         answer_for(&asked.peek(), &input, account.clone()),
         Some(Answer::Running)
@@ -171,6 +202,7 @@ pub fn start(mut asked: Signal<Vec<Asked>>, input: String, account: AccountId) {
         write.push(Asked {
             input: input.clone(),
             account: account.clone(),
+            how,
             answer: Answer::Running,
         });
     }
@@ -241,15 +273,15 @@ pub fn use_server_search(input: &str, accounts: &[(AccountId, String)], asked: S
             }
             for (account, _) in &everyone {
                 if answer_for(&asked.peek(), &wanted, account.clone()).is_none() {
-                    start(asked, wanted.clone(), account.clone());
+                    start(asked, wanted.clone(), account.clone(), How::ByItself);
                 }
             }
         },
     ));
 }
 
-/// The search header's server part: what each account's server said of the line (or that it is
-/// being asked), then the button that asks, or a menu of the accounts when there are several.
+/// The search header's server part: the globe that asks the servers of the accounts in view, a
+/// spinner in its place while one is asked. Its tip says how it went ([`outcome`]).
 #[component]
 pub fn ServerStrip(
     /// The settled search line.
@@ -257,124 +289,177 @@ pub fn ServerStrip(
     /// The accounts in view that have a server, with their addresses.
     accounts: Vec<(AccountId, String)>,
     asked: Signal<Vec<Asked>>,
+    /// The conversations the servers named for the line that the list does not hold.
+    hits: Memo<Vec<ThreadId>>,
 ) -> Element {
-    let mut open = use_signal(|| false);
-    let mut at = use_signal(|| None::<MountedRef>);
+    // The line a press asked for, until it is answered.
+    let mut pressed = use_signal(|| None::<String>);
+    use_effect(use_reactive(
+        (&input, &accounts),
+        move |(line, accounts)| {
+            if pressed().as_ref() != Some(&line) {
+                return;
+            }
+            let asked = asked.read();
+            let answers = answers_to(&asked, &line, &accounts);
+            if answers.contains(&&Answer::Running) {
+                return;
+            }
+            pressed.set(None);
+            if hits.read().is_empty() && !answers.iter().any(|answer| answer.is_refused()) {
+                mail_ui_kit::motion::tell(
+                    copy::status::NOTHING_MORE_ON_SERVER.to_owned(),
+                    mail_ui_kit::motion::Follow::Nothing,
+                );
+            }
+        },
+    ));
     if accounts.is_empty() {
         return rsx! {};
     }
-    let answers: Vec<(String, Answer)> = accounts
-        .iter()
-        .filter_map(|(account, address)| {
-            answer_for(&asked.read(), &input, account.clone())
-                .map(|answer| (address.clone(), answer.clone()))
-        })
-        .collect();
-    let running = |account: &AccountId| {
-        matches!(
-            answer_for(&asked.read(), &input, account.clone()),
-            Some(Answer::Running)
-        )
+    let held = asked.read();
+    let answers = answers_to(&held, &input, &accounts);
+    let running = answers.contains(&&Answer::Running);
+    let refused = answers.iter().any(|answer| answer.is_refused());
+    let tip = outcome(&answers, hits.read().len());
+    let label = match &tip {
+        Some(_) => copy::aria::SEARCH_ON_SERVER_AGAIN,
+        None => copy::aria::SEARCH_ON_SERVER,
     };
-    // Offered for those accounts not being asked now; "again" once any has answered.
-    let free: Vec<(AccountId, String)> = accounts
-        .iter()
-        .filter(|(account, _)| !running(account))
-        .cloned()
-        .collect();
-    let again = !answers.is_empty();
-    let label = if again {
-        copy::aria::SEARCH_ON_SERVER_AGAIN
-    } else {
-        copy::aria::SEARCH_ON_SERVER
-    };
-    let several = accounts.len() > 1;
-    let items: Vec<MenuItem<usize>> = if open() {
-        free.iter()
-            .enumerate()
-            .map(|(n, (_, address))| {
-                MenuItem::new(n, copy::menus::search_account_on_server(address))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let single = free.first().cloned();
-    let pick = free.clone();
     rsx! {
         // The line the button searches for, which the list settles a beat after the typing: a
         // press is for this line, and its answer shows while the line is still this one.
-        div { class: css::search_server, "data-line": "{input}",
-            for (address , answer) in answers {
-                {
-                    let said = said(&address, &answer).unwrap_or_default();
-                    if matches!(answer, Answer::Running) {
-                        rsx! {
-                            Tooltip { text: said.clone(),
-                                span { class: css::search_server_said,
-                                    mail_ui_kit::pending::Pending { label: said }
-                                }
-                            }
-                        }
-                    } else {
-                        let bad = matches!(answer, Answer::Failed(_));
-                        rsx! {
-                            Tooltip { text: said.clone(),
-                                span {
-                                    class: if bad { format!("{} {}", css::search_server_said, css::bad) } else { css::search_server_said.to_owned() },
-                                    role: "status",
-                                    "{said}"
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if !free.is_empty() {
+        div {
+            class: css::search_server,
+            "data-line": "{input}",
+            if running {
+                Asking {}
+            } else {
                 Button {
                     bezel: Bezel::Toolbar,
                     size: ControlSize::Large,
                     image: ImagePosition::Only,
                     label,
-                    icon: Some(IconSource::Glyph(Icon::Globe)),
-                    title: Some(label.to_owned()),
-                    shown: open(),
+                    icon: Some(IconSource::Glyph(if refused { Icon::TriangleAlert } else { Icon::Globe })),
+                    title: Some(tip.unwrap_or_else(|| label.to_owned())),
                     common: Common {
                         aria_label: Some(label.to_owned()),
-                        mounted: Some(EventHandler::new(move |event: MountedEvent| {
-                            at.set(Some(MountedRef(event.data())));
-                        })),
                         ..Common::default()
                     },
                     onclick: {
                         let line = input.clone();
-                        on_primary(move || match (&single, several) {
-                            (Some((account, _)), false) => start(asked, line.clone(), account.clone()),
-                            _ => open.set(!open()),
+                        let accounts = accounts.clone();
+                        on_primary(move || {
+                            pressed.set(Some(line.clone()));
+                            for (account, _) in &accounts {
+                                start(asked, line.clone(), account.clone(), How::Pressed);
+                            }
                         })
                     },
                 }
             }
-            if open() {
-                Menu::<usize> {
-                    placement: MenuPlacement::Popup,
-                    anchor: anchor_at(at()),
-                    items,
+        }
+    }
+}
+
+/// What the servers of `accounts` have answered for `line`.
+fn answers_to<'a>(
+    asked: &'a [Asked],
+    line: &str,
+    accounts: &[(AccountId, String)],
+) -> Vec<&'a Answer> {
+    accounts
+        .iter()
+        .filter_map(|(account, _)| answer_for(asked, line, account.clone()))
+        .collect()
+}
+
+/// A server being asked, in the globe's place and at its size.
+#[component]
+fn Asking() -> Element {
+    let running = use_hook(|| Operation::Running(PendingToken::start()));
+    rsx! {
+        Tooltip { text: copy::status::SEARCHING_SERVER,
+            span { class: css::search_server_asking, role: "status",
+                ProgressIndicator {
+                    style: ProgressStyle::Spinner,
+                    progress: Progress::Unknown(running),
+                    size: ControlSize::Small,
                     common: Common {
-                        aria_label: Some(copy::aria::SERVER_SEARCH_ACCOUNTS.to_owned()),
+                        aria_label: Some(copy::status::SEARCHING_SERVER.to_owned()),
                         ..Common::default()
                     },
-                    onpick: {
-                        let line = input.clone();
-                        move |n: usize| {
-                            open.set(false);
-                            if let Some((account, _)) = pick.get(n) {
-                                start(asked, line.clone(), account.clone());
+                }
+            }
+        }
+    }
+}
+
+/// The servers a press asked for `line` that were not searched, each reason once with the
+/// accounts it is about.
+pub fn not_searched(
+    asked: &[Asked],
+    line: &str,
+    accounts: &[(AccountId, String)],
+) -> Vec<(Answer, Vec<String>)> {
+    let mut out: Vec<(Answer, Vec<String>)> = Vec::new();
+    for (account, name) in accounts {
+        let refused = asked.iter().find(|a| {
+            a.input == line
+                && a.account == *account
+                && a.how == How::Pressed
+                && a.answer.is_refused()
+        });
+        let Some(Asked { answer, .. }) = refused else {
+            continue;
+        };
+        match out.iter_mut().find(|(said, _)| said == answer) {
+            Some((_, names)) => names.push(name.clone()),
+            None => out.push((answer.clone(), vec![name.clone()])),
+        }
+    }
+    out
+}
+
+/// Over the list: the servers a press asked that were not searched, each with why, until put away
+/// or asked again.
+#[component]
+pub fn NotSearched(
+    line: String,
+    accounts: Vec<(AccountId, String)>,
+    asked: Signal<Vec<Asked>>,
+) -> Element {
+    let several = accounts.len() > 1;
+    let refused = not_searched(&asked.read(), &line, &accounts);
+    rsx! {
+        for (answer , names) in refused {
+            InlineBanner {
+                key: "{names:?}",
+                severity: match answer {
+                    Answer::Failed(_) => Severity::Danger,
+                    Answer::Unsaid(_) | Answer::Running | Answer::Found { .. } => Severity::Warn,
+                },
+                text: match several {
+                    true => copy::status::server_not_searched_for(&names),
+                    false => copy::status::SERVER_NOT_SEARCHED.to_owned(),
+                },
+                detail: match &answer {
+                    Answer::Failed(why) => Some(TextLine::from(why.clone())),
+                    Answer::Unsaid(what) => Some(TextLine::from(copy::status::server_cannot_search(what))),
+                    Answer::Running | Answer::Found { .. } => None,
+                },
+                common: mail_ui_kit::common::classed(css::list_said),
+                onclose: {
+                    let line = line.clone();
+                    move |()| {
+                        let mut asked = asked;
+                        for one in asked.write().iter_mut() {
+                            if one.input == line && one.answer == answer {
+                                one.how = How::ByItself;
                             }
                         }
-                    },
-                    onclose: move |()| open.set(false),
-                }
+                    }
+                },
             }
         }
     }
@@ -393,35 +478,88 @@ mod tests {
         account_id_from_uuid(uuid::uuid!("00000000-0000-4000-8000-0000000000a1"))
     }
 
-    #[test]
-    fn what_each_answer_says() {
-        let found = |threads: Vec<ThreadId>, fetched, more| Answer::Found {
+    fn found(threads: Vec<ThreadId>, more: u64) -> Answer {
+        Answer::Found {
             threads,
-            fetched,
+            fetched: 0,
             more,
-        };
-        let cases: Vec<(Answer, &str)> = vec![
-            (Answer::Running, "Searching me@example.test on the server…"),
+        }
+    }
+
+    #[test]
+    fn the_globe_says_how_every_account_went_at_once() {
+        let failed = || Answer::Failed("No connection.".to_owned());
+        let unsaid = || Answer::Unsaid("is:pinned (kept on this computer)".to_owned());
+        let cases: Vec<(Vec<Answer>, usize, Option<&str>)> = vec![
+            (vec![], 0, None),
             (
-                found(vec![], 0, 0),
-                "Nothing found on me@example.test's server.",
+                vec![found(vec![id(1)], 0), Answer::Running],
+                1,
+                Some("Searching the server…"),
             ),
             (
-                found(vec![id(1)], 1, 0),
-                "1 conversation found on me@example.test's server, 1 new here.",
+                vec![found(vec![], 0)],
+                0,
+                Some("Nothing more on the server"),
+            ),
+            // All it named is listed already.
+            (
+                vec![found(vec![id(1)], 0)],
+                0,
+                Some("Nothing more on the server"),
             ),
             (
-                found(vec![id(1), id(2)], 0, 48),
-                "2 conversations found on me@example.test's server, 0 new here; 48 more there.",
+                vec![found(vec![id(1)], 0), failed()],
+                1,
+                Some("1 found on the server"),
             ),
             (
-                Answer::Unsaid("is:pinned (kept on this computer)".to_owned()),
-                "Not searched on me@example.test's server: is:pinned (kept on this computer).",
+                vec![found(vec![id(1)], 40), found(vec![id(2)], 8)],
+                2,
+                Some("2 found on the server, 48 more there"),
+            ),
+            (vec![failed()], 0, Some("Couldn’t search the server")),
+            (
+                vec![found(vec![], 0), unsaid()],
+                0,
+                Some("Couldn’t search the server"),
             ),
         ];
-        for (answer, line) in cases {
-            assert_eq!(said("me@example.test", &answer).as_deref(), Some(line));
+        for (answers, brought, want) in cases {
+            let answers: Vec<&Answer> = answers.iter().collect();
+            assert_eq!(outcome(&answers, brought).as_deref(), want, "{answers:?}");
         }
+    }
+
+    /// What a press did not get is said, one reason once; what was asked by itself is not.
+    #[test]
+    fn only_what_was_pressed_for_is_put_over_the_list() {
+        let account =
+            |n: u128| account_id_from_uuid(uuid::Uuid::from_u128(0x4000_8000_0000_0000_0000 + n));
+        let accounts: Vec<(AccountId, String)> = (1..=4)
+            .map(|n| (account(n), format!("Account {n}")))
+            .collect();
+        let asked = |n: u128, how: How, answer: Answer| Asked {
+            input: "lunch".to_owned(),
+            account: account(n),
+            how,
+            answer,
+        };
+        let failed = || Answer::Failed("No connection.".to_owned());
+        let all = [
+            asked(1, How::Pressed, failed()),
+            asked(2, How::ByItself, failed()),
+            asked(3, How::Pressed, found(vec![], 0)),
+            asked(4, How::Pressed, failed()),
+        ];
+        assert_eq!(
+            not_searched(&all, "lunch", &accounts),
+            [(
+                failed(),
+                vec!["Account 1".to_owned(), "Account 4".to_owned()]
+            )]
+        );
+        assert_eq!(not_searched(&all, "lunc", &accounts), []);
     }
 
     #[test]
@@ -430,6 +568,7 @@ mod tests {
             Asked {
                 input: "lunch".to_owned(),
                 account: acct_account(),
+                how: How::Pressed,
                 answer: Answer::Found {
                     threads: vec![id(1), id(2), id(3)],
                     fetched: 2,
@@ -439,6 +578,7 @@ mod tests {
             Asked {
                 input: "budget".to_owned(),
                 account: acct_account(),
+                how: How::Pressed,
                 answer: Answer::Found {
                     threads: vec![id(9)],
                     fetched: 1,

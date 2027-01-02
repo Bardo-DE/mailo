@@ -135,34 +135,18 @@
   overflow: hidden;
   color: var(--danger);
 }
-/* The search header's server part, after where the search looks: what the server said of the
-   line, quiet or in the danger ink when it failed, clipped before the button gives way; then the
-   button that asks. */
+/* The search header's server part: its button, or a spinner at the button's size while a
+   server is asked. */
 .search-server {
   display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  flex: 0 1 auto;
+  flex: none;
 }
-.search-server-said {
+.search-server-asking {
   display: inline-flex;
   align-items: center;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--fs-meta);
-  color: var(--ink-soft);
-}
-.search-server-said.bad {
-  color: var(--danger);
-}
-/* An answer's tooltip target gives way with it. */
-.search-server > :not(button) {
-  min-width: 0;
-}
-.search-server .pending {
-  min-width: 0;
+  justify-content: center;
+  width: var(--ctl-h-l);
+  height: var(--ctl-h-l);
 }
 /* The box around the UI kit's list. The list scrolls itself (`VirtualList` holds the scroller), so this
    does not, and its padding goes to the sides of each item: at the top or bottom it would shift

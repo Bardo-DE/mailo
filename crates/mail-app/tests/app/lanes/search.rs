@@ -31,8 +31,8 @@ const FIELD: &str = ".ds-search-card input";
 const HIT: &str = "Numbers for March 2019";
 /// Search on Server, in the search shown in the list's header.
 const OFFER: &str = ".list-head .search-server button";
-/// What the header says of the server being asked.
-const SAID: &str = ".list-head .search-server .search-server-said";
+/// The spinner in its place while the server is asked.
+const ASKING: &str = ".list-head .search-server .search-server-asking";
 
 /// Held until a unit is sent, so a test sees the server being asked before it answers.
 type Gate = Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<()>>>;
@@ -603,10 +603,10 @@ fn the_header_offers_the_server_only_while_a_searchable_account_is_searched() {
     });
 }
 
-/// Pressed, the header says the server is being asked, then what it found; the offer comes back
-/// as "again".
+/// Pressed, the globe gives its place to a spinner of its size, then comes back with what was
+/// found as its tip. The search beside it never gives way to either.
 #[test]
-fn the_header_says_the_server_is_asked_and_then_what_it_found() {
+fn the_globe_spins_while_the_server_is_asked_and_then_says_what_it_found() {
     crate::lane(async move {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let (release, gate) = mpsc::unbounded_channel();
@@ -620,17 +620,18 @@ fn the_header_says_the_server_is_asked_and_then_what_it_found() {
         window.harness.advance(ms(400));
         put_away(&mut window);
         window.until("the offer is in the header", |h| h.count(OFFER) == 1);
+        let face = ".list-head .search-face";
+        let before = window.harness.rect(face);
         window.click(OFFER);
-        window.until("the header says it is asking", |h| {
-            h.text_of(SAID)
-                .is_some_and(|said| said.contains("Searching") && said.contains("on the server"))
+        window.until("the globe spins", |h| {
+            h.count(ASKING) == 1 && h.count(OFFER) == 0
         });
-        assert_eq!(window.harness.count(&format!("{SAID} .pending")), 1);
+        assert_eq!(window.harness.rect(face), before, "the search gave way");
         release.send(()).expect("the server waits");
-        window.until("the header says what it found", |h| {
-            h.text_of(SAID)
-                .is_some_and(|said| said.contains("1 conversation found"))
+        window.until("the globe's tip says what it found", |h| {
+            h.attr(OFFER, "data-tip").as_deref() == Some("1 found on the server")
         });
+        assert_eq!(window.harness.rect(face), before, "the search gave way");
         window.until("the offer is to search again", |h| {
             h.attr(OFFER, "aria-label").as_deref() == Some(copy::aria::SEARCH_ON_SERVER_AGAIN)
         });

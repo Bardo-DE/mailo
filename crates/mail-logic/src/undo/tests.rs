@@ -1,4 +1,4 @@
-use super::{DEPTH, Undo, UndoStack, reverse_intent};
+use super::{DEPTH, Undo, UndoStack, reverse_intents};
 use mail_domain::id::new_account_id;
 use mail_domain::*;
 
@@ -7,6 +7,13 @@ fn patch(changes: Vec<Change>) -> Patch {
         id: ChangeId::generate(),
         changes,
     }
+}
+
+/// The one thing the server is told to undo `remote`, when it is told anything.
+fn reverse_intent(remote: &RemoteIntent, inverse: &Patch) -> Option<RemoteIntent> {
+    let mut told = reverse_intents(remote, inverse);
+    assert!(told.len() < 2, "{told:?}");
+    told.pop()
 }
 
 #[test]

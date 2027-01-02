@@ -838,7 +838,7 @@ pub fn ThreadList(
                         match head {
                             Head::Picking => rsx! { PickBar { shell, threads } },
                             Head::Searching(Said { text, bad }) => rsx! {
-                                crate::list::bar::SearchHead { shell, pages, scope: text, bad, line: line.clone(), servers: servers.clone(), asked }
+                                crate::list::bar::SearchHead { shell, pages, scope: text, bad, line: line.clone(), servers: servers.clone(), asked, hits }
                             },
                             Head::Idle => rsx! { PlaceTools { shell, place: place.clone(), pages, syncs: !quiet, side } },
                         }
@@ -848,6 +848,7 @@ pub fn ThreadList(
             // Unread, Starred and Has Attachments, while the Filter button shows them.
             QuickRow { shell, pages }
             NotDone { shell }
+            crate::list::server_search::NotSearched { line: line.clone(), accounts: servers.clone(), asked }
             unsent::NotSentYet { shell }
             // Only while the first mail comes: after it, how a sync goes is the sync mark's.
             if face == ListFace::FirstSync {

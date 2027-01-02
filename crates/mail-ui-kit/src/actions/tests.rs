@@ -1,12 +1,12 @@
 use super::{
-    Heard, IDS, OWN, Own, app_action, app_id, groups, heard_in, hint_own, hint_standard,
+    Heard, IDS, OWN, Own, app_action, app_id, groups, heard_in, hint_own, hint_standard, latin,
     overrides_of, register_on, shortcut_of, tip_of,
 };
 use crate::intent::{Intent, Scope, intent};
 use crate::keymap::{Keymap as User, bind, load, save};
 use crate::view::Shortcut;
 use dioxus::html::input_data::keyboard_types::NamedKey;
-use dioxus::prelude::{Key, Modifiers};
+use dioxus::prelude::{Code, Key, Modifiers};
 use keymap::{Action, Context, Desktop, Keymap as Chords, Overrides, Platform, StandardAction};
 use ui_components::base::command::shortcut_text;
 
@@ -853,5 +853,23 @@ fn the_hints_beside_commands_follow_the_platform() {
             hint_own(&map, Own::OpenInWindow).is_some(),
             "{platform:?} has a key for a window of its own"
         );
+    }
+}
+
+#[test]
+fn a_single_key_is_found_in_any_script() {
+    let (none, shift) = (Modifiers::empty(), Modifiers::SHIFT);
+    let cases = [
+        ("ㄍ", Code::KeyE, none, "e"),
+        ("о", Code::KeyJ, shift, "J"),
+        ("ㄅ", Code::Digit1, none, "1"),
+        ("ㄥ", Code::Slash, shift, "?"),
+        // A Latin layout's letter is the one it types, wherever the key is.
+        ("a", Code::KeyQ, none, "a"),
+        ("é", Code::Digit2, none, "é"),
+    ];
+    for (typed, code, held, want) in cases {
+        let got = latin(Key::Character(typed.to_owned()), code, held);
+        assert_eq!(got, Key::Character(want.to_owned()), "{typed}");
     }
 }

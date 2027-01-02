@@ -23,7 +23,9 @@
 
 use crate::keymap::{DEFAULTS, Keymap};
 use crate::view::Shortcut;
-use dioxus::prelude::{Key, KeyboardEvent, ModifiersInteraction, try_consume_context, use_hook};
+use dioxus::prelude::{
+    Code, Key, KeyboardEvent, ModifiersInteraction, try_consume_context, use_hook,
+};
 use keymap::keyboard_types::{Modifiers, NamedKey};
 use keymap::{
     Action, AppAction, AppId, Chord, Context, DefaultChord, Key as ChordKey, OverrideEntry,
@@ -433,7 +435,35 @@ fn register(keys: &Keys) {
 /// What a key press asks of the window, if anything: `typing` is whether a text field has the
 /// keyboard.
 pub fn heard(keys: Keys, event: &KeyboardEvent, typing: bool) -> Option<Heard> {
-    heard_key(keys, &event.key(), event.modifiers(), typing)
+    let key = match typing {
+        true => event.key(),
+        false => latin(event.key(), event.code(), event.modifiers()),
+    };
+    heard_key(keys, &key, event.modifiers(), typing)
+}
+
+/// `key` as a single-key action is matched on. Where nothing is typed, a key of a layout that
+/// types another script (Zhuyin, Russian) is the letter or digit a US keyboard has there, or
+/// none of the keymap's letters would be found while such a layout is on. A Latin layout's own
+/// letter stays what it is.
+fn latin(key: Key, code: Code, modifiers: Modifiers) -> Key {
+    /// The last of Latin Extended-B.
+    const LATIN_ENDS: char = '\u{24f}';
+    let other_script =
+        matches!(&key, Key::Character(typed) if typed.chars().any(|c| c > LATIN_ENDS));
+    if !other_script {
+        return key;
+    }
+    let shifted = modifiers.shift();
+    let name = code.to_string();
+    match (name.strip_prefix("Key"), name.strip_prefix("Digit")) {
+        (Some(letter), _) if shifted => Key::Character(letter.to_owned()),
+        (Some(letter), _) => Key::Character(letter.to_lowercase()),
+        (_, Some(digit)) if !shifted => Key::Character(digit.to_owned()),
+        // The list of shortcuts.
+        _ if code == Code::Slash && shifted => Key::Character("?".to_owned()),
+        _ => key,
+    }
 }
 
 /// [`heard`] for a key and modifiers from any source (the composer's surface gives its own).

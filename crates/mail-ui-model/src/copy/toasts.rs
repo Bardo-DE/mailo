@@ -178,6 +178,9 @@ pub fn added_to_contacts(name: &str) -> String {
     format!("Added {name} to Contacts")
 }
 
+/// Mail brought back that was all the person's own, which goes back to Sent.
+pub const MOVED_TO_SENT: &str = "Moved to Sent";
+
 /// What one operation did, in words: "Archived". A time in it is written as `clock` says.
 pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String {
     let when = |at: jiff::Timestamp| stamp(at, zone, Stamp::Weekday, clock);

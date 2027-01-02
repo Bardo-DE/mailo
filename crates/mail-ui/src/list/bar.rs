@@ -8,7 +8,7 @@ use crate::list::css;
 use crate::list::server_search::Asked;
 use dioxus::prelude::*;
 use mail_core::client::search;
-use mail_domain::AccountId;
+use mail_domain::{AccountId, ThreadId};
 use mail_ui_kit::press::on_primary;
 use mail_ui_kit::summon::summon;
 use mail_ui_kit::view::{Bar, Shell};
@@ -91,7 +91,7 @@ pub fn SearchBox(shell: Signal<Shell>) -> Element {
 
 /// The list's header while a search narrows the list: the search, as the panel's field shows it
 /// but at the toolbar's size, across the header, with where it looks at its end (`scope`, in the
-/// danger ink when the search cannot be run); then the server search (an icon, or what the server said), Filter, Save as View and the × that clears it. A
+/// danger ink when the search cannot be run); then the server search, Filter, Save as View and the × that clears it. A
 /// press on the search brings the panel back over it.
 #[component]
 pub fn SearchHead(
@@ -105,6 +105,7 @@ pub fn SearchHead(
     line: String,
     servers: Vec<(AccountId, String)>,
     asked: Signal<Vec<Asked>>,
+    hits: Memo<Vec<ThreadId>>,
 ) -> Element {
     let Terms { chips, words } = terms(&shell.read().search);
     rsx! {
@@ -135,8 +136,8 @@ pub fn SearchHead(
             }
             span { class: if bad { format!("{} {}", css::search_scope, css::bad) } else { css::search_scope.to_owned() }, "{scope}" }
         }
-        // Where the server can be asked, its button; and what it said.
-        crate::list::server_search::ServerStrip { input: line, accounts: servers, asked }
+        // Where the server can be asked, its button.
+        crate::list::server_search::ServerStrip { input: line, accounts: servers, asked, hits }
         // A search is filtered as a place is, and the row it shows is the same.
         crate::list::pane::quick::FilterButton { shell, pages }
         Button {

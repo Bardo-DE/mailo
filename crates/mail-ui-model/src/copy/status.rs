@@ -666,32 +666,28 @@ pub const NOT_READ: &str = "The mail on this computer couldn’t be read. Try ag
 /// The title of the reader when the conversation could not be read.
 pub const CONVERSATION_CANNOT_LOAD: &str = "Couldn\u{2019}t load this conversation";
 
-// What the search header says of an account's server being asked for the line shown.
-/// The server is being asked.
-pub fn server_searching(address: &str) -> String {
-    format!("Searching {address} on the server…")
+// What the search header's globe says of the servers asked for the line shown.
+pub const SEARCHING_SERVER: &str = "Searching the server…";
+pub const NOTHING_MORE_ON_SERVER: &str = "Nothing more on the server";
+pub const SERVER_NOT_SEARCHED: &str = "Couldn’t search the server";
+
+/// The servers named `found` conversations the list does not hold, and matched `more` messages
+/// that were not brought.
+pub fn found_on_server(found: usize, more: u64) -> String {
+    match more {
+        0 => format!("{found} found on the server"),
+        more => format!("{found} found on the server, {more} more there"),
+    }
 }
-/// The server named nothing.
-pub fn server_found_nothing(address: &str) -> String {
-    format!("Nothing found on {address}'s server.")
+
+/// [`SERVER_NOT_SEARCHED`] where several accounts were asked: which of them were not.
+pub fn server_not_searched_for(names: &[String]) -> String {
+    format!("Couldn’t search {}", names.join(", "))
 }
-/// The server named `found` conversations, `fetched` of whose messages are new here, and
-/// matched `more` that were not brought.
-pub fn server_found(address: &str, found: usize, fetched: usize, more: u64) -> String {
-    let found = match found {
-        1 => "1 conversation".to_owned(),
-        n => format!("{n} conversations"),
-    };
-    let more = if more > 0 {
-        format!("; {more} more there")
-    } else {
-        String::new()
-    };
-    format!("{found} found on {address}'s server, {fetched} new here{more}.")
-}
-/// The server was not asked, because it cannot be asked the line faithfully; `what` says why.
-pub fn server_not_searched(address: &str, what: &str) -> String {
-    format!("Not searched on {address}'s server: {what}.")
+
+/// Why a server was not asked: `what` in the line it has no word for.
+pub fn server_cannot_search(what: &str) -> String {
+    format!("The server can’t search by {what}.")
 }
 
 // Add Account: what a step that waits is waiting on.

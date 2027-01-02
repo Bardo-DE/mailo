@@ -22,5 +22,5 @@ pub const STYLE: &str = include_str!("style/list.css");
 stylance::import_style!(pub(crate) css, "style/list.css");
 
 /// Classes a rule here names for what is drawn elsewhere, so they are not constants of the
-/// drawing code: the kit's status line and its pending words.
-const _: &[&str] = &[css::pending, css::status];
+/// drawing code: the kit's status line.
+const _: &[&str] = &[css::status];

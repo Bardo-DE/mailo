@@ -288,6 +288,14 @@ impl ImapBackend {
         }
     }
 
+    /// Whether the folder at `path` is the server's Trash or Spam.
+    fn is_binned(&self, path: &str) -> bool {
+        [MailboxRole::Trash, MailboxRole::Spam]
+            .into_iter()
+            .filter_map(|role| self.caps.folders.path(role))
+            .any(|binned| same_folder(binned, path))
+    }
+
     /// Move `set` out of `source` into `target`.
     ///
     /// `MOVE` where the server has it (RFC 6851): atomic, and names no flag.
@@ -300,8 +308,8 @@ impl ImapBackend {
     /// another's, so there the original stays. Nothing is sent to a folder that was renumbered
     /// since the UIDs were given.
     ///
-    /// Never on Gmail, whose `EXPUNGE` may destroy: filing there is labels
-    /// ([`ArchiveMeans::DropInbox`]).
+    /// On Gmail only by `MOVE`, out of Trash or Spam: its `EXPUNGE` may destroy, and filing there
+    /// is labels ([`ArchiveMeans::DropInbox`]).
     ///
     /// Either way the answer is [`Told::Moved`], naming where each message landed when
     /// the server said (`COPYUID`), so the next operation on it is sent there and not to a UID
@@ -1040,6 +1048,18 @@ impl ImapBackend {
                 match &self.caps.archive {
                     ArchiveMeans::LocalOnly => Progress::Done(Told::Applied),
                     ArchiveMeans::DropInbox => {
+                        // Out of Trash or Spam into the archive or Sent there is no label to
+                        // add: archived is no label, and Gmail alone gives `\Sent`, to what it
+                        // sent, and keeps it on what is in Trash. Moved to All Mail it is out,
+                        // and in Sent if it was sent.
+                        if matches!(role, MailboxRole::Archive | MailboxRole::Sent)
+                            && self.is_binned(&source.path)
+                            && self.caps.move_ext == MoveExt::Supported
+                            && let Some(all) = self.caps.folders.path(MailboxRole::Archive)
+                        {
+                            let all = all.to_owned();
+                            return self.move_into(&source, &remotes, set, all, Vec::new());
+                        }
                         // Gmail: filing is label membership. Removing \Inbox archives, and
                         // nothing is deleted.
                         self.job = Job::Applied;
@@ -2221,8 +2241,8 @@ fn mailbox_of(remotes: &[RemoteRef], account: AccountId) -> MailboxRef {
 fn gmail_label(role: MailboxRole) -> Option<&'static str> {
     Some(match role {
         MailboxRole::Inbox => "\\Inbox",
-        MailboxRole::Archive => return None,
-        MailboxRole::Sent => "\\Sent",
+        // `\Sent` is Gmail's to give, and a STORE of it is refused or does nothing.
+        MailboxRole::Archive | MailboxRole::Sent => return None,
         MailboxRole::Drafts => "\\Draft",
         MailboxRole::Trash => "\\Trash",
         MailboxRole::Spam => "\\Spam",
