@@ -77,7 +77,7 @@ pub const EMAIL: &str = "Email";
 pub const VIP_ADDRESS: &str = "Email address";
 pub const VIP_ADDRESS_EXAMPLE: &str = "name@example.com";
 /// The field that adds to a list of senders.
-pub const SENDER: &str = "Address or @domain";
+pub const SENDER: &str = "Sender";
 pub const SENDER_EXAMPLE: &str = "name@example.com or @example.com";
 pub const PHONE: &str = "Phone";
 pub const ORGANISATION: &str = "Organisation";
