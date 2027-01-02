@@ -393,7 +393,7 @@ dependencies = [
 [[package]]
 name = "anyview"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.7#9ecf72cb92a8e6162caaa965665e4154e84b7871"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.8#b9bcb613dab6bcccf705ca01eb7fd52417f6bb54"
 dependencies = [
  "anyview-psd",
  "bzip2",
@@ -432,7 +432,7 @@ dependencies = [
 [[package]]
 name = "anyview-card"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.7#9ecf72cb92a8e6162caaa965665e4154e84b7871"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.8#b9bcb613dab6bcccf705ca01eb7fd52417f6bb54"
 dependencies = [
  "anyview",
  "dioxus",
@@ -443,7 +443,7 @@ dependencies = [
 [[package]]
 name = "anyview-psd"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.7#9ecf72cb92a8e6162caaa965665e4154e84b7871"
+source = "git+https://github.com/Bardo-DE/anyview?tag=library-v0.3.8#b9bcb613dab6bcccf705ca01eb7fd52417f6bb54"
 
 [[package]]
 name = "app_units"
@@ -745,7 +745,7 @@ dependencies = [
 [[package]]
 name = "base-clock"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-time",
  "futures-timer",
@@ -754,7 +754,7 @@ dependencies = [
 [[package]]
 name = "base-fs"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-time",
  "rustix",
@@ -764,7 +764,7 @@ dependencies = [
 [[package]]
 name = "base-ids"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -773,7 +773,7 @@ dependencies = [
 [[package]]
 name = "base-machine"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "futures-timer",
  "serde",
@@ -782,12 +782,12 @@ dependencies = [
 [[package]]
 name = "base-spawn"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 
 [[package]]
 name = "base-time"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "futures-timer",
  "jiff 0.2.38",
@@ -798,7 +798,7 @@ dependencies = [
 [[package]]
 name = "base-words"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-words-macros",
 ]
@@ -806,7 +806,7 @@ dependencies = [
 [[package]]
 name = "base-words-macros"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -817,7 +817,7 @@ dependencies = [
 [[package]]
 name = "base-xdg"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -997,7 +997,7 @@ dependencies = [
 [[package]]
 name = "blitz-dom"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -1043,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "blitz-embed"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "blitz-dom",
  "blitz-embed-types",
@@ -1058,12 +1058,12 @@ dependencies = [
 [[package]]
 name = "blitz-embed-types"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 
 [[package]]
 name = "blitz-html"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -1074,7 +1074,7 @@ dependencies = [
 [[package]]
 name = "blitz-paint"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -1094,7 +1094,7 @@ dependencies = [
 [[package]]
 name = "blitz-shell"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -1119,7 +1119,7 @@ dependencies = [
 [[package]]
 name = "blitz-traits"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "atomic_refcell",
  "bitflags 2.13.2",
@@ -2174,7 +2174,7 @@ dependencies = [
 [[package]]
 name = "debug_timer"
 version = "0.1.3"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 
 [[package]]
 name = "debug_unsafe"
@@ -2531,7 +2531,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native"
 version = "0.7.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "android-activity",
  "anyrender",
@@ -2567,7 +2567,7 @@ dependencies = [
 [[package]]
 name = "dioxus-native-dom"
 version = "0.7.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "blitz-dom",
  "blitz-traits",
@@ -4938,7 +4938,7 @@ dependencies = [
 [[package]]
 name = "keymap"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "keyboard-types",
  "thiserror 2.0.21",
@@ -7141,7 +7141,7 @@ dependencies = [
 [[package]]
 name = "parley_web"
 version = "0.2.0"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "icu_locale_core",
  "icu_properties",
@@ -8993,7 +8993,7 @@ dependencies = [
 [[package]]
 name = "settings-types"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-ids",
  "base-words",
@@ -9006,7 +9006,7 @@ dependencies = [
 [[package]]
 name = "settings-types-macros"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9725,7 +9725,7 @@ dependencies = [
 [[package]]
 name = "stylo_taffy"
 version = "0.3.0-beta.8"
-source = "git+https://github.com/Bardo-DE/blitz?rev=f94805c90f66bfd35a1d65f8518c65861a9822bf#f94805c90f66bfd35a1d65f8518c65861a9822bf"
+source = "git+https://github.com/Bardo-DE/blitz?rev=f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d#f9b5ae2c3efa9eea09b1a407563ab6ce01793e2d"
 dependencies = [
  "bitflags 2.13.2",
  "stylo",
@@ -10485,7 +10485,7 @@ dependencies = [
 [[package]]
 name = "ui-blitz"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "anyrender",
  "anyrender_vello_gpu",
@@ -10531,7 +10531,7 @@ dependencies = [
 [[package]]
 name = "ui-components"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-ids",
  "base-machine",
@@ -10549,7 +10549,7 @@ dependencies = [
 [[package]]
 name = "ui-core"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-machine",
  "base-words",
@@ -10562,7 +10562,7 @@ dependencies = [
 [[package]]
 name = "ui-emoji"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-xdg",
  "fontique 0.14.0",
@@ -10571,7 +10571,7 @@ dependencies = [
 [[package]]
 name = "ui-harness"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -10603,7 +10603,7 @@ dependencies = [
 [[package]]
 name = "ui-host-hooks"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-fs",
  "dioxus",
@@ -10615,7 +10615,7 @@ dependencies = [
 [[package]]
 name = "ui-motion"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-ids",
  "base-machine",
@@ -10628,7 +10628,7 @@ dependencies = [
 [[package]]
 name = "ui-style"
 version = "0.1.0"
-source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.8#558cf7f878dca81bedf8034f1c0c5a1fd45af4c0"
+source = "git+https://github.com/Bardo-DE/ui?tag=v0.2.9#d7dafb3cc2568370c475c28bad22fa37337a8542"
 dependencies = [
  "base-clock",
  "base-ids",

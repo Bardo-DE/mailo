@@ -164,6 +164,7 @@ First public release.
 - Screen readers are told the window's parts, the list and the place of each row, and what is
   selected.
 - Typing Chinese, Japanese or Korean through an input method fires no shortcut.
+- Shortcuts work in any keyboard layout: ⌘K is ⌘K in Zhuyin or Russian too.
 - Right-to-left text keeps its side and direction in the list, the reader and the composer.
 - mailo's own words are in English only.
 
