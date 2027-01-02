@@ -11,10 +11,8 @@ use mail_core::client::Client;
 use mail_domain::{Address, ParseAddressError};
 use std::path::{Path, PathBuf};
 
-use mail_core::client::contacts::{Contact, Origin};
-
 use mail_core::client::contacts::groups::{GroupError, Labelled, person_of};
-use mail_core::client::contacts::people::{self, Added, Details, PersonError};
+use mail_core::client::contacts::people::{self, Added, Details, MergeError, Merged, PersonError};
 use mail_core::client::contacts::{Card, CardId, Group, GroupId};
 use mail_logic::editor::Person;
 
@@ -39,19 +37,18 @@ pub async fn suggest(client: &Client, typed: &str) -> Vec<Person> {
         .collect()
 }
 
-/// Name `address` by hand, adding it to the book if it was not there. The entry becomes the
-/// user's: mail never renames it again. An empty name keeps whatever name it has.
-pub async fn name(client: &Client, address: &str, name: &str) -> Result<Contact, String> {
-    let name = name.trim();
-    client
-        .stored()
-        .put_contact(address, (!name.is_empty()).then_some(name), &Origin::Manual)
-        .await
-        .map_err(|e| e.to_string())
+/// Stop suggesting `address`, until it is written to again.
+pub async fn dismiss(client: &Client, address: &str) -> Result<(), String> {
+    client.book().dismiss(address).await.map_err(String::from)
 }
 
-/// Read a vCard file's bytes into the book, as `mailo contacts import` does. The answer is a
-/// sentence for the toast.
+/// Suggest `address` again: Undo of [`dismiss`].
+pub async fn restore(client: &Client, address: &str) -> Result<(), String> {
+    client.book().restore(address).await.map_err(String::from)
+}
+
+/// Read a file of contacts, vCard or CSV, into the book, as `mailo contacts import` does. The
+/// answer is a sentence for the toast.
 pub async fn import(client: &Client, bytes: &[u8]) -> Result<String, String> {
     client
         .book()
@@ -134,7 +131,42 @@ pub async fn keep_card(
     .map_err(person_error)
 }
 
-/// Delete a card made here.
+/// The sets of cards that share an address.
+pub async fn duplicates(client: &Client) -> Vec<Vec<Card>> {
+    client.people().duplicates().await.unwrap_or_else(|why| {
+        log::warn!("the duplicate cards could not be looked for: {why}");
+        Vec::new()
+    })
+}
+
+/// Make the cards `ids` one.
+pub async fn merge(client: &Client, ids: &[CardId]) -> Result<Merged, String> {
+    client
+        .people()
+        .merge(ids)
+        .await
+        .map_err(|error| match error {
+            MergeError::Fewer => mail_ui_model::copy::errors::MERGE_NEEDS_TWO.to_owned(),
+            MergeError::Gone => mail_ui_model::copy::errors::CONTACT_GONE.to_owned(),
+            MergeError::ReadOnly { name } => mail_ui_model::copy::errors::in_read_only_book(&name),
+            MergeError::Other(why) => why.to_string(),
+        })
+}
+
+/// Undo a merge.
+pub async fn unmerge(client: &Client, done: &Merged) -> Result<(), String> {
+    client.people().unmerge(done).await.map_err(String::from)
+}
+
+/// Whether `card` can be deleted here. A client that cannot answer offers no deleting.
+pub async fn deletable(client: &Client, card: &Card) -> bool {
+    client.people().deletable(card).await.unwrap_or_else(|why| {
+        log::warn!("whether a card can be deleted could not be read: {why}");
+        false
+    })
+}
+
+/// Delete a card.
 pub async fn forget_card(client: &Client, id: &CardId) -> Result<(), String> {
     client.people().forget(id).await.map_err(person_error)
 }

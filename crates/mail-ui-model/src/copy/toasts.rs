@@ -182,6 +182,14 @@ pub fn forwarded_without(names: &[String]) -> String {
 pub fn not_forwarded_as_attachment(why: &str) -> String {
     because("Couldn’t forward that as an attachment", why)
 }
+/// An address was taken out of the suggestions.
+pub fn suggestion_removed(address: &str) -> String {
+    format!("Removed {address} from suggestions")
+}
+/// Cards were made one.
+pub fn merged_contacts(name: &str) -> String {
+    format!("Merged into {name}")
+}
 /// Add to Contacts made a card.
 pub fn added_to_contacts(name: &str) -> String {
     format!("Added {name} to Contacts")
@@ -288,6 +296,8 @@ mod tests {
             vacation_saved("Away", "today"),
             blocked("ada@example.test"),
             added_to_contacts("Ada"),
+            suggestion_removed("ada@example.test"),
+            merged_contacts("Ada"),
             PROPOSAL_SENT.to_owned(),
             updated_in_calendar("Work"),
             taken_out_of_calendar("Work"),

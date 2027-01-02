@@ -6,7 +6,6 @@ use mail_core::Store;
 use mail_domain::ReadState;
 use mail_ui_model::copy;
 use ui_blitz::Extent;
-use ui_components::base::press::PointerButton;
 use ui_harness::Harness;
 
 use super::drive::{Drive, Key};
@@ -271,20 +270,6 @@ fn the_sender_s_card_and_a_preview_give_the_keyboard_back_to_what_opened_them() 
         window.until("Return presses it", |h| h.count(".person-card") == 1);
         window.press(&[], Key::Escape, 1);
         window.until("and it closes", |h| h.count(".person-card") == 0);
-
-        // Edit Contact…'s popover keeps its words off its edges.
-        let at = window.centre(NAME);
-        window.harness.press(at, PointerButton::Secondary);
-        window.menu_item(copy::menus::EDIT_CONTACT);
-        window.until("the editor is inset", |h| {
-            let edge = h.rect("[data-ask=contact]").map(|rect| rect.origin.x.0);
-            let words = h
-                .rect("[data-ask=contact] > *:first-child")
-                .map(|rect| rect.origin.x.0);
-            matches!((edge, words), (Some(edge), Some(words)) if words >= edge + 4.0)
-        });
-        window.press(&[], Key::Escape, 1);
-        window.until("the editor closes", |h| h.count("[data-ask=contact]") == 0);
 
         let thumb = format!(
             ".att-tile [aria-label=\"{}\"]",

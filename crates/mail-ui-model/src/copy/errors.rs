@@ -251,6 +251,7 @@ pub fn not_an_account_id(given: &str) -> String {
 // Settings › Contacts.
 pub const CONTACT_NEEDS_SOMETHING: &str = "A contact needs a name or an email address.";
 pub const CONTACT_GONE: &str = "That contact is no longer here.";
+pub const MERGE_NEEDS_TWO: &str = "Choose two or more contacts to merge.";
 pub const GROUP_NEEDS_A_NAME: &str = "A group needs a name.";
 pub const GROUP_GONE: &str = "That group is no longer here.";
 pub const PHOTO_TOO_LARGE: &str = "That picture is too large for a contact. Choose one under 1 MB.";

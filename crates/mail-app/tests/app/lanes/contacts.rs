@@ -87,7 +87,7 @@ fn a_vcard_imports_from_the_command_panel_and_a_group_expands_in_to() {
 }
 
 #[test]
-fn a_sender_is_renamed_from_their_name_in_the_reader() {
+fn edit_contact_from_a_senders_name_opens_their_card() {
     crate::lane(async move {
         let mut window = Window::open(async |_| {}).await;
         window.open_subject("Flight to the conference");
@@ -98,43 +98,18 @@ fn a_sender_is_renamed_from_their_name_in_the_reader() {
             .harness
             .press(at, ui_components::base::press::PointerButton::Secondary);
         window.menu_item(copy::menus::EDIT_CONTACT);
-        window.until("the editor asks for the name", |h| {
-            h.is_focused("[data-ask=contact] input")
-        });
-        // The field starts with the name the mail gave: once it shows it, select it all and type
-        // over it.
-        // What opening the message wrote (it is read now) redraws the reader under the editor,
-        // and a redraw while the field's text is selected loses the selection: let it land first.
         window
-            .until_stored("what opening it wrote has landed", async |client| {
-                client.source().quiet()
-            })
-            .await;
-        window.until("the field shows the name the mail gave", |h| {
-            h.attr("[data-ask=contact] input", "value").as_deref() == Some("Ada Lovelace")
-        });
-        // Typed with no pause after the chord: the window redraws a few more times as the editor
-        // settles, and a redraw in the pause would lose the selection too.
-        window.harness.chord(&[PRIMARY], Key::Char('a'));
-        window.type_text("Ada King");
-        window.until("the field holds the new name", |h| {
-            h.attr("[data-ask=contact] input", "value").as_deref() == Some("Ada King")
-        });
-        window.press(&[], Key::Enter, 1);
-        window
-            .until_stored("the book holds the new name", async |client| {
+            .until_stored("a card holds their name and address", async |client| {
                 client
                     .stored()
-                    .contact("ada@example.test")
+                    .card_of("ada@example.test")
                     .await
-                    // A failed read is a book without the name, and the wait goes on.
+                    // A failed read is a book without the card, and the wait goes on.
                     .ok()
                     .flatten()
-                    .and_then(|contact| contact.name)
-                    .is_some_and(|name| name == "Ada King")
+                    .is_some_and(|card| card.name == "Ada Lovelace")
             })
             .await;
-        window.until("the editor closes", |h| h.count("[data-ask=contact]") == 0);
     });
 }
 

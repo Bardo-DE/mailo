@@ -3,16 +3,19 @@
 //! contacts ([`sources`]), which a person turns on for an account ([`consent`]).
 
 use mail_logic::contacts::Imported;
+use mail_logic::contacts::spreadsheet::{self, SheetError};
 
 use crate::error::CoreError;
 use crate::runtime::books;
-use mail_domain::pim::vcard::{self, Email};
+use mail_domain::pim::vcard::{self, Details, Email};
 use mail_store::contact;
 use mail_store::{Reads, StoreError, Write};
+use people::PersonError;
 use std::collections::BTreeSet;
 
 pub mod consent;
 pub mod groups;
+pub mod merge;
 pub mod people;
 pub mod sources;
 
@@ -33,43 +36,106 @@ pub async fn find(
     Ok(contact::suggest(reads, typed, limit).await?)
 }
 
-/// Add a contact by hand, or give an address already in the book this name.
+/// The card that lists `address`, if one does.
+pub async fn card_of(reads: &mut impl Reads, address: &str) -> Result<Option<Card>, CoreError> {
+    Ok(contact::card_of(reads, address).await?)
+}
+
+/// Add a contact by hand, or give an address already in the book this name: the entry
+/// autocomplete offers and, with a name, the card of the person on the Contacts page, which is
+/// made when no card lists the address ([`people::create`]). A card of a book only read keeps
+/// its name. An address with no name has nothing for a card to say, and gets none.
 pub async fn add(
     write: &mut Write,
     address: &str,
     name: Option<&str>,
 ) -> Result<Contact, CoreError> {
-    Ok(contact::put(write, address, name, &Origin::Manual).await?)
+    let entry = contact::put(write, address, name, &Origin::Manual).await?;
+    contact::restore(write, &entry.address).await?;
+    let done = match (contact::card_of(write, &entry.address).await?, name) {
+        (None, Some(name)) => people::create(write, &Details::of(name, &entry.address))
+            .await
+            .map(drop),
+        (Some(held), Some(name)) => {
+            let mut details = people::details(&held);
+            details.name = name.to_owned();
+            people::save(write, &held.id, &details).await.map(drop)
+        }
+        (_, None) => Ok(()),
+    };
+    match done {
+        Ok(()) => {}
+        Err(PersonError::Core(error)) => return Err(error),
+        // The entry has the name; the card is its address book's, which is only read.
+        Err(PersonError::ReadOnly { .. }) => {}
+        // Not of an address just taken by the book, under a card just read.
+        Err(
+            PersonError::Empty
+            | PersonError::BadAddress(_)
+            | PersonError::Gone
+            | PersonError::InBook { .. },
+        ) => return Err(CoreError::from(ContactError::NoContact(entry.address))),
+    }
+    Ok(entry)
 }
 
-/// Take `address` out of the book.
-pub async fn remove(write: &mut Write, address: &str) -> Result<(), CoreError> {
-    if contact::remove(write, address).await? {
+/// Stop suggesting `address`, until it is written to again. Its entry and any card listing it
+/// stay.
+pub async fn dismiss(write: &mut Write, address: &str) -> Result<(), CoreError> {
+    if contact::dismiss(write, address, jiff::Timestamp::now()).await? {
         Ok(())
     } else {
         Err(CoreError::from(ContactError::NoContact(address.to_owned())))
     }
 }
 
-/// Every address on every card in `bytes`, added by hand under the card's name, every
+/// Suggest `address` again: Undo of [`dismiss`].
+pub async fn restore(write: &mut Write, address: &str) -> Result<(), CoreError> {
+    if contact::restore(write, address).await? {
+        Ok(())
+    } else {
+        Err(CoreError::from(ContactError::NoContact(address.to_owned())))
+    }
+}
+
+/// Every contact in `bytes`, a vCard file or the CSV another address book exports
+/// ([`spreadsheet`]): every address on every card, added by hand under the card's name, every
 /// `KIND:group` card as a group of this book ([`import_group`]), and every other card kept whole
-/// as a person's card of this book ([`people::import_card`]).
+/// as a person's card of this book ([`people::import_card`]). What is imported stays on this
+/// computer.
 pub async fn import(write: &mut Write, bytes: &[u8]) -> Result<Imported, CoreError> {
-    let cards = vcard::parse_bytes(bytes);
-    let (mut added, mut empty, mut groups, mut people) = (0, 0, 0, 0);
+    let (cards, unread) = match spreadsheet::read(bytes).map_err(ContactError::from)? {
+        Some(sheet) => (sheet.cards, sheet.skipped),
+        None => (vcard::parse_bytes(bytes), 0),
+    };
+    let mut done = Imported {
+        cards: cards.len(),
+        skipped: unread,
+        ..Imported::default()
+    };
     for card in &cards {
         if card.is_group() {
             import_group(write, card, &cards).await?;
-            groups += 1;
-        } else if people::import_card(write, card).await? {
-            people += 1;
+            done.groups += 1;
+        } else {
+            match people::import_card(write, card).await? {
+                people::Kept::Added => done.added += 1,
+                people::Kept::Updated => done.updated += 1,
+                people::Kept::Held => done.skipped += 1,
+                people::Kept::Nothing => {
+                    done.skipped += 1;
+                    done.empty += 1;
+                    continue;
+                }
+            }
+            done.people += 1;
         }
         let addresses = card.addresses_by_preference();
         if card.is_group() && addresses.is_empty() {
             continue;
         }
         if addresses.is_empty() {
-            empty += 1;
+            done.empty += 1;
         }
         let name = card.display_name();
         for address in addresses {
@@ -77,19 +143,16 @@ pub async fn import(write: &mut Write, bytes: &[u8]) -> Result<Imported, CoreErr
             // will not write does: counting it as a bad address would report an import that
             // saved nothing as one that worked.
             match contact::put(write, address, name.as_deref(), &Origin::Manual).await {
-                Ok(_) => added += 1,
+                Ok(entry) => {
+                    contact::restore(write, &entry.address).await?;
+                    done.addresses += 1;
+                }
                 Err(StoreError::Conflict { .. }) => {}
                 Err(error) => return Err(error.into()),
             }
         }
     }
-    Ok(Imported {
-        cards: cards.len(),
-        addresses: added,
-        groups,
-        people,
-        empty,
-    })
+    Ok(done)
 }
 
 /// `card`, a `KIND:group`, as a group made here, replacing one imported before with its `UID`.
@@ -138,7 +201,7 @@ async fn import_group(
 /// The book as vCard 4.0: every synced person's card as the address book holds it, every group
 /// as a `KIND:group` card, every person's card made here, then one card per address the user
 /// added or has written to that no card covers. Addresses only ever heard from are not the user's
-/// contacts and are left out, as are the user's own.
+/// contacts and are left out, as are the user's own and any taken out of the suggestions.
 pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
     let groups = contact::groups(reads).await?;
     let people = contact::cards(reads).await?;
@@ -154,6 +217,7 @@ pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
                 .filter(|p| p.home == Home::Local)
                 .map(|p| p.vcard.clone()),
         );
+    let dismissed: BTreeSet<String> = contact::dismissed(reads).await?.into_iter().collect();
     let mut cards: Vec<vcard::Card> = held
         .flat_map(|text| vcard::parse(&text).into_iter().take(1))
         .collect();
@@ -163,7 +227,10 @@ pub async fn export(reads: &mut impl Reads) -> Result<String, CoreError> {
             .into_iter()
             .filter(|contact| {
                 let theirs = contact.origin != Origin::History || contact.written.count > 0;
-                theirs && contact.kind != Kind::Own && !covered.contains(&contact.address)
+                theirs
+                    && contact.kind != Kind::Own
+                    && !covered.contains(&contact.address)
+                    && !dismissed.contains(&contact.address)
             })
             .map(|contact| vcard::Card {
                 formatted_name: contact.name.clone(),
@@ -209,6 +276,12 @@ fn parse_url(text: &str) -> Result<url::Url, CoreError> {
 pub enum ContactError {
     #[error("no contact {0:?}")]
     NoContact(String),
+    #[error(transparent)]
+    Unreadable(#[from] SheetError),
+    #[error("those addresses are all on one card")]
+    OneCard,
+    #[error("{0:?} is in an address book that is only read")]
+    ReadOnlyCard(String),
     #[error("no address book was found there")]
     NoBook,
     #[error("that address book is being synced already")]
@@ -277,6 +350,9 @@ mod tests {
                 groups: 0,
                 people: 2,
                 empty: 1,
+                added: 2,
+                updated: 0,
+                skipped: 0,
             }
         );
         let found = find(&mut write, "ren", 5).await.unwrap();

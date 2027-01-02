@@ -8,9 +8,10 @@
 //! A `KIND:group` card becomes a [`mail_store::contact::Group`], and any other card a person's
 //! [`mail_store::contact::Card`] kept whole, each known by the card's URL and gone when the card
 //! goes. Each keeps the etag it was fetched under and the text it came as, so one the server
-//! lists under the etag held is not fetched again. Last, every group and every person's card of
-//! the book edited here ([`mail_store::contact::Edit::Edited`]) is written back
-//! ([`write_back`]).
+//! lists under the etag held is not fetched again. Then every group and every person's card of
+//! the book edited here ([`mail_store::contact::Edit::Edited`]) is written back, every card made
+//! here for it ([`mail_store::contact::Edit::New`]) is created, and last every card deleted here
+//! is deleted there ([`write_back`]).
 //!
 //! The store is not held across a request: each batch of cards is fetched, then written in one
 //! transaction.
@@ -25,7 +26,7 @@ pub use write_back::Unwritten;
 use crate::runtime::RuntimeError;
 use group::put_group;
 use mail_backends::{Books, CardCopy, How};
-use mail_store::contact::{self, AddressBook, CardId, GroupId, Origin};
+use mail_store::contact::{self, AddressBook, Card, CardId, GroupId, Home, Origin};
 use mail_store::{Store, Write};
 use person::put_person;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +42,7 @@ pub struct Synced {
     /// Cards that went.
     pub removed: usize,
     pub how: How,
-    /// Groups and people's cards edited here that the server now has.
+    /// Groups and people's cards made, edited or deleted here that the server now has so.
     pub written: usize,
     /// Groups and people's cards edited here that were not written, and why. Each stays edited,
     /// and the next sync tries again.
@@ -52,7 +53,7 @@ pub struct Synced {
 pub async fn sync(
     server: &dyn Books,
     store: &Store,
-    book: AddressBook,
+    mut book: AddressBook,
 ) -> Result<Synced, RuntimeError> {
     // Whatever serves the book: this is what the contacts it brought are stored under.
     let source = format!("carddav:{}", book.url);
@@ -66,6 +67,14 @@ pub async fn sync(
         .map(|(at, _)| at)
         .chain(&listing.unreadable)
         .collect();
+    // One the server does not have yet is not one its listing can have dropped: a card made
+    // again where one was deleted is not taken away by the news of that deletion.
+    let unsent: BTreeSet<String> = contact::cards_in_book(&mut store.read().await?, &book.url)
+        .await?
+        .into_iter()
+        .filter(|card| card.home.is_unsent())
+        .map(|card| card.id.0)
+        .collect();
     let removed: Vec<String> = listing
         .removed
         .iter()
@@ -74,6 +83,7 @@ pub async fn sync(
                 .keys()
                 .filter(|at| listing.complete && !listed.contains(at)),
         )
+        .filter(|at| !unsent.contains(*at))
         .cloned()
         .collect();
     let changed: Vec<String> = listing
@@ -107,10 +117,16 @@ pub async fn sync(
         contact::set_book_token(&mut write, &book.url, listing.token.as_deref()).await?;
         write.commit().await?;
     }
-    // A book only read is never written to.
+    // A book only read is never written to. Deletions go last, after what a merge put into
+    // another card.
     let (written, unwritten) = match book.read_only {
         true => (0, Vec::new()),
-        false => write_back::write_back(server, store, &book.url).await?,
+        false => {
+            let (written, mut unwritten) = write_back::write_back(server, store, &book.url).await?;
+            let (deleted, kept) = write_back::delete_back(server, store, &mut book).await?;
+            unwritten.extend(kept);
+            (written + deleted, unwritten)
+        }
     };
     Ok(Synced {
         changed: fetched,
@@ -151,6 +167,8 @@ pub(crate) async fn drop_cards(
     let mut gone = 0;
     let mut lost: Vec<String> = Vec::new();
     for href in hrefs {
+        // Gone from the server by someone else's hand: there is no deletion left to send.
+        contact::remove_gone(write, href).await?;
         let id = CardId(href.clone());
         let listed = contact::card(write, &id).await?.map(|card| card.addresses);
         let group = contact::remove_group(write, &GroupId(href.clone())).await?;
@@ -176,7 +194,16 @@ async fn put_cards(
     let mut kept = 0;
     let mut lost: Vec<String> = Vec::new();
     let mut gone: Vec<String> = Vec::new();
+    let deleted: BTreeSet<String> = contact::gone(write, url)
+        .await?
+        .into_iter()
+        .map(|gone| gone.href)
+        .collect();
     for card in cards {
+        // Deleted here and not yet there: the server's copy does not bring it back.
+        if card.text.is_some() && deleted.contains(&card.url) {
+            continue;
+        }
         // An empty etag is none: it would match whatever is there.
         let etag = card.etag.filter(|etag| !etag.is_empty());
         match card.text {
@@ -239,6 +266,43 @@ async fn put_card(
         .into_iter()
         .filter(|address| !addresses.contains(address))
         .collect())
+}
+
+/// `card` of the book at `url`, made a card made here: no longer the book's, its addresses the
+/// person's own entries. A card made here under the same `UID` is left as it is.
+pub(crate) async fn make_local(
+    write: &mut Write,
+    url: &str,
+    card: Card,
+) -> Result<(), RuntimeError> {
+    let from = Origin::Book(format!("carddav:{url}"));
+    let uid = card
+        .uid
+        .clone()
+        .unwrap_or_else(|| format!("urn:uuid:{}", uuid::Uuid::new_v4()));
+    let id = match contact::card(write, &CardId::local(&uid)).await? {
+        Some(_) => CardId::local(&format!("urn:uuid:{}", uuid::Uuid::new_v4())),
+        None => CardId::local(&uid),
+    };
+    contact::remove_card(write, &card.id).await?;
+    for address in &card.addresses {
+        let held = contact::get(write, address).await?;
+        if held.is_some_and(|held| held.origin == from) {
+            contact::put(write, address, None, &Origin::Manual).await?;
+        }
+    }
+    contact::put_card(
+        write,
+        &Card {
+            id,
+            uid: Some(uid),
+            etag: None,
+            home: Home::Local,
+            ..card
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// Let go of `lost`, which cards of this book no longer list: unless another card of the book

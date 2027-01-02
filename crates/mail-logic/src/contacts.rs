@@ -1,7 +1,11 @@
-//! What reading a `.vcf` file into the address book did, as a value. Reading it is
-//! `mail_core::contacts`'s.
+//! What importing a file of contacts did, as a value (reading a `.vcf` file and writing what it
+//! holds are `mail_core::contacts`'s), how a CSV export of another address book is read
+//! ([`spreadsheet`]), and how cards of one person are made one ([`merge`]).
 
-/// What reading a `.vcf` file did.
+pub mod merge;
+pub mod spreadsheet;
+
+/// What importing a file of contacts did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Imported {
     /// Cards in the file.
@@ -14,4 +18,11 @@ pub struct Imported {
     pub people: usize,
     /// Cards that are not groups and carried no email address: kept, but nothing to write to.
     pub empty: usize,
+    /// Cards of people that were not in the book before.
+    pub added: usize,
+    /// Cards imported before that the file says something else about now, replaced.
+    pub updated: usize,
+    /// Cards and rows left out: in the book already, saying neither a name nor an address, or
+    /// not readable.
+    pub skipped: usize,
 }

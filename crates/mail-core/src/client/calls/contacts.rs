@@ -16,6 +16,36 @@ impl Client {
 }
 
 impl Contacts<'_> {
+    /// `crate::contacts::dismiss`.
+    pub async fn dismiss(&self, address: &str) -> Result<(), CallError> {
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::contacts::dismiss(&mut write, &address)
+                    .await
+                    .map_err(crate::client::CallError::from)?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// `crate::contacts::restore`.
+    pub async fn restore(&self, address: &str) -> Result<(), CallError> {
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |client| {
+                let mut write = client.store().write().await?;
+                crate::contacts::restore(&mut write, &address)
+                    .await
+                    .map_err(crate::client::CallError::from)?;
+                write.commit().await?;
+                Ok(())
+            })
+            .await
+    }
+
     /// `crate::contacts::export`.
     pub async fn export(&self) -> Result<String, CallError> {
         self.0

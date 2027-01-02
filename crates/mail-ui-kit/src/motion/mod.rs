@@ -121,6 +121,10 @@ pub enum Restore {
     View(View),
     /// A redirect still in its grace period: Undo withdraws it.
     Redirect(mail_core::client::compose::Redirected),
+    /// An address taken out of the recipient suggestions: Undo offers it again.
+    Suggestion(String),
+    /// Cards made one: Undo makes them several again.
+    Merged(Box<mail_core::client::contacts::people::Merged>),
 }
 
 impl Restore {
@@ -145,6 +149,10 @@ impl Restore {
                 .withdraw_redirect(redirected)
                 .await
                 .map_err(not_put_back),
+            Restore::Suggestion(address) => {
+                client.book().restore(address).await.map_err(not_put_back)
+            }
+            Restore::Merged(done) => client.people().unmerge(done).await.map_err(not_put_back),
         }
     }
 }

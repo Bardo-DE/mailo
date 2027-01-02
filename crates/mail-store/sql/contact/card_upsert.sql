@@ -1,4 +1,5 @@
-INSERT INTO card (id, book, href, uid, etag, name, vcard, edit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO card (id, book, href, uid, etag, name, vcard, edit, unsent)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
   book = excluded.book,
   href = excluded.href,
@@ -6,4 +7,5 @@ ON CONFLICT (id) DO UPDATE SET
   etag = excluded.etag,
   name = excluded.name,
   vcard = excluded.vcard,
-  edit = excluded.edit
+  edit = excluded.edit,
+  unsent = excluded.unsent

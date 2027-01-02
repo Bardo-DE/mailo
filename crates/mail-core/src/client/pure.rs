@@ -173,7 +173,8 @@ pub mod contacts {
         }
     }
     pub mod people {
-        pub use crate::client::book::{Added, PersonError};
+        pub use crate::client::book::{Added, MergeError, PersonError};
+        pub use crate::contacts::merge::Merged;
         pub use mail_domain::pim::vcard::Details;
 
         /// What `card` says, for the editor.

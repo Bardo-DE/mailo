@@ -14,6 +14,7 @@ const LIST: &str = include_str!("../../sql/contact/book_list.sql");
 const UPSERT: &str = include_str!("../../sql/contact/book_upsert.sql");
 const REMOVE: &str = include_str!("../../sql/contact/book_remove.sql");
 const SET_TOKEN: &str = include_str!("../../sql/contact/book_set_token.sql");
+const FOR_NEW: &str = include_str!("../../sql/contact/book_for_new.sql");
 
 /// One CardDAV address book, and where the last sync of it left off.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -50,6 +51,17 @@ pub async fn book(reads: &mut impl Reads, url: &str) -> Result<Option<AddressBoo
 pub async fn books(reads: &mut impl Reads) -> Result<Vec<AddressBook>, StoreError> {
     let rows = sqlx::query(LIST).fetch_all(reads.connection()).await?;
     rows.iter().map(book_of).collect()
+}
+
+/// The address book a card made here goes to: of the books that can be written to, kept in step
+/// by a source that is on, the first of the source added first. `None` when there is none.
+pub async fn book_for_new(reads: &mut impl Reads) -> Result<Option<String>, StoreError> {
+    let stored = sqlx::query(FOR_NEW)
+        .fetch_optional(reads.connection())
+        .await?;
+    stored
+        .map(|row| row.try_get("url").map_err(StoreError::from))
+        .transpose()
 }
 
 /// Adds an address book, or replaces the token, account and login of the one at its URL.

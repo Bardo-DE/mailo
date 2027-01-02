@@ -1,6 +1,6 @@
 INSERT INTO contact (address, name, name_rank, name_at, written_count, written_last,
-                     received_count, received_last, score, kind, origin, origin_book, account)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     received_count, received_last, score, kind, origin, origin_book, account, dismissed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (address) DO UPDATE SET
   name = excluded.name,
   name_rank = excluded.name_rank,
@@ -13,4 +13,5 @@ ON CONFLICT (address) DO UPDATE SET
   kind = excluded.kind,
   origin = excluded.origin,
   origin_book = excluded.origin_book,
-  account = excluded.account
+  account = excluded.account,
+  dismissed_at = excluded.dismissed_at

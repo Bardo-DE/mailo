@@ -138,3 +138,28 @@ impl From<crate::contacts::people::Added> for Added {
         }
     }
 }
+
+/// Why cards were not merged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeError {
+    /// A merge takes two cards or more.
+    Fewer,
+    /// One of them is not there any more.
+    Gone,
+    /// One of them is in an address book that is only read.
+    ReadOnly { name: String },
+    /// Anything else.
+    Other(CallError),
+}
+
+impl From<crate::contacts::merge::MergeError> for MergeError {
+    fn from(error: crate::contacts::merge::MergeError) -> Self {
+        use crate::contacts::merge::MergeError as Core;
+        match error {
+            Core::Fewer => MergeError::Fewer,
+            Core::Gone => MergeError::Gone,
+            Core::ReadOnly { name } => MergeError::ReadOnly { name },
+            Core::Core(other) => MergeError::Other(other.into()),
+        }
+    }
+}

@@ -143,6 +143,8 @@ pub fn delete_group(name: &str) -> String {
 
 /// What deleting a card leaves.
 pub const DELETE_CONTACT_KEEPS: &str = "Mail from and to them is kept. This can’t be undone.";
+/// What deleting a card its address book's server has takes, and leaves.
+pub const DELETE_SYNCED_CONTACT: &str = "It is removed from the address book on the server too. Mail from and to them is kept. This can’t be undone.";
 /// What deleting a group leaves.
 pub const DELETE_GROUP_KEEPS: &str = "The people in it stay in Contacts. This can’t be undone.";
 

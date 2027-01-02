@@ -1,7 +1,7 @@
 //! The address book the composer completes from, and the people behind it: the tables `contact`,
 //! `contact_key` and `contact_sent` (what mail teaches about an address), `address_book`, `card`,
 //! `card_address`, `card_group`, `card_group_member` (CardDAV books and the cards and groups in
-//! them, or made here) and `vip`.
+//! them, or made here), `card_gone` and `vip`.
 //!
 //! What a message or a submission teaches, how an entry ranks and which entries a typed prefix
 //! finds are `mail_logic::contact::learn`'s. This module reads the rows those rules need, calls
@@ -22,14 +22,16 @@ use crate::{Areas, Reads, StoreError, Write};
 
 mod book;
 mod card;
+mod gone;
 mod group;
 mod source;
 #[cfg(test)]
 mod tests;
 mod vip;
 
-pub use book::{AddressBook, book, books, put_book, remove_book, set_book_token};
+pub use book::{AddressBook, book, book_for_new, books, put_book, remove_book, set_book_token};
 pub use card::{Card, CardId, card, card_of, cards, cards_in_book, put_card, remove_card};
+pub use gone::{Gone, gone, put_gone, remove_gone};
 pub use group::{Group, GroupId, group, groups, put_group, remove_group};
 pub use mail_logic::contact::{Contact, Kind, Origin, Tally};
 pub use source::{
@@ -44,6 +46,7 @@ const SUGGEST: &str = include_str!("../sql/contact/suggest.sql");
 const SUGGEST_ALL: &str = include_str!("../sql/contact/suggest_all.sql");
 const UPSERT: &str = include_str!("../sql/contact/upsert.sql");
 const REMOVE: &str = include_str!("../sql/contact/remove.sql");
+const DISMISSED: &str = include_str!("../sql/contact/dismissed.sql");
 const KEYS_DELETE: &str = include_str!("../sql/contact/keys_delete.sql");
 const SENT_TAKE: &str = include_str!("../sql/contact/sent_take.sql");
 const SENT_KEEP: &str = include_str!("../sql/contact/sent_keep.sql");
@@ -68,6 +71,9 @@ pub enum Edit {
     /// Edited here and refused for good: not sent again until the server's card changes or it is
     /// edited again.
     Refused,
+    /// Made here and not on the server yet: the next sync of its book creates it. Only a
+    /// person's card is ever this.
+    New,
 }
 
 /// Where a card or a group lives, which decides where an edit goes.
@@ -99,10 +105,32 @@ impl Home {
         matches!(
             self,
             Home::Book {
-                edit: Edit::Edited,
+                edit: Edit::Edited | Edit::New,
                 ..
             }
         )
+    }
+
+    /// Whether this is a card its book's server does not have yet.
+    pub fn is_unsent(&self) -> bool {
+        matches!(
+            self,
+            Home::Book {
+                edit: Edit::New,
+                ..
+            }
+        )
+    }
+
+    /// This after a change made here: marked edited, except that a card the server does not
+    /// have yet is still to be created.
+    #[must_use]
+    pub fn changed(self) -> Home {
+        if self.is_unsent() {
+            self
+        } else {
+            self.marked(Edit::Edited)
+        }
     }
 
     /// This with its change marked as `edit`; a local one is left as it is.
@@ -119,7 +147,12 @@ impl Home {
         match self {
             Home::Local => (None, None, None),
             Home::Book { url, href, edit } => {
-                (Some(url.as_str()), Some(href.as_str()), Some(edit.word()))
+                let word = match edit {
+                    // Kept as an edit, with the card's `unsent` column beside it.
+                    Edit::New => Edit::Edited.word(),
+                    Edit::Synced | Edit::Edited | Edit::Refused => edit.word(),
+                };
+                (Some(url.as_str()), Some(href.as_str()), Some(word))
             }
         }
     }
@@ -200,8 +233,10 @@ pub async fn suggest(
             }
         };
         for stored in &rows {
-            let contact = row_of(stored)?.contact;
-            if needle.matches(&learn::keys(&contact)) && contact.offered() {
+            let row = row_of(stored)?;
+            let dismissed = row.dismissed_at.is_some();
+            let contact = row.contact;
+            if needle.matches(&learn::keys(&contact)) && contact.offered() && !dismissed {
                 found.push(contact);
                 if found.len() == k {
                     return Ok(found);
@@ -249,6 +284,46 @@ pub async fn remove(write: &mut Write, address: &str) -> Result<bool, StoreError
     }
     write.touch(Areas::CONTACTS);
     Ok(true)
+}
+
+/// Take `address` out of what [`suggest`] offers, from `at` until it is written to after that.
+/// The entry and any card listing it stay. Whether there was an entry.
+pub async fn dismiss(write: &mut Write, address: &str, at: Timestamp) -> Result<bool, StoreError> {
+    set_dismissed(write, address, Some(at)).await
+}
+
+/// Offer `address` again: Undo of [`dismiss`], and what adding it by hand does. Whether there
+/// was an entry.
+pub async fn restore(write: &mut Write, address: &str) -> Result<bool, StoreError> {
+    set_dismissed(write, address, None).await
+}
+
+async fn set_dismissed(
+    write: &mut Write,
+    address: &str,
+    at: Option<Timestamp>,
+) -> Result<bool, StoreError> {
+    let Some(address) = learn::normalise(address) else {
+        return Ok(false);
+    };
+    let Some(mut held) = row(write, &address).await? else {
+        return Ok(false);
+    };
+    if held.dismissed_at != at {
+        held.dismissed_at = at;
+        let keys = learn::key_words(&held.contact);
+        save(write, &held, Some(keys)).await?;
+        write.touch(Areas::CONTACTS);
+    }
+    Ok(true)
+}
+
+/// Every address taken out of the suggestions.
+pub async fn dismissed(reads: &mut impl Reads) -> Result<Vec<String>, StoreError> {
+    let rows = sqlx::query(DISMISSED).fetch_all(reads.connection()).await?;
+    rows.iter()
+        .map(|row| row.try_get("address").map_err(StoreError::from))
+        .collect()
 }
 
 /// What an ingested message teaches the book, once per message: the message is marked counted
@@ -377,6 +452,7 @@ async fn save(write: &mut Write, row: &Row, before: Option<Vec<String>>) -> Resu
         .bind(origin)
         .bind(source)
         .bind(contact.account.as_ref().map(AccountId::as_str))
+        .bind(row.dismissed_at.map(codec::millis))
         .execute(write.connection())
         .await?;
     let keys = learn::key_words(contact);
@@ -440,5 +516,6 @@ fn row_of(stored: &SqliteRow) -> Result<Row, StoreError> {
         name_rank: NameRank::from_word(&stored.try_get::<String, _>("name_rank")?)
             .map_err(unreadable(what))?,
         name_at: when("name_at")?,
+        dismissed_at: when("dismissed_at")?,
     })
 }

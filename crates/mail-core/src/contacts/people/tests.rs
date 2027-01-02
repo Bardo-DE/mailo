@@ -156,10 +156,33 @@ async fn an_edit_is_made_onto_the_card_and_a_synced_one_is_marked_for_writing_ba
         None,
         "an address taken off, that no mail knew, goes"
     );
+    // A card of a book only read is that book's to delete.
+    contact::put_book(
+        &mut write,
+        &AddressBook {
+            url: BOOK.to_owned(),
+            read_only: true,
+            ..AddressBook::default()
+        },
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         forget(&mut write, &held.id).await,
         Err(PersonError::InBook { name }) if name == "Admiral Hopper"
     ));
+}
+
+#[tokio::test]
+async fn a_synced_card_deleted_here_is_owed_to_its_server() {
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    let held = synced(&mut write).await;
+    forget(&mut write, &held.id).await.unwrap();
+    assert_eq!(contact::card(&mut write, &held.id).await.unwrap(), None);
+    let owed = contact::gone(&mut write, BOOK).await.unwrap();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].href, held.id.0);
 }
 
 #[tokio::test]
@@ -288,4 +311,54 @@ async fn a_card_without_a_uid_imported_twice_is_one_person() {
         crate::contacts::import(&mut write, card).await.unwrap();
     }
     assert_eq!(contact::cards(&mut write).await.unwrap().len(), 1);
+}
+
+/// Merged cards say all that each said, and Undo makes them the cards they were.
+#[tokio::test]
+async fn a_merge_loses_nothing_and_is_undone() {
+    use crate::contacts::merge::{merge, unmerge};
+    let (_dir, store) = open().await;
+    let mut write = store.write().await.unwrap();
+    let first = create(
+        &mut write,
+        &Details {
+            phones: vec!["1".to_owned()],
+            note: "First.".to_owned(),
+            ..Details::of("Ada", "ada@example.test")
+        },
+    )
+    .await
+    .unwrap();
+    let second = create(
+        &mut write,
+        &Details {
+            emails: vec![
+                "ada@example.test".to_owned(),
+                "a@home.example.test".to_owned(),
+            ],
+            phones: vec!["2".to_owned()],
+            note: "Second.".to_owned(),
+            ..Details::of("Ada King", "")
+        },
+    )
+    .await
+    .unwrap();
+
+    let done = merge(&mut write, &[first.id.clone(), second.id.clone()])
+        .await
+        .unwrap();
+    assert_eq!(contact::cards(&mut write).await.unwrap().len(), 1);
+    let one = details(&done.card);
+    assert_eq!(one.emails, ["ada@example.test", "a@home.example.test"]);
+    assert_eq!(one.phones, ["1", "2"]);
+    for said in ["First.", "Second.", "Ada King"] {
+        assert!(one.note.contains(said), "{:?}", one.note);
+    }
+
+    unmerge(&mut write, &done).await.unwrap();
+    let mut back = contact::cards(&mut write).await.unwrap();
+    back.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+    let mut were = vec![first, second];
+    were.sort_by(|a, b| a.id.0.cmp(&b.id.0));
+    assert_eq!(back, were);
 }

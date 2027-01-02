@@ -1,10 +1,11 @@
-//! What was edited here, sent to the server that has the card.
+//! What was made, edited or deleted here, sent to the server that has the address book.
 
 use super::group::group_card;
+use super::make_local;
 use super::person::merged;
 use crate::runtime::RuntimeError;
-use mail_backends::{Books, CardPut};
-use mail_store::contact::{self, Card, Edit, Group, Home};
+use mail_backends::{Books, CardDelete, CardPut};
+use mail_store::contact::{self, AddressBook, Card, Edit, Gone, Group, Home};
 use mail_store::{Reads, Store, StoreError, Write};
 
 /// A group or a person's card edited here that one sync did not write back.
@@ -112,11 +113,190 @@ async fn edited(reads: &mut impl Reads, book: &str) -> Result<Vec<Entry>, StoreE
 /// that edit is still to be sent, and the next sync sends it.
 async fn replace(store: &Store, sent: &Entry, now: Entry) -> Result<(), RuntimeError> {
     let mut write = store.write().await?;
-    if sent.held(&mut write).await?.as_ref() == Some(sent) {
-        now.put(&mut write).await?;
+    match sent.held(&mut write).await? {
+        Some(held) if held == *sent => now.put(&mut write).await?,
+        Some(_) => {}
+        None => owe_newer(&mut write, &now).await?,
     }
     write.commit().await?;
     Ok(())
+}
+
+/// A card deleted while it was being sent is owed its deletion under the etag the send left it
+/// with.
+async fn owe_newer(write: &mut Write, sent: &Entry) -> Result<(), StoreError> {
+    let Entry::Person(card) = sent else {
+        return Ok(());
+    };
+    let Some(book) = card.home.book() else {
+        return Ok(());
+    };
+    let owed = contact::gone(write, book).await?;
+    if let Some(gone) = owed.into_iter().find(|gone| gone.href == card.id.0) {
+        let etag = card.etag.clone();
+        contact::put_gone(write, &Gone { etag, ..gone }).await?;
+    }
+    Ok(())
+}
+
+/// Delete on `server` every card of `book` deleted here, each only if it is still the one last
+/// seen, and one merged into another only once that one's server has it. One the server changed since, or will not delete, is no longer owed: `book`'s token is
+/// dropped, so that the listing after this one brings it back. How many were deleted, and which
+/// were not.
+pub(super) async fn delete_back(
+    server: &dyn Books,
+    store: &Store,
+    book: &mut AddressBook,
+) -> Result<(usize, Vec<Unwritten>), RuntimeError> {
+    let owed = contact::gone(&mut store.read().await?, &book.url).await?;
+    let mut deleted = 0;
+    let mut undone = Vec::new();
+    for gone in owed {
+        let into = match &gone.into {
+            Some(id) => contact::card(&mut store.read().await?, id).await?,
+            None => None,
+        };
+        match into.map(|card| card.home) {
+            // Gone, on this computer only, or on its server as it is here.
+            None
+            | Some(Home::Local)
+            | Some(Home::Book {
+                edit: Edit::Synced, ..
+            }) => {}
+            // Still to be sent: the deletion waits for it.
+            Some(Home::Book {
+                edit: Edit::Edited | Edit::New,
+                ..
+            }) => continue,
+            // Never taken: deleting this one would lose what it says.
+            Some(Home::Book {
+                edit: Edit::Refused,
+                ..
+            }) => {
+                bring_back(store, book, &gone).await?;
+                undone.push(Unwritten {
+                    name: gone.name,
+                    why: "the server did not take the card it was merged into, so it is back"
+                        .to_owned(),
+                });
+                continue;
+            }
+        }
+        let why = match server.delete(&gone.href, gone.etag.as_deref()).await? {
+            CardDelete::Deleted => {
+                let mut write = store.write().await?;
+                contact::remove_gone(&mut write, &gone.href).await?;
+                write.commit().await?;
+                deleted += 1;
+                continue;
+            }
+            CardDelete::Changed => {
+                bring_back(store, book, &gone).await?;
+                "it changed on the server since, so it was not deleted there and is back".to_owned()
+            }
+            CardDelete::Refused(status) if refused_for_good(status) => {
+                bring_back(store, book, &gone).await?;
+                format!("the server does not delete it ({status}), so it is back")
+            }
+            CardDelete::Refused(status) => refusal(status),
+        };
+        undone.push(Unwritten {
+            name: gone.name,
+            why,
+        });
+    }
+    Ok((deleted, undone))
+}
+
+/// Owe `gone` no longer, and list the whole book again, which fetches the card once more.
+async fn bring_back(
+    store: &Store,
+    book: &mut AddressBook,
+    gone: &Gone,
+) -> Result<(), RuntimeError> {
+    let mut write = store.write().await?;
+    contact::remove_gone(&mut write, &gone.href).await?;
+    contact::set_book_token(&mut write, &book.url, None).await?;
+    write.commit().await?;
+    book.token = None;
+    Ok(())
+}
+
+/// Record that the server took `sent`, a card it did not have, as `vcard` under `etag`. One
+/// edited on the way is on the server and still to be sent; one deleted on the way is owed its
+/// deletion.
+async fn created(
+    store: &Store,
+    book: &str,
+    sent: &Card,
+    etag: Option<String>,
+) -> Result<(), RuntimeError> {
+    let mut write = store.write().await?;
+    match contact::card(&mut write, &sent.id).await? {
+        Some(held) if held == *sent => {
+            let home = held.home.clone().marked(Edit::Synced);
+            contact::put_card(&mut write, &Card { etag, home, ..held }).await?;
+        }
+        Some(held) if held.home.is_unsent() => {
+            let home = held.home.clone().marked(Edit::Edited);
+            contact::put_card(&mut write, &Card { etag, home, ..held }).await?;
+        }
+        Some(_) => {}
+        None => {
+            if contact::book(&mut write, book).await?.is_some() {
+                let gone = Gone {
+                    href: sent.id.0.clone(),
+                    book: book.to_owned(),
+                    name: sent.name.clone(),
+                    etag,
+                    into: None,
+                };
+                contact::put_gone(&mut write, &gone).await?;
+            }
+        }
+    }
+    write.commit().await?;
+    Ok(())
+}
+
+/// Create `card`, which the server does not have, there. `None` when it took it, else why not.
+/// A card it will never take stays, on this computer only.
+async fn create(
+    server: &dyn Books,
+    store: &Store,
+    book: &str,
+    card: &Card,
+) -> Result<Option<String>, RuntimeError> {
+    let Home::Book { href, .. } = &card.home else {
+        return Ok(None);
+    };
+    Ok(match server.create(href, card.vcard.clone()).await? {
+        CardPut::Stored(etag) => {
+            created(store, book, card, etag).await?;
+            None
+        }
+        // Something is there already: most likely this card, from a try whose answer was lost.
+        // It is sent over what is there, as any edit is.
+        CardPut::Changed => {
+            let there = Card {
+                home: card.home.clone().marked(Edit::Edited),
+                ..card.clone()
+            };
+            replace(store, &Entry::Person(card.clone()), Entry::Person(there)).await?;
+            Some("the server has a card there already; the next sync sends this over it".to_owned())
+        }
+        CardPut::Refused(status) if refused_for_good(status) => {
+            let mut write = store.write().await?;
+            if let Some(held) = contact::card(&mut write, &card.id).await? {
+                make_local(&mut write, book, held).await?;
+            }
+            write.commit().await?;
+            Some(format!(
+                "the server does not take it ({status}); it is kept on this computer only"
+            ))
+        }
+        CardPut::Refused(status) => Some(refusal(status)),
+    })
 }
 
 /// Send every group and person's card of the book `book` edited here to `server`, each only if
@@ -135,6 +315,18 @@ pub(super) async fn write_back(
     let mut written = 0;
     let mut unwritten = Vec::new();
     for entry in edited {
+        if let Entry::Person(card) = &entry
+            && card.home.is_unsent()
+        {
+            match create(server, store, book, card).await? {
+                None => written += 1,
+                Some(why) => unwritten.push(Unwritten {
+                    name: card.name.clone(),
+                    why,
+                }),
+            }
+            continue;
+        }
         let Home::Book { href, .. } = entry.home() else {
             continue;
         };
@@ -260,6 +452,18 @@ mod tests {
                 keep(self.0, &card("Ada Lovelace")).await;
                 Ok(CardPut::Stored(Some("\"2\"".to_owned())))
             })
+        }
+
+        fn create<'a>(&'a self, _: &'a str, _: String) -> Answer<'a, Result<CardPut, Error>> {
+            unreachable!("not asked")
+        }
+
+        fn delete<'a>(
+            &'a self,
+            _: &'a str,
+            _: Option<&'a str>,
+        ) -> Answer<'a, Result<CardDelete, Error>> {
+            unreachable!("not asked")
         }
     }
 

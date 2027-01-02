@@ -140,3 +140,6 @@ pub const KEYBOARD_SHORTCUTS: &str = "Keyboard Shortcuts";
 pub const REPORT_PROBLEM: &str = "Report a Problem";
 /// Over which signature an address's messages start with.
 pub const SIGNATURE_USED: &str = "Start messages with";
+
+/// The file dialog's name for the files contacts are imported from.
+pub const CONTACT_FILES: &str = "Contacts";

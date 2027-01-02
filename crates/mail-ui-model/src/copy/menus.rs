@@ -308,6 +308,15 @@ pub const APPLY_RULES: &str = "Apply Rules";
 pub const IMPORT_CONTACTS: &str = "Import Contacts…";
 pub const EXPORT_CONTACTS: &str = "Export Contacts…";
 
+// Settings › Contacts.
+pub const IMPORT_FILE: &str = "Import…";
+pub const MERGE_CONTACTS: &str = "Merge Contacts…";
+/// Offered when cards share an email address.
+pub const MERGE_DUPLICATES: &str = "Merge Duplicates…";
+
+// A recipient suggestion.
+pub const REMOVE_SUGGESTION: &str = "Remove from Suggestions";
+
 // A rule's right-click menu in Settings › Rules.
 pub const MOVE_UP: &str = "Move Up";
 pub const MOVE_DOWN: &str = "Move Down";

@@ -1,5 +1,5 @@
 //! The native file dialog: the sheets' File… and Folder…, the composer's Attach and the
-//! Contacts sheet's Import vCard….
+//! Contacts sheet's Import….
 //!
 //! `rfd` through the desktop portal, so it opens the desktop's own dialog. The dialog blocks
 //! until it is answered, so it is opened on a blocking thread, from the click.
@@ -24,7 +24,7 @@ pub enum Ask {
     Folder,
     /// Any number of files of any kind, to attach to a draft.
     Attachments,
-    /// Any number of vCard files, to import into Contacts.
+    /// Any number of vCard or CSV files, to import into Contacts.
     Cards,
     /// Any number of pictures, to show in a draft's body: `/` › Image.
     Images,
@@ -71,7 +71,10 @@ impl Dialogs {
                 Ask::Folder => dialog.pick_folder().into_iter().collect(),
                 Ask::Attachments => dialog.pick_files().unwrap_or_default(),
                 Ask::Cards => dialog
-                    .add_filter("vCard", &["vcf", "vcard"])
+                    .add_filter(
+                        mail_ui_model::copy::titles::CONTACT_FILES,
+                        &["vcf", "vcard", "csv"],
+                    )
                     .pick_files()
                     .unwrap_or_default(),
                 // What `mail_logic::compose::shows_inline` takes.

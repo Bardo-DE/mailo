@@ -10,7 +10,7 @@
 
 use super::client::{Client, json, segment};
 use super::{Asked, GraphError};
-use crate::{Answer, BookChanges, Books, CardCopy, CardPut, Error, FoundBook, How};
+use crate::{Answer, BookChanges, Books, CardCopy, CardDelete, CardPut, Error, FoundBook, How};
 use mail_domain::pim::Postal;
 use mail_domain::pim::vcard::{self, Details};
 use mail_net::NetError;
@@ -257,6 +257,19 @@ impl Books for GraphContacts {
     ) -> Answer<'a, Result<CardPut, Error>> {
         // Read only: `405 Method Not Allowed`, without asking.
         Box::pin(async { Ok(CardPut::Refused(405)) })
+    }
+
+    fn create<'a>(&'a self, _: &'a str, _: String) -> Answer<'a, Result<CardPut, Error>> {
+        // Read only, as above.
+        Box::pin(async { Ok(CardPut::Refused(405)) })
+    }
+
+    fn delete<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a str>,
+    ) -> Answer<'a, Result<CardDelete, Error>> {
+        Box::pin(async { Ok(CardDelete::Refused(405)) })
     }
 }
 
