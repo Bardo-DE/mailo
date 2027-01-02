@@ -584,7 +584,7 @@
   margin: var(--s-10) calc(-1 * var(--s-18)) 0;
   border-top: var(--hair) solid var(--line-soft);
 }
-.passed-on > iframe {
+.passed-on > :last-child {
   width: 100%;
   margin: 0;
   border: 0;
