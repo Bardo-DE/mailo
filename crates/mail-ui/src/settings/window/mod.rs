@@ -163,6 +163,10 @@ pub fn go_to(shell: Signal<Shell>, at: SettingsAt) {
             turn(shell, PageId::CONTACTS);
             crate::settings::contacts::page::push(shell, ContactsPage::Person(card));
         }
+        SettingsAt::NewCard(details) => {
+            turn(shell, PageId::CONTACTS);
+            crate::settings::contacts::page::push(shell, ContactsPage::NewPerson(details));
+        }
     });
 }
 

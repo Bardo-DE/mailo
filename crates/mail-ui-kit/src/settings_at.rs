@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::watch;
 use ui_components::prelude::*;
 
-/// Where the Settings window is asked to be: a page, a page of one account's, one Space's pushed over Spaces, one person's card pushed over Contacts, or a new rule's page over Rules.
+/// Where the Settings window is asked to be: a page, a page of one account's, one Space's pushed over Spaces, one person's card or a new one pushed over Contacts, or a new rule's page over Rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsAt {
     Page(PageId),
@@ -19,6 +19,8 @@ pub enum SettingsAt {
     Account(AccountId, PageId),
     Space(SpaceId),
     Card(mail_core::client::contacts::CardId),
+    /// A new card's page, filled in with these.
+    NewCard(mail_core::client::contacts::people::Details),
     /// A new rule of the account's, about mail from the address.
     NewRule(AccountId, String),
 }
@@ -30,7 +32,7 @@ impl SettingsAt {
             SettingsAt::Page(page) => *page,
             SettingsAt::Account(_, page) => *page,
             SettingsAt::Space(_) => PageId::SPACES,
-            SettingsAt::Card(_) => PageId::CONTACTS,
+            SettingsAt::Card(_) | SettingsAt::NewCard(_) => PageId::CONTACTS,
             SettingsAt::NewRule(..) => PageId::RULES,
         }
     }
@@ -41,7 +43,10 @@ impl SettingsAt {
             SettingsAt::Account(account, _) | SettingsAt::NewRule(account, _) => {
                 Some(account.clone())
             }
-            SettingsAt::Page(_) | SettingsAt::Space(_) | SettingsAt::Card(_) => None,
+            SettingsAt::Page(_)
+            | SettingsAt::Space(_)
+            | SettingsAt::Card(_)
+            | SettingsAt::NewCard(_) => None,
         }
     }
 }
@@ -55,6 +60,7 @@ impl SettingsAt {
             SettingsAt::Page(_)
             | SettingsAt::Account(..)
             | SettingsAt::Card(_)
+            | SettingsAt::NewCard(_)
             | SettingsAt::NewRule(..) => list,
         }
     }
@@ -69,7 +75,8 @@ impl SettingsAt {
             SettingsAt::Page(_)
             | SettingsAt::Account(..)
             | SettingsAt::Space(_)
-            | SettingsAt::Card(_) => list,
+            | SettingsAt::Card(_)
+            | SettingsAt::NewCard(_) => list,
         }
     }
 
@@ -78,6 +85,7 @@ impl SettingsAt {
         let list = PanePath::new(ContactsPage::List);
         match self {
             SettingsAt::Card(card) => list.pushed(ContactsPage::Person(card.clone())),
+            SettingsAt::NewCard(details) => list.pushed(ContactsPage::NewPerson(details.clone())),
             SettingsAt::Page(_)
             | SettingsAt::Account(..)
             | SettingsAt::Space(_)
@@ -175,9 +183,16 @@ pub fn open_space(space: SpaceId) {
 }
 
 /// Open Settings on `card`'s page, pushed over Contacts, or raise it and turn it there: a
-/// sender's Show Contact Card.
+/// sender's Show Contact Card or Edit Contact….
 pub fn open_card(card: mail_core::client::contacts::CardId) {
     ask(Some(SettingsAt::Card(card)));
+}
+
+/// Open Settings on a new card's page filled in with `details`, pushed over Contacts, or raise
+/// it and turn it there: Edit Contact… on a sender nobody's card lists. No card is made until the
+/// page is saved.
+pub fn open_new_card(details: mail_core::client::contacts::people::Details) {
+    ask(Some(SettingsAt::NewCard(details)));
 }
 
 /// Open Settings on a new rule of `account`'s about mail from `email`, or raise it and turn it

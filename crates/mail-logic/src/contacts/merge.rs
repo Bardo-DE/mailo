@@ -6,16 +6,16 @@
 //! reads) is the union of all of them.
 
 use mail_domain::pim::line::{ContentLine, unescape};
-use mail_domain::pim::vcard::{Card, Version};
+use mail_domain::pim::vcard::{Card, Details, Version};
 use std::collections::BTreeMap;
 
 /// The property a merged card of a synced book carries until its server has taken it, so that
 /// what the merge added is not lost on the way there (`mail_core::runtime::books`).
 pub const MERGED: &str = "X-MAILO-MERGED";
 
-/// The property of a card whose merge was undone after its server had taken it: it is sent whole
-/// rather than over the server's.
-pub const WHOLE: &str = "X-MAILO-WHOLE";
+/// A line of a card whose merge was undone after its server had taken it, one for each property
+/// the merge brought that the editor does not show: `NAME:value`, to be taken off the server's.
+pub const TAKE_OFF: &str = "X-MAILO-TAKE-OFF";
 
 /// A second photo, kept on the card beside the one it shows.
 const OTHER_PHOTO: &str = "X-MAILO-PHOTO";
@@ -157,6 +157,62 @@ fn add_lines(out: &mut Card, card: &Card, at: usize, facts: &mut Vec<String>) {
             line.group = Some(format!("m{at}{group}"));
         }
         out.other.push(line);
+    }
+}
+
+/// The lines that mark for taking off ([`TAKE_OFF`]) what `merged` holds and `before`, the card
+/// that stayed as it was, did not.
+pub fn brought(before: &Card, merged: &Card) -> Vec<ContentLine> {
+    merged
+        .other
+        .iter()
+        .filter(|line| line.name != MERGED)
+        .filter(|line| !before.other.iter().any(|held| same(held, line)))
+        .map(|line| ContentLine::new(TAKE_OFF, format!("{}:{}", line.name, line.value)))
+        .collect()
+}
+
+/// `server` without the properties `edited` marks for taking off. One the server has since given
+/// another value stays.
+pub fn taken_off(mut server: Card, edited: &Card) -> Card {
+    server.other.retain(|line| {
+        let said = format!("{}:{}", line.name, line.value);
+        !edited
+            .other
+            .iter()
+            .any(|mark| mark.name == TAKE_OFF && mark.value == said)
+    });
+    server
+}
+
+fn same(a: &ContentLine, b: &ContentLine) -> bool {
+    a.name == b.name && a.value == b.value
+}
+
+/// What undoing a merge puts back in the fields the editor shows: `before`, the card as it was,
+/// with whatever changed from `merged`, what the merge made of it, to `now`, what it says today.
+/// So a change its server made in between is not undone with the merge.
+pub fn undone(before: Details, merged: &Details, now: &Details) -> Details {
+    fn field<T: PartialEq + Clone>(before: T, merged: &T, now: &T) -> T {
+        if now == merged { before } else { now.clone() }
+    }
+    fn list<T: PartialEq + Clone>(mut before: Vec<T>, merged: &[T], now: &[T]) -> Vec<T> {
+        before.retain(|held| !merged.contains(held) || now.contains(held));
+        for added in now {
+            if !merged.contains(added) && !before.contains(added) {
+                before.push(added.clone());
+            }
+        }
+        before
+    }
+    Details {
+        name: field(before.name, &merged.name, &now.name),
+        emails: list(before.emails, &merged.emails, &now.emails),
+        phones: list(before.phones, &merged.phones, &now.phones),
+        postal: list(before.postal, &merged.postal, &now.postal),
+        org: field(before.org, &merged.org, &now.org),
+        note: field(before.note, &merged.note, &now.note),
+        photo: field(before.photo, &merged.photo, &now.photo),
     }
 }
 

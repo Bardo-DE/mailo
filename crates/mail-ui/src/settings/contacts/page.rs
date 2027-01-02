@@ -69,7 +69,7 @@ fn row_id(page: &ContactsPage) -> Option<String> {
     match page {
         ContactsPage::List => None,
         ContactsPage::Person(id) => Some(format!("contacts-pane-card-{}", key_of(&id.0))),
-        ContactsPage::NewPerson => Some(NEW_BUTTON.to_owned()),
+        ContactsPage::NewPerson(_) => Some(NEW_BUTTON.to_owned()),
         ContactsPage::Group(id) => Some(format!("contacts-pane-group-{}", key_of(&id.0))),
         ContactsPage::Books => Some(BOOKS_ROW.to_owned()),
     }
@@ -144,14 +144,14 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
             let name = match &top {
                 ContactsPage::Person(id) => book::card(&client, id).await.map(|card| card.name),
                 ContactsPage::Group(id) => book::group(&client, id).await.map(|group| group.name),
-                ContactsPage::List | ContactsPage::NewPerson | ContactsPage::Books => None,
+                ContactsPage::List | ContactsPage::NewPerson(_) | ContactsPage::Books => None,
             };
             (top, name)
         }
     });
     let title = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => copy::titles::CONTACTS.to_owned(),
-        ContactsPage::NewPerson => copy::titles::NEW_CONTACT.to_owned(),
+        ContactsPage::NewPerson(_) => copy::titles::NEW_CONTACT.to_owned(),
         ContactsPage::Books => copy::titles::ADDRESS_BOOKS.to_owned(),
         ContactsPage::Person(_) | ContactsPage::Group(_) => named
             .read()
@@ -164,7 +164,11 @@ pub fn Contacts(shell: Signal<Shell>) -> Element {
     let page = use_callback(move |page: ContactsPage| match page {
         ContactsPage::List => rsx! { ContactList { shell, edits, made } },
         ContactsPage::Person(id) => rsx! { CardPage { key: "{id}", shell, edits, id: Some(id) } },
-        ContactsPage::NewPerson => rsx! { CardPage { shell, edits, id: None } },
+        // Keyed by what it starts with: asked for another person, it is another page.
+        ContactsPage::NewPerson(prefill) => {
+            let key = format!("new-{}-{}", prefill.name, prefill.emails.join(","));
+            rsx! { CardPage { key: "{key}", shell, edits, id: None, prefill } }
+        }
         ContactsPage::Group(id) => rsx! { GroupPage { key: "{id}", shell, edits, made, id } },
         ContactsPage::Books => rsx! { BooksPage { edits } },
     });
@@ -492,7 +496,7 @@ fn Add(
                     ..Common::default()
                 },
                 onpick: move |does: Does| match does {
-                    Does::Contact => push(shell, ContactsPage::NewPerson),
+                    Does::Contact => push(shell, ContactsPage::NewPerson(Details::default())),
                     Does::Group => make_group(shell, edits, made),
                     Does::Import => super::import_cards(),
                     Does::Merge => {
@@ -547,14 +551,21 @@ fn typed_into(lines: &mut Vec<String>, at: usize, typed: String) {
 }
 
 /// A card's page: its photo, name, addresses, numbers, postal addresses, organisation and note,
-/// kept by Save; a new card's (`id` none) by Add Contact.
+/// kept by Save; a new card's (`id` none) by Add Contact, starting as `prefill`, which leaving
+/// unchanged loses nothing of.
 #[component]
-fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Element {
+fn CardPage(
+    shell: Signal<Shell>,
+    edits: Signal<u64>,
+    id: Option<CardId>,
+    #[props(default)] prefill: Details,
+) -> Element {
     let read = use_resource({
         let id = id.clone();
         move || {
             let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::CONTACTS);
             let id = id.clone();
+            let prefill = prefill.clone();
             async move {
                 let client = client();
                 match &id {
@@ -566,7 +577,7 @@ fn CardPage(shell: Signal<Shell>, edits: Signal<u64>, id: Option<CardId>) -> Ele
                         };
                         (book::details(&client, id).await, card, deletable)
                     }
-                    None => (Details::default(), None, false),
+                    None => (prefill, None, false),
                 }
             }
         }

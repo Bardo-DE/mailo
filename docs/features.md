@@ -71,8 +71,8 @@
 - Contacts: a local address book, import from vCard or from the CSV Google Contacts and Outlook
   export, vCard export, and sync with Google, Microsoft and any CardDAV server. Google and
   Microsoft accounts' contacts are only read.
-- A contact you make (New Contact, Edit Contact… on a sender, `mailo contacts add` with a name)
-  goes to the CardDAV address book set up first, at its next sync; without one it stays on this
+- A contact you make (New Contact, a new card saved from Edit Contact… on a sender,
+  `mailo contacts add` with a name) goes to the CardDAV address book set up first, at its next sync; without one it stays on this
   computer, as do contacts imported or made before. Deleting or editing a synced card reaches its
   server the same way.
 - Merge cards of one person from Settings › Contacts: nothing a card said is dropped, and Undo

@@ -1506,3 +1506,57 @@ async fn a_merge_reaches_the_server_as_one_update_and_a_delete_and_can_be_undone
     assert!(!first.contains("https://example.test"), "{first}");
     assert!(server.cards[&format!("{BOOK}b.vcf")].1.contains("Ada K"));
 }
+
+#[tokio::test]
+async fn undoing_a_merge_keeps_what_the_server_changed_since() {
+    let server: Shared = Arc::default();
+    {
+        let mut server = server.lock().unwrap();
+        server.put(
+            "a",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:a\r\nFN:Ada\r\nEMAIL:ada@example.test\r\n\
+             END:VCARD\r\n",
+        );
+        server.put(
+            "b",
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:b\r\nFN:Ada K\r\nEMAIL:ada@example.test\r\n\
+             TEL:2\r\nURL:https://example.test\r\nEND:VCARD\r\n",
+        );
+    }
+    let addr = serve(server.clone()).await;
+    let (_dir, store) = seed::open().await;
+    set_up(&store, addr).await;
+    let dav = dav(addr, ada());
+    synced(&dav, &store, addr).await;
+    let id = |name: &str| CardId(base(addr, &format!("{BOOK}{name}.vcf")).to_string());
+    let done = in_write!(store, |write| merge::merge(&mut write, &[id("a"), id("b")])
+        .await
+        .unwrap());
+    synced(&dav, &store, addr).await;
+
+    // Another device adds a number, which a sync brings in, and then a nickname, which none
+    // has yet.
+    let added = |line: &str| {
+        let mut server = server.lock().unwrap();
+        let (_, kept) = &server.cards[&format!("{BOOK}a.vcf")];
+        let changed = kept.replace("END:VCARD", &format!("{line}\r\nEND:VCARD"));
+        server.put("a", &changed);
+    };
+    added("TEL:9");
+    synced(&dav, &store, addr).await;
+    added("NICKNAME:Countess");
+
+    in_write!(store, |write| merge::unmerge(&mut write, &done)
+        .await
+        .unwrap());
+    let sync = synced(&dav, &store, addr).await;
+    assert_eq!(sync.unwritten.len(), 0);
+    let server = server.lock().unwrap();
+    let (_, first) = &server.cards[&format!("{BOOK}a.vcf")];
+    for said in ["TEL:9", "NICKNAME:Countess"] {
+        assert!(first.contains(said), "{said:?} was undone too: {first}");
+    }
+    for brought in ["TEL:2", "https://example.test", "X-MAILO"] {
+        assert!(!first.contains(brought), "{brought:?} left in {first}");
+    }
+}

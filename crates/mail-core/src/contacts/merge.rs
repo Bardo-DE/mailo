@@ -10,7 +10,7 @@ use crate::error::CoreError;
 use crate::runtime::books;
 use mail_domain::pim::line::ContentLine;
 use mail_domain::pim::vcard::{self, Member};
-use mail_logic::contacts::merge::{self, MERGED, WHOLE};
+use mail_logic::contacts::merge::{self, MERGED};
 use mail_store::contact::{self, Card, CardId, Edit, Gone, Group, Home};
 use mail_store::{Reads, StoreError, Write};
 
@@ -182,8 +182,9 @@ async fn rename_members(
 }
 
 /// Put back the cards and groups of a merge as they were. What a server already has of the merge
-/// is undone there by the next sync: the card that stayed is sent whole, and the others are made
-/// again.
+/// is undone there by the next sync: the card that stayed is edited back, and the others are made
+/// again. Undoing is an edit like any other: what its server changed since the merge stays, in
+/// the fields the editor shows when a sync has brought it in, and in everything else always.
 pub async fn unmerge(write: &mut Write, done: &Merged) -> Result<(), CoreError> {
     // The card that stayed goes last, so an address the cards share is named as it names it.
     for (at, card) in done.cards.iter().enumerate().rev() {
@@ -192,13 +193,23 @@ pub async fn unmerge(write: &mut Write, done: &Merged) -> Result<(), CoreError> 
         let back = match now {
             // Its server has the merge: the card as it was is sent over it.
             Some(now) if at == 0 && is_synced(&now.home) => {
-                let mut whole = parsed(card);
-                whole.other.push(ContentLine::new(WHOLE, "1"));
+                let (before, merged) = (parsed(card), parsed(&done.card));
+                let shown = merge::undone(
+                    vcard::details_of(&before),
+                    &vcard::details_of(&merged),
+                    &vcard::details_of(&parsed(&now)),
+                );
+                let marks = merge::brought(&before, &merged);
+                let mut back = vcard::apply(before, &shown);
+                back.other.extend(marks);
                 Card {
-                    vcard: vcard::write(&whole),
                     etag: now.etag,
-                    home: now.home.changed(),
-                    ..card.clone()
+                    ..person_card(
+                        &back,
+                        vcard::write(&back),
+                        card.id.clone(),
+                        now.home.changed(),
+                    )
                 }
             }
             Some(_) => card.clone(),

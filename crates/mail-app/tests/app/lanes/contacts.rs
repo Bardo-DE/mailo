@@ -86,33 +86,6 @@ fn a_vcard_imports_from_the_command_panel_and_a_group_expands_in_to() {
     });
 }
 
-#[test]
-fn edit_contact_from_a_senders_name_opens_their_card() {
-    crate::lane(async move {
-        let mut window = Window::open(async |_| {}).await;
-        window.open_subject("Flight to the conference");
-        let name = ".msg-head [data-row=from] .person-name";
-        window.until("the reader names the sender", |h| h.count(name) >= 1);
-        let at = window.centre(name);
-        window
-            .harness
-            .press(at, ui_components::base::press::PointerButton::Secondary);
-        window.menu_item(copy::menus::EDIT_CONTACT);
-        window
-            .until_stored("a card holds their name and address", async |client| {
-                client
-                    .stored()
-                    .card_of("ada@example.test")
-                    .await
-                    // A failed read is a book without the card, and the wait goes on.
-                    .ok()
-                    .flatten()
-                    .is_some_and(|card| card.name == "Ada Lovelace")
-            })
-            .await;
-    });
-}
-
 /// Return and Tab while the book is still being asked about the last letters are about what is
 /// typed, not who the menu offered for the first one: an address is taken as it is, and a name
 /// waits for its answer.

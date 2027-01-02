@@ -1,7 +1,8 @@
 //! A person named in the reader's header — the sender, and each of whom it went to. A click on
 //! their name opens their card, and a right click the same list at the pointer: what can be done
 //! with them (`mail_ui_kit::person`, the list ⌘K's person offers). Edit Contact… there opens
-//! their card in Settings › Contacts, the one place a person's details are kept.
+//! their card in Settings › Contacts, the one place a person's details are kept, or a new card's
+//! page filled in when they have none.
 
 use crate::reader::{css, pressed};
 use dioxus::prelude::*;
@@ -32,14 +33,16 @@ enum Asked {
     Menu(Rect),
 }
 
-/// What a name offers, in its card and its menu: [`mail_ui_kit::person::rows`], the card's row
-/// saying Edit Contact…, which opens their card in Settings › Contacts, made first when there is
-/// none.
+/// The key of Edit Contact….
+const EDIT: &str = "edit-contact";
+
+/// What a name offers, in its card and its menu: [`mail_ui_kit::person::rows`], with Edit
+/// Contact… ([`mail_ui_kit::person::edit_card`]) in the card's row.
 fn offered(person: &Person, shell: Option<&mail_ui_kit::view::Shell>) -> Vec<MenuItem> {
     mail_ui_kit::person::rows(person, false, shell)
         .into_iter()
         .map(|row| match Act::of_key(&row.key) {
-            Some(Act::Card) => MenuItem::icon(row.key, Icon::Pen, copy::menus::EDIT_CONTACT),
+            Some(Act::Card) => MenuItem::icon(EDIT, Icon::Pen, copy::menus::EDIT_CONTACT),
             Some(Act::Write | Act::Copy | Act::Search | Act::MailWith | Act::Vip) | None => row,
         })
         .collect()
@@ -69,6 +72,11 @@ pub fn PersonName(person: Person, #[props(default)] quiet: bool) -> Element {
         let person = person.clone();
         move |key: String| {
             asked.set(Asked::Resting);
+            if key == EDIT {
+                let (address, name) = (person.address.clone(), person.name.clone());
+                spawn(async move { mail_ui_kit::person::edit_card(&address, &name).await });
+                return;
+            }
             let Some(act) = Act::of_key(&key) else {
                 return;
             };

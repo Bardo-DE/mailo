@@ -3,7 +3,7 @@
 
 use crate::runtime::RuntimeError;
 use mail_domain::pim::vcard;
-use mail_logic::contacts::merge::{self, MERGED, WHOLE};
+use mail_logic::contacts::merge::{self, MERGED};
 use mail_store::Write;
 use mail_store::contact::{self, Card, CardId, Edit, Home};
 
@@ -60,8 +60,8 @@ pub(super) async fn put_person(
 /// the edit began. A server's card that cannot be read leaves the edit as it is.
 ///
 /// A card other cards were merged into ([`MERGED`]) also brings every property it holds that
-/// the server's does not, which the editor does not show. One a merge was undone on
-/// ([`WHOLE`]) is sent as it is, which takes off the server what the merge put there.
+/// the server's does not, which the editor does not show. One a merge was undone on takes off
+/// the server's what it marks ([`merge::TAKE_OFF`]), and is otherwise an edit like any other.
 pub(super) fn merged(edited: &str, server: &str) -> String {
     let (Some(mine), Some(theirs)) = (
         vcard::parse(edited).into_iter().next(),
@@ -69,12 +69,7 @@ pub(super) fn merged(edited: &str, server: &str) -> String {
     ) else {
         return edited.to_owned();
     };
-    if mine.other.iter().any(|line| line.name == WHOLE) {
-        let mut mine = mine;
-        mine.other.retain(|line| line.name != WHOLE);
-        return vcard::write(&mine);
-    }
-    let out = vcard::apply(theirs, &vcard::details_of(&mine));
+    let out = vcard::apply(merge::taken_off(theirs, &mine), &vcard::details_of(&mine));
     match mine.other.iter().any(|line| line.name == MERGED) {
         true => vcard::write(&merge::merged(&out, std::slice::from_ref(&mine))),
         false => vcard::write(&out),

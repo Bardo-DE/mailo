@@ -1,10 +1,11 @@
-//! A person edited from their name in mail: the whole way from a right click on the sender's name
-//! to their card.
+//! A person's name in the reader's header: what a click and a right click on it offer, and what
+//! Edit Contact… there asks for.
 
 use std::sync::Arc;
 
 use dioxus::core::VirtualDom;
 use dioxus::prelude::*;
+use mail_core::client::contacts::people::Details;
 use mail_core::client::testing::Store;
 use ui_components::prelude::*;
 
@@ -41,32 +42,42 @@ async fn settled(dom: &mut VirtualDom, mut seen: Seen) -> Seen {
     seen.merge(drain_seen(dom))
 }
 
+/// Edit Contact… on someone with no card asks for a new card's page filled in with their name
+/// and address, and makes nothing ([`crate::ui::settings_tests::contacts_page`] has what that
+/// page then does).
 #[tokio::test]
-async fn edit_contact_from_the_senders_name_makes_their_card() {
+async fn edit_contact_from_the_senders_name_asks_for_their_page_and_makes_nothing() {
+    use crate::ui::settings_tests::window::Asked;
+    use mail_ui_kit::settings_at::{SettingsAt, SettingsWindows};
     dispatching();
     let (store, _dir): (Arc<Store>, _) = the_book().await;
     let client = crate::ui::fixtures::client(&store);
-    let mut dom = VirtualDom::new(Named).with_root_context(client.clone());
+    let asked = Arc::new(Asked::default());
+    let mut dom = VirtualDom::new(Named)
+        .with_root_context(client.clone())
+        .with_root_context(SettingsWindows(asked.clone()));
     let seen = rebuild_into(&mut dom);
     let seen = settled(&mut dom, seen).await;
-    assert_eq!(client.stored().card_of(HEARD).await.unwrap(), None);
 
     let opened = right_click(&mut dom, seen.all("class", "person-name")[0]);
     let opened = settled(&mut dom, opened).await;
     let editing = pick_named(&mut dom, &opened, copy::menus::EDIT_CONTACT).await;
     let mut seen = settled(&mut dom, editing).await;
-    // The card is written from a task, however long the store takes over it.
+    // Asked from a task, however long the store takes over it.
     crate::ui::fixtures::settle_until_read(
         &mut dom,
         &mut seen,
         std::time::Duration::from_millis(20),
         crate::ui::fixtures::WAIT_BOUND,
-        async |_| {
-            let card = client.stored().card_of(HEARD).await;
-            card.is_ok_and(|card| card.is_some())
-        },
+        async |_| !asked.asks().is_empty(),
     )
     .await;
+    assert_eq!(
+        asked.asks(),
+        [Some(SettingsAt::NewCard(Details::of("Dana Okafor", HEARD)))],
+        "the book's name over the one the reader was given"
+    );
+    assert_eq!(client.stored().card_of(HEARD).await.unwrap(), None);
 }
 
 /// A click on a name opens their card: their address, then what can be done with them, Edit
