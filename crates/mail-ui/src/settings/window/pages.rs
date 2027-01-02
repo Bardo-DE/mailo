@@ -21,6 +21,7 @@ use mail_ui_kit::style as shared;
 use mail_ui_model::copy;
 use mail_ui_model::settings::{Accent, TextZoom, ZoomStep, value_of};
 use settings_types::schema::{Help, KeySpec};
+use std::rc::Rc;
 use ui_components::components::controls::button_model::{Bezel, ImagePosition};
 use ui_components::components::controls::radio_group::Arrangement;
 use ui_components::components::fields::field_row::FieldRow;
@@ -30,6 +31,7 @@ use ui_components::components::menus::pop_up_button::PopUpButton;
 use ui_components::motion::detail::stamp::EventStamp;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
+use ui_components::spell::service::SpellService;
 use ui_components::style::css::accents_css::swatch_var;
 use ui_components::words::Word;
 
@@ -60,6 +62,9 @@ pub enum Line {
     Accent(&'static str),
     /// The schema's text size at this path, a step smaller or bigger at a time ([`TextSizeRow`]).
     TextSize(&'static str),
+    /// Whether misspelt words are underlined (`compose.spelling`), saying so when there is no
+    /// dictionary to check against ([`SpellingRow`]).
+    Spelling(&'static str),
     /// Which account a new message leaves from (`compose.send_from`): Automatic, or one that sends.
     SendFrom,
     /// Which calendar Add to Calendar uses (`calendar.default`), listed on request.
@@ -270,6 +275,12 @@ fn Groups(
                                     )],
                                 }
                             },
+                            Line::Spelling(path) => match key_at(path) {
+                                Some(spec) => rsx! {
+                                    SpellingRow { key: "{path}", value: value_of(&values, &spec), spec, onedit }
+                                },
+                                None => rsx! {},
+                            },
                             Line::SendFrom => rsx! { SendFrom { failed } },
                             Line::Calendar => rsx! { super::calendar::CalendarRow {} },
                             Line::RelayKey => rsx! { RelayKey { failed } },
@@ -389,6 +400,37 @@ fn said_of(
             copy::errors::login_item_not_removed(&why),
         )),
     }
+}
+
+/// Check spelling: its switch, and under its name that no dictionary is installed while there is
+/// none, as the switch would then do nothing.
+#[component]
+fn SpellingRow(
+    spec: KeySpec,
+    value: toml::Value,
+    onedit: EventHandler<(String, toml::Value)>,
+) -> Element {
+    let checker = use_hook(try_consume_context::<Rc<dyn SpellService>>);
+    let languages = use_resource(move || {
+        let checker = checker.clone();
+        async move {
+            match checker {
+                Some(checker) => Some(checker.available().await),
+                // A window with no checker at all has nothing to say of its dictionaries.
+                None => None,
+            }
+        }
+    });
+    let none = matches!(&*languages.read(), Some(Some(found)) if found.is_empty());
+    let spec = if none {
+        KeySpec {
+            help: Help(copy::status::NO_DICTIONARY.to_owned()),
+            ..spec
+        }
+    } else {
+        spec
+    };
+    rsx! { KeyRow { spec, value, onedit } }
 }
 
 /// The accent: a dot in each colour, the one in force ringed.

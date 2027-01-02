@@ -96,6 +96,9 @@ First public release.
 ### Writing and scheduling
 
 - Composer with signatures, templates, spell check, attachments, reply and forward.
+- Spelling is checked in the language each paragraph is written in, by the system's own checker on
+  macOS and Windows and the installed Hunspell dictionaries on Linux. Settings says when there is
+  no dictionary.
 - Replying to a message you sent goes to the people you sent it to. Forwarding downloads the
   message's files first and names any it couldn't attach, and files may be as large as your mail
   server takes.

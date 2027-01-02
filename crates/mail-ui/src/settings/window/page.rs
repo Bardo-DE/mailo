@@ -258,7 +258,7 @@ impl Page for Composing {
                 Line::Key("compose.format"),
                 Line::Key("compose.reply_same_format"),
                 Line::Key("compose.undo_send"),
-                Line::Key("compose.spelling"),
+                Line::Spelling("compose.spelling"),
                 Line::Key("compose.copy_myself"),
                 Line::Key("compose.signature_above_quote"),
             ],

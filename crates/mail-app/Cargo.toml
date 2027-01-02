@@ -176,7 +176,7 @@ base-machine.workspace = true
 ui-components.workspace = true
 # The window: the UI kit's Blitz host (the window, its fonts, focus, clipboard, PDF output), and
 # `print`: the system's print dialog for a PDF (the desktop portal on Linux, else the PDF opened
-# in the viewer); `spell`: the composer's spelling, against the system's Hunspell dictionaries
+# in the viewer); `spell`: the composer's spelling, with the system's checker or dictionaries
 # (none is bundled); `pdf` also rasterises a PDF attachment's first page (`PdfFileThumb`).
 ui-blitz.workspace = true
 ui-host-hooks.workspace = true

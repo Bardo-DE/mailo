@@ -27,6 +27,7 @@ use crate::store::{Seed, seeded_with};
 use drive::{Drive, PRIMARY};
 use mail_ui::ui::native::Dictionaries;
 use mail_ui_kit::configured::Configured;
+use mail_ui_model::copy::status::NO_DICTIONARY;
 
 /// The two counters every window of the app shares: the store's, and the configuration files'.
 use mail_core::Store;
@@ -279,6 +280,10 @@ async fn a_misspelling_is_marked_mended_and_unmarked() {
     until(&mut settings, "the switch is drawn, on", |h| {
         h.attr(off, "aria-checked").as_deref() == Some("true")
     });
+    assert!(
+        !settings.html().contains(NO_DICTIONARY),
+        "Settings said there is no dictionary beside one"
+    );
     let at = centre(&settings, off);
     settings.click(at);
     until(&mut settings, "the switch is off", |h| {
@@ -299,6 +304,33 @@ fn a_misspelling_is_marked_once_left_mended_from_its_menu_and_unmarked_when_spel
         a_misspelling_is_marked_mended_and_unmarked,
     )
     .await;
+    });
+}
+
+/// Settings on a computer with no dictionary: Check spelling says so, as it would do nothing.
+#[test]
+fn settings_says_when_there_is_no_dictionary() {
+    crate::lane(async move {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path()).await;
+        let bare = Dictionaries {
+            config: SpellConfig {
+                dictionaries: vec![dir.path().join("nothing-here")],
+                user: dir.path().join("learned"),
+            },
+            languages: vec![Lang::parse("en_US").unwrap()],
+        };
+        let config = HarnessConfig::new(SETTINGS_VIEW)
+            .with_net(NetPolicy::Local)
+            .with_clock(Clock::Virtual)
+            .with_contexts(contexts(dir.path(), &store, &Configured::default()).with(bare));
+        let mut settings = Harness::new(mail_ui::ui::native::settings_root, config);
+        settle_until(&mut settings, |h| h.count(".settings-page") == 1);
+        let at = centre(&settings, ".ds-sidebar [aria-label=\"Composing\"]");
+        settings.click(at);
+        until(&mut settings, "the row says there is no dictionary", |h| {
+            h.html().contains(NO_DICTIONARY)
+        });
     });
 }
 

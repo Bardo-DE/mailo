@@ -22,7 +22,9 @@ pub(in crate::ui) fn settings_window() -> Element {
     window::settings_window_with(use_slots())
 }
 
-/// The window as a test drives it, without the watches on the settings directory.
+/// The window as a test drives it, without the watches on the settings directory, over the
+/// dictionaries the test brings.
 pub fn settings_root() -> Element {
+    crate::compose::composer::use_test_dictionaries();
     window::settings_root_with(use_slots())
 }

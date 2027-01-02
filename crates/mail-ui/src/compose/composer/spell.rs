@@ -3,7 +3,7 @@
 //!
 //! the UI kit does the checking, the marks and the menu (`EditSurface`'s `spell`, `caret` and
 //! `on_replace`); `surface.rs` hands it those. The checker is the `SpellService` `ui_blitz`
-//! provides, over the system's Hunspell dictionaries in the locale's language. A test hands the
+//! provides: the system's own checker on macOS and Windows, its Hunspell dictionaries elsewhere. A test hands the
 //! window [`Dictionaries`] instead, and the window checks against those, so no test reads the
 //! system's dictionaries or writes the user's learned words.
 
@@ -30,8 +30,8 @@ pub fn use_test_dictionaries() {
     }
 }
 
-/// The surface's `spell` for the user's setting: in the checker's own language (the locale's),
-/// since a draft carries no language of its own.
+/// The surface's `spell` for the user's setting: each paragraph in the language the checker finds
+/// it is written in, since a draft carries no language of its own.
 pub(super) fn spell_of(setting: Setting) -> Spell {
     match setting {
         Setting::On => Spell::On { lang: None },

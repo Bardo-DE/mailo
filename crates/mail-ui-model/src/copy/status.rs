@@ -238,6 +238,8 @@ pub fn source_note(slug: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+/// Under Check spelling while the computer has no dictionary to check against.
+pub const NO_DICTIONARY: &str = "No dictionary installed";
 pub const LOADING: &str = "Loading…";
 pub const NOT_DOWNLOADED: &str = "Not downloaded yet";
 pub const NO_PREVIEW: &str = "No preview for this file";
