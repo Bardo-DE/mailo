@@ -457,7 +457,6 @@ pub fn sort_dirs(property: mail_domain::Property) -> [&'static str; 2] {
 pub const PROFILES: &str = "Profiles…";
 
 /// A label's menu in the sidebar.
-pub const RENAME_LABEL: &str = "Rename…";
 pub const DELETE_LABEL: &str = "Delete Label…";
 /// A folder's menu: under another folder, or to the top level.
 pub const MOVE_FOLDER: &str = "Move To…";

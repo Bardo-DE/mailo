@@ -300,7 +300,6 @@ enum RowPick {
     /// The search panel, on what the place holds.
     Search,
     EditLabel,
-    RenameLabel,
     DeleteLabel,
     ClearHistory,
     /// Keep a saved view in this Space's Favourites, or let it go.
@@ -328,7 +327,6 @@ fn PlaceRow(
     let drop = state.map_or(DropState::Idle, |state| drop_of(&state, index, accepts));
     // A label's row wears the label's colour, and its right-click menu edits it.
     let mut editing = use_signal(|| false);
-    let mut renaming = use_signal(|| false);
     // Delete Label… asks, once what it would take the label off has been counted.
     let mut deleting = use_signal(|| None::<mail_core::client::label::Carried>);
     let mut menu_at = use_signal(|| None::<Rect>);
@@ -419,13 +417,9 @@ fn PlaceRow(
             MenuItem::new(RowPick::EditLabel, copy::menus::EDIT_LABEL)
                 .with_image(MenuImage::Icon(Icon::Pen))
         });
-        let named = label.as_ref().map(|_| {
-            [
-                MenuItem::new(RowPick::RenameLabel, copy::menus::RENAME_LABEL)
-                    .with_image(MenuImage::Icon(Icon::Pen)),
-                MenuItem::new(RowPick::DeleteLabel, copy::menus::DELETE_LABEL)
-                    .with_image(MenuImage::Icon(Icon::Trash)),
-            ]
+        let delete = label.as_ref().map(|_| {
+            MenuItem::new(RowPick::DeleteLabel, copy::menus::DELETE_LABEL)
+                .with_image(MenuImage::Icon(Icon::Trash))
         });
         let labelled = label.as_ref().map(|label| (label.id, label.name.clone()));
         let clear = history.then(|| {
@@ -449,7 +443,7 @@ fn PlaceRow(
                 items: search
                     .into_iter()
                     .chain(edit)
-                    .chain(named.into_iter().flatten())
+                    .chain(delete)
                     .chain(kept)
                     .chain(clear)
                     .collect::<Vec<_>>(),
@@ -466,7 +460,6 @@ fn PlaceRow(
                             }
                         }
                         RowPick::EditLabel => editing.set(true),
-                        RowPick::RenameLabel => renaming.set(true),
                         RowPick::DeleteLabel => {
                             if let Some((id, named)) = labelled.clone() {
                                 let client = mail_ui_kit::live::client();
@@ -509,16 +502,6 @@ fn PlaceRow(
                 anchor: row_ref(),
                 on_change: move |_| kept += 1,
                 on_close: move |()| editing.set(false),
-            }
-        },
-        _ => rsx! {},
-    };
-    let rename = match (&label, renaming()) {
-        (Some(label), true) => rsx! {
-            super::label_editor::LabelRename {
-                label: label.clone(),
-                anchor: row_ref(),
-                on_close: move |()| renaming.set(false),
             }
         },
         _ => rsx! {},
@@ -571,7 +554,6 @@ fn PlaceRow(
         }
         {menu}
         {editor}
-        {rename}
         {delete}
     }
 }

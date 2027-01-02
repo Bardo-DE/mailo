@@ -1,6 +1,6 @@
 //! A label's editor: its right-click menu in the sidebar offers Edit Label…, and this popover hangs from the
-//! row. It holds the label's colour, none or one of the seven a flag can be, as the UI kit's row of
-//! swatches; a pick is kept at once, and Escape or a click outside closes it.
+//! row. It holds the label's name and its colour, none or one of the seven a flag can be, as the UI
+//! kit's row of swatches; a colour is kept as it is picked.
 //!
 //! The colour is this computer's: no server keeps a label's colour where mailo can write it.
 
@@ -11,7 +11,6 @@ use mail_core::client::label::{Carried, Refusal};
 use dioxus::prelude::*;
 use mail_domain::{Hue, Label, LabelId};
 use ui_components::base::geometry::placement::{Align, Side};
-use ui_components::components::content::label::{LabelRole, LabelStyle};
 use ui_components::components::controls::radio_group::Arrangement;
 use ui_components::components::overlays::alert_model::{AlertButton, AlertRole, AlertStyle};
 use ui_components::focus::request::use_focus_request;
@@ -61,7 +60,8 @@ fn keep(label: &Label, hue: Option<Hue>) {
     });
 }
 
-/// The editor for `label`, hung from `anchor`. `on_change` hears each colour kept.
+/// The editor for `label`, hung from `anchor`. `on_change` hears each colour kept. The name is
+/// kept by Return or by leaving for somewhere else; Escape leaves it as it was.
 #[component]
 pub(super) fn LabelEditor(
     label: Label,
@@ -70,23 +70,50 @@ pub(super) fn LabelEditor(
     on_close: EventHandler<()>,
 ) -> Element {
     let picked = label.color;
-    let name = label.name.clone();
-    // The menu it is opened from has gone, and the row it hangs from never had the keyboard: the
-    // colour picked now takes it, so the arrows move and Escape closes.
-    use_hook(|| {
-        mail_ui_kit::host::Host::focus_next_frame(
-            "[data-label-editor] [role=\"radio\"][tabindex=\"0\"]",
-        );
-    });
+    let spaces = try_use_context::<Handle>();
+    let mut typed = use_signal(|| label.name.clone());
+    let focus = FieldFocus::Controlled(use_focus_request().with_select_all());
+    let keep_name = {
+        let label = label.clone();
+        move || {
+            let to = typed.peek().trim().to_owned();
+            if to != label.name {
+                rename(label.clone(), to, spaces);
+            }
+            on_close.call(());
+        }
+    };
+    let keep_on_leaving = keep_name.clone();
     rsx! {
         Popover {
             anchor: anchor_at(anchor),
             placement: Placement::new(Side::Bottom, Align::Start),
             gap: Px(4.0),
             arrow: false,
-            onclose: move |()| on_close.call(()),
-            div { class: css::label_editor, "data-label-editor": "",
-                Label { text: name, role: LabelRole::Secondary, style: LabelStyle::Footnote }
+            onclose: move |()| keep_on_leaving(),
+            div {
+                class: css::label_editor,
+                "data-label-editor": "",
+                onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
+                    // Return that takes an input method's candidate keeps nothing yet.
+                    _ if event.is_composing() => {}
+                    Some(MenuKey::Enter) => {
+                        event.prevent_default();
+                        keep_name();
+                    }
+                    Some(MenuKey::Escape) => {
+                        event.stop_propagation();
+                        on_close.call(());
+                    }
+                    _ => {}
+                },
+                TextField {
+                    label: copy::fields::NAME.to_owned(),
+                    placeholder: copy::fields::NAME.to_owned(),
+                    value: typed(),
+                    focus,
+                    oninput: move |value: String| typed.set(value),
+                }
                 RadioGroup::<Option<Hue>> {
                     label: copy::fields::COLOUR.to_owned(),
                     choices: choices(),
@@ -184,53 +211,6 @@ fn follow(spaces: Handle, from: &str, to: &str) {
         });
     }
     spaces.commit();
-}
-
-/// Rename…: the label's name, in a field hung from its row. Return keeps it; Escape or a click
-/// outside leaves it.
-#[component]
-pub(super) fn LabelRename(
-    label: Label,
-    anchor: Option<MountedRef>,
-    on_close: EventHandler<()>,
-) -> Element {
-    let spaces = try_use_context::<Handle>();
-    let mut typed = use_signal(|| label.name.clone());
-    let focus = FieldFocus::Controlled(use_focus_request().with_select_all());
-    rsx! {
-        Popover {
-            anchor: anchor_at(anchor),
-            placement: Placement::new(Side::Bottom, Align::Start),
-            gap: Px(4.0),
-            arrow: false,
-            onclose: move |()| on_close.call(()),
-            div {
-                class: css::label_editor,
-                "data-label-rename": "",
-                onkeydown: move |event: KeyboardEvent| match menu_key(&event.key().to_string()) {
-                    // Return that takes an input method's candidate keeps nothing yet.
-                    _ if event.is_composing() => {}
-                    Some(MenuKey::Enter) => {
-                        event.prevent_default();
-                        rename(label.clone(), typed.peek().clone(), spaces);
-                        on_close.call(());
-                    }
-                    Some(MenuKey::Escape) => {
-                        event.stop_propagation();
-                        on_close.call(());
-                    }
-                    _ => {}
-                },
-                TextField {
-                    label: copy::fields::NAME.to_owned(),
-                    placeholder: copy::fields::NAME.to_owned(),
-                    value: typed(),
-                    focus,
-                    oninput: move |value: String| typed.set(value),
-                }
-            }
-        }
-    }
 }
 
 /// Delete Label…'s question: only its destructive button deletes, and no mail with it.
