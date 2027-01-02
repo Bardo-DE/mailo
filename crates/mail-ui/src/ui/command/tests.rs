@@ -257,6 +257,7 @@ const EVERY_COMMAND: &[&str] = &[
     "action:compose",
     "action:write-to",
     "action:from-template",
+    "action:edit-template",
     "action:forward-attached",
     "action:reply-list",
     "action:redirect",

@@ -17,6 +17,8 @@ pub enum DraftError {
     OwnAddressStays,
     #[error("this account already sends as {address}")]
     AlreadySendsAs { address: String },
+    #[error("another template is already called {name}")]
+    TemplateNameTaken { name: String },
     #[error("that draft is on its way; what goes out was frozen when you sent it")]
     OnItsWay,
     /// The attachments together are more than the account sends. Sizes are said in words.

@@ -69,6 +69,11 @@ pub async fn draft_forward_attached(
         crate::signature::default_for(write, identity.id, mail_domain::SignatureUse::Replies)
             .await?;
     draft.text = plain_to_flowed(&signed(body, signature.as_ref()));
+    super::show_pictures(
+        &mut draft,
+        signature.as_ref(),
+        mail_logic::signature::Placement::BelowQuote,
+    );
     draft.attachments.push(PendingAttachment {
         name: eml_name(&original.subject),
         mime: mail_domain::media_type::parse(ENCLOSED),

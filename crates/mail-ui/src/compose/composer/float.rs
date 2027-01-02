@@ -228,13 +228,6 @@ pub fn pick_slash(page: &mut Page, key: &str, today: &str) -> Picked {
             });
             Caret::at(at.node, at.offset)
         }
-        Action::Snippet => {
-            ops.push(insert(mail_logic::editor::SNIPPET));
-            Caret::at(
-                at.node,
-                at.offset + mail_logic::editor::grapheme_len(mail_logic::editor::SNIPPET),
-            )
-        }
         Action::Date => {
             ops.push(insert(today));
             Caret::at(at.node, at.offset + mail_logic::editor::grapheme_len(today))

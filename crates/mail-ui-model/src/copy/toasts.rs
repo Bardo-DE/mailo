@@ -151,6 +151,10 @@ pub fn view_deleted(name: &str) -> String {
 }
 
 /// Delete Signature, done: its Undo puts it back.
+pub fn template_saved(name: &str) -> String {
+    format!("Template “{name}” saved")
+}
+
 pub fn signature_deleted(name: &str) -> String {
     format!("Signature “{name}” deleted")
 }

@@ -30,7 +30,13 @@ impl Draft {
             && self.bcc.is_empty()
             && self.subject.trim().is_empty()
             && self.written().is_empty()
-            && self.attachments.is_empty()
+            // A signature's picture is the signature's, not something put in.
+            && self.attachments.iter().all(|attachment| {
+                attachment
+                    .cid
+                    .as_ref()
+                    .is_some_and(crate::ContentId::is_signature_picture)
+            })
             && self.in_reply_to.is_none()
             && self.forward_of.is_none()
             && self.original.is_none()

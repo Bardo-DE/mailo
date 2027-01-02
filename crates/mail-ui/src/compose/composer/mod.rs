@@ -13,6 +13,7 @@
 
 // The adapter from the UI kit's `EditSurface` to the editor core, and the surface: the body.
 pub mod adapt;
+mod apart;
 pub mod attach;
 mod attached;
 pub mod body;
@@ -58,6 +59,7 @@ use mail_domain::{Change, ChangeId, Draft, DraftId, Patch, SendState, ThreadId};
 
 use attach::Attach;
 use attached::Attached;
+use body::Body;
 use foot::SendButton;
 use life::{Anyway, Claim, Sent};
 use page::{Fold, Guard, Lacking, Notice, Phase, Saved};
@@ -66,7 +68,7 @@ use props::Props;
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 
 /// The body, on its own: Settings writes a signature in it.
-pub use body::Body;
+pub use apart::ApartBody;
 pub use desk::{Desk, park_current, reopen, use_desk};
 pub use later::{cancel_scheduled, scheduled, scheduled_in, send_again};
 pub use page::Page;

@@ -19,8 +19,6 @@ pub enum Action {
     Attachment,
     /// Insert the signature separator.
     Signature,
-    /// Insert the thanks snippet.
-    Snippet,
     /// Insert today's date. The wording is the caller's: this crate does not read a clock.
     Date,
 }
@@ -133,13 +131,6 @@ const ITEMS: &[Item] = &[
         action: Action::Signature,
     },
     Item {
-        name: "Snippet",
-        keywords: &["thanks", "snippet"],
-        icon: "pen",
-        markdown: "",
-        action: Action::Snippet,
-    },
-    Item {
         name: "Date",
         keywords: &["today", "time"],
         icon: "calendar",
@@ -212,6 +203,3 @@ pub fn filter(query: &str, fuzzy: impl FnOnce(&str, &[&str]) -> Vec<usize>) -> V
     }
     out
 }
-
-/// The thanks snippet. The date is not here: writing "today" needs a clock the caller has.
-pub const SNIPPET: &str = "Thanks for the quick reply — ";

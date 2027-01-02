@@ -146,6 +146,13 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId, place: Option<MailboxRole>) 
         if crate::reader::sheets::sheet_key(shell, keys, &event) {
             return;
         }
+        // A reply's `/` opens a template's sheet here too: its words take the keys, Esc closes it.
+        if shell.read().editing_template.is_some() {
+            if key == "Escape" {
+                crate::ui::template_editor::close(shell);
+            }
+            return;
+        }
         // Escape clears the marks of a find first, as in the first window.
         if key == "Escape" && shell.peek().marks_showing() {
             let mut shell = shell;
@@ -242,6 +249,9 @@ pub(in crate::ui) fn MessageShell(thread: ThreadId, place: Option<MailboxRole>) 
                 onmounted: mail_ui_kit::host::Host::app_mounted,
                 onkeydown: on_key,
                 crate::reader::sheets::ReaderSheets { shell }
+                if shell.read().editing_template.is_some() {
+                    crate::ui::template_editor::TemplateSheet { shell }
+                }
                 div { class: css::card,
                     section { class: crate::reader::css::reader,
                         if let Some(note) = note {

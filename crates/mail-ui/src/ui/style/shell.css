@@ -188,6 +188,23 @@
 .tidy-sheet > .sheet-actions {
   padding: 0 var(--s-20) var(--s-20);
 }
+/* A template's sheet: as Tidy Up's, with the words under the fields, scrolled when long. */
+.template-sheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.template-words {
+  max-height: 40vh;
+  overflow: auto;
+  padding: 0 var(--s-20) var(--s-12);
+}
+.template-file {
+  padding: 0 var(--s-20) var(--s-8);
+}
+.template-sheet > .sheet-actions {
+  padding: 0 var(--s-20) var(--s-20);
+}
 .help-scroll {
   max-height: 60vh;
   overflow: auto;

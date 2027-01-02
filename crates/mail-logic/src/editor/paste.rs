@@ -64,6 +64,23 @@ pub(crate) fn paste(doc: &Doc, selection: Range, event: &InputEvent) -> Result<E
             caret,
         });
     }
+    let (put, caret) = put_at(&after, start, nodes);
+    ops.extend(put);
+    Ok(Edit {
+        record: if ops.is_empty() {
+            Record::Skip
+        } else {
+            Record::Structural
+        },
+        ops,
+        caret,
+    })
+}
+
+/// The ops that put `nodes` into `doc` at `start`, and the caret after them. One plain paragraph
+/// is typed into the line; anything more is inserted as nodes.
+pub(super) fn put_at(doc: &Doc, start: Pos, nodes: Vec<Node>) -> (Vec<Op>, Caret) {
+    let mut ops = Vec::new();
     let caret = match nodes.as_slice() {
         [] => at(start),
         [
@@ -72,7 +89,7 @@ pub(crate) fn paste(doc: &Doc, selection: Range, event: &InputEvent) -> Result<E
                 runs,
                 ..
             },
-        ] if matches!(after.nodes.get(start.node), Some(Node::Para { .. })) => {
+        ] if matches!(doc.nodes.get(start.node), Some(Node::Para { .. })) => {
             let mut offset = start.offset;
             for run in runs {
                 ops.push(Op::Insert {
@@ -87,20 +104,12 @@ pub(crate) fn paste(doc: &Doc, selection: Range, event: &InputEvent) -> Result<E
         _ => {
             let last = nodes.len() - 1;
             let last_len = node_len(&nodes[last]);
-            let first = first_inserted(&after, start);
+            let first = first_inserted(doc, start);
             ops.push(Op::InsertNodes { at: start, nodes });
             Caret::at(first + last, last_len)
         }
     };
-    Ok(Edit {
-        record: if ops.is_empty() {
-            Record::Skip
-        } else {
-            Record::Structural
-        },
-        ops,
-        caret,
-    })
+    (ops, caret)
 }
 
 /// The clipboard as plain text: its own, or, when it held only HTML, the words of `nodes`.

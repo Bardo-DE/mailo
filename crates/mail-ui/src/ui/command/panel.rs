@@ -64,8 +64,10 @@ pub(super) fn nothing_to_list(reads: &Reads, listing: &BarListing) -> Option<&'s
         return None;
     }
     match listing {
-        BarListing::Templates(_) if reads.templates.is_empty() => Some(empty::NO_TEMPLATES),
-        BarListing::Templates(_) => Some(empty::NO_TEMPLATE_MATCHES),
+        BarListing::Templates(_) | BarListing::EditTemplates(_) if reads.templates.is_empty() => {
+            Some(empty::NO_TEMPLATES)
+        }
+        BarListing::Templates(_) | BarListing::EditTemplates(_) => Some(empty::NO_TEMPLATE_MATCHES),
         BarListing::Recipient(_) => Some(empty::NO_ONE_FOUND),
         BarListing::Tips(_) => Some(help::NO_TIP_MATCHES),
         BarListing::Search | BarListing::Message | BarListing::Person { .. } => None,
@@ -87,7 +89,7 @@ impl Wanted {
     pub(super) fn of(listing: Option<&BarListing>) -> Self {
         match listing {
             None | Some(BarListing::Message | BarListing::Tips(_)) => Self::Nothing,
-            Some(BarListing::Templates(_)) => Self::Templates,
+            Some(BarListing::Templates(_) | BarListing::EditTemplates(_)) => Self::Templates,
             Some(BarListing::Search) => Self::Search,
             Some(BarListing::Recipient(typed)) => Self::Recipients(typed.clone()),
             Some(BarListing::Person { person, .. }) => Self::Card(person.address.clone()),
@@ -213,14 +215,16 @@ pub(super) fn panel_rows(
         // The find lists no rows: the reader marks what it finds.
         BarListing::Message => Vec::new(),
         BarListing::Tips(typed) => super::items::tip_rows(typed),
-        BarListing::Templates(typed) => super::templates::rows(&reads.templates, typed)
-            .into_iter()
-            .map(|row| MenuItem {
-                group: Some(TEMPLATES.to_owned()),
-                right: Right::None,
-                ..row
-            })
-            .collect(),
+        BarListing::Templates(typed) | BarListing::EditTemplates(typed) => {
+            super::templates::rows(&reads.templates, typed)
+                .into_iter()
+                .map(|row| MenuItem {
+                    group: Some(TEMPLATES.to_owned()),
+                    right: Right::None,
+                    ..row
+                })
+                .collect()
+        }
         BarListing::Person { person, typed } => {
             let space = &spaces.current().payload;
             super::person::rows(shell, person, reads.has_card, typed, threads, space)

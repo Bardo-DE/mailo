@@ -19,6 +19,7 @@ mod markdown;
 mod mention;
 mod op;
 mod paste;
+mod piece;
 mod session;
 mod slash;
 mod text;
@@ -42,11 +43,13 @@ pub use input::{Edit, InputEvent, Record, interpret};
 pub use keys::{Caret, Grip, Motion, backspace, enter};
 pub use markdown::{Shortcut, shortcuts};
 pub use mention::{
-    FORWARDED, Person, has_attachment, joins_cc, mentions_attachment, missing_attachment, resolve,
+    FORWARDED, Person, ends_signature, has_attachment, joins_cc, mentions_attachment,
+    missing_attachment, resolve,
 };
 pub use op::{Op, apply, apply_all, depth_for};
+pub use piece::insertion;
 pub use session::Session;
-pub use slash::{Action, Item, SNIPPET, catalog, filter, turn_into};
+pub use slash::{Action, Item, catalog, filter, turn_into};
 pub use text::{grapheme_len, node_len, para_len, runs_text};
 pub use undo::{Burst, Log, PAUSE_MS};
 pub use write::{plain_to_flowed, to_flowed, to_html};

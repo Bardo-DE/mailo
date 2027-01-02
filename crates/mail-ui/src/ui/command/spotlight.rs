@@ -95,9 +95,10 @@ pub(in crate::ui) fn Spotlight(
     // search holds has a remove button that takes it out. The keyboard stays in the field. A
     // press acts on the field as it is then, and only while it still shows the chip pressed.
     let (tokens, on_token, on_token_remove) = match &open.listing {
-        BarListing::Templates(_) | BarListing::Recipient(_) | BarListing::Tips(_) => {
-            (Vec::new(), None, None)
-        }
+        BarListing::Templates(_)
+        | BarListing::EditTemplates(_)
+        | BarListing::Recipient(_)
+        | BarListing::Tips(_) => (Vec::new(), None, None),
         // The person opened is the one chip; taking it out goes back to the search.
         BarListing::Person { person, .. } => (
             vec![person.shown().to_owned()],
@@ -155,7 +156,9 @@ pub(in crate::ui) fn Spotlight(
     let (label, placeholder) = match &open.listing {
         BarListing::Message => (copy::aria::FIND_IN_MESSAGE, copy::fields::FIND),
         BarListing::Search => (LABEL, copy::fields::SEARCH_EVERYTHING),
-        BarListing::Templates(_) => (LABEL, copy::menus::FIND_A_TEMPLATE),
+        BarListing::Templates(_) | BarListing::EditTemplates(_) => {
+            (LABEL, copy::menus::FIND_A_TEMPLATE)
+        }
         BarListing::Person { .. } => (LABEL, copy::fields::FIND),
         BarListing::Recipient(_) => (LABEL, copy::fields::ADD_A_PERSON),
         BarListing::Tips(_) => (LABEL, copy::fields::FIND),
@@ -311,6 +314,7 @@ fn on_key(ctx: Ctx, keys: Keys, rows: &[mail_ui_kit::menu::MenuItem], event: Key
                 .into(),
                 BarListing::Person { .. }
                 | BarListing::Templates(_)
+                | BarListing::EditTemplates(_)
                 | BarListing::Message
                 | BarListing::Tips(_) => {
                     return;
@@ -351,6 +355,7 @@ fn run_row(ctx: Ctx, key: &str) {
     };
     match listing {
         BarListing::Templates(_) => super::templates::run(ctx.shell, key),
+        BarListing::EditTemplates(_) => super::templates::edit(ctx.shell, key),
         BarListing::Person { person, .. } => {
             super::person::run(ctx.shell, ctx.pages, &person, key);
         }
@@ -378,6 +383,7 @@ fn field_text(shell: &Shell) -> String {
         Bar::Open(BarOpen {
             listing:
                 BarListing::Templates(typed)
+                | BarListing::EditTemplates(typed)
                 | BarListing::Recipient(typed)
                 | BarListing::Tips(typed)
                 | BarListing::Person { typed, .. },
@@ -399,6 +405,7 @@ fn set_text(mut shell: Signal<Shell>, mut pages: Signal<u32>, text: String) {
             open.active = 0;
             open.moved = false;
             if let BarListing::Templates(typed)
+            | BarListing::EditTemplates(typed)
             | BarListing::Recipient(typed)
             | BarListing::Tips(typed)
             | BarListing::Person { typed, .. } = &mut open.listing
@@ -465,6 +472,7 @@ fn back(shell: Signal<Shell>) {
         && matches!(
             open.listing,
             BarListing::Templates(_)
+                | BarListing::EditTemplates(_)
                 | BarListing::Person { .. }
                 | BarListing::Recipient(_)
                 | BarListing::Tips(_)

@@ -1,5 +1,6 @@
-//! Templates in the window: "Start from a template" in the `/` menu, "Save as Template…" in the
-//! Send ▾ (`foot.rs`), and the rows every list of templates draws, here and in ⌘K.
+//! Templates in the window: "Start from a Template" or "Insert a Template" in the `/` menu, "Save
+//! as Template…" in the Send ▾ (`foot.rs`), and the rows every list of templates draws, here and
+//! in ⌘K. A template is changed in its own sheet (`ui::template_editor`).
 //!
 //! Every write goes through `mail_core::client::template`, the module `mailo template` uses. Templates are
 //! local only; see `mail_domain::template`.
@@ -21,9 +22,12 @@ use mail_domain::{Draft, TemplateId};
 use super::desk::{self, Desk};
 use super::float::{commit, query, slash_items};
 use super::life;
-use super::page::{Float, Notice, Page, PageKind, Phase, address};
-use mail_logic::editor::{Caret, Node, Op, Range, runs_text};
-use mail_ui_kit::menu::{MenuItem, MenuKey, menu_key, narrowed, palette_groups};
+use super::page::{Float, Keeps, Listing, Notice, Page, PageKind, Phase, address};
+use mail_domain::Template;
+use mail_logic::compose::Myself;
+use mail_logic::compose::doc::doc_of;
+use mail_logic::editor::{Caret, Node, Op, Range, insertion, runs_text};
+use mail_ui_kit::menu::{MenuItem, MenuKey, Right, menu_key, narrowed, palette_groups};
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::view::Shell;
 use mail_ui_kit::widgets::pick_list::PickList;
@@ -33,8 +37,12 @@ use mail_ui_model::copy;
 pub const SAVE_KEY: &str = "template:save";
 /// The `/` row that opens the emoji picker at the caret.
 pub const EMOJI_KEY: &str = "emoji:pick";
-/// The `/` row that starts the message from one, offered while the body is empty.
+/// The `/` row that starts the message from one, offered while the person has written nothing.
 pub const START_KEY: &str = "template:start";
+/// The `/` row that puts one in at the caret, offered on a message something was written in.
+pub const INSERT_KEY: &str = "template:insert";
+/// The list's last row, which turns it into the list of templates to change.
+const EDIT_KEY: &str = "template:edit";
 
 /// The `/` menu on this page: the editor's rows, then what can be done with the whole message.
 pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
@@ -43,6 +51,11 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
     let mut items = slash_items(&typed);
     if !page.signable {
         items.retain(|item| item.key != "Signature");
+    }
+    let draft = page.keeps == Keeps::Draft;
+    // A page with no draft under it carries pictures and no files.
+    if !draft {
+        items.retain(|item| item.key != "Attachment");
     }
     // Narrowed as every picker's rows are (`narrowed`: fuzzy, best match first, the matched
     // letters marked); a row also answers to the words it is known by.
@@ -65,21 +78,55 @@ pub fn page_slash_items(page: &Page) -> Vec<MenuItem> {
     };
     // The picker the foot's emoji button used to open: one step from the caret, as `:` is.
     offer(EMOJI_KEY, Icon::Smile, "Emoji…", &["emoji", "smile"]);
-    if page.kind == PageKind::New && body_is_empty(page, &typed) {
+    if draft && nothing_written(page, &typed) {
         offer(
             START_KEY,
             Icon::FilePen,
-            "Start from a Template",
+            copy::menus::START_FROM_TEMPLATE,
             &["template", "start"],
+        );
+    } else if draft {
+        offer(
+            INSERT_KEY,
+            Icon::FilePen,
+            copy::menus::INSERT_TEMPLATE,
+            &["template", "insert"],
         );
     }
     items
 }
 
-/// Whether the body holds nothing but the `/` being typed.
-fn body_is_empty(page: &Page, typed: &str) -> bool {
+/// Whether the person has written nothing of their own on this new message: at most who it goes
+/// to, and what mailo put there (their signature as it is kept, their own copy), beside the `/`
+/// being typed.
+fn nothing_written(page: &Page, typed: &str) -> bool {
+    let own = |list: Myself| usize::from(page.copied == Some(list));
+    if page.kind != PageKind::New
+        || page.original.is_some()
+        || !page.subject.trim().is_empty()
+        || !page.attached.is_empty()
+        || page.cc.len() > own(Myself::Cc)
+        || page.bcc.len() > own(Myself::Bcc)
+    {
+        return false;
+    }
+    let nodes = &page.session.doc.nodes;
+    let signature = mail_logic::signature::region(&page.session.doc).unwrap_or(0..0);
+    let mut under = &nodes[signature.clone()];
+    while under
+        .last()
+        .is_some_and(|node| matches!(node, Node::Para { runs, .. } if runs_text(runs).is_empty()))
+    {
+        under = &under[..under.len() - 1];
+    }
+    if !signature.is_empty() && under != page.signed_as {
+        return false;
+    }
     let mut text = String::new();
-    for node in &page.session.doc.nodes {
+    for (index, node) in nodes.iter().enumerate() {
+        if signature.contains(&index) {
+            continue;
+        }
         match node {
             Node::Para { runs, .. } => text.push_str(&runs_text(runs)),
             Node::Object(_) => return false,
@@ -93,7 +140,8 @@ fn body_is_empty(page: &Page, typed: &str) -> bool {
 pub fn pick(page: &mut Page, key: &str) -> bool {
     let next = match key {
         SAVE_KEY => Float::SaveTemplate(String::new()),
-        START_KEY => Float::Templates,
+        START_KEY => Float::Templates(Listing::Start),
+        INSERT_KEY => Float::Templates(Listing::Insert),
         EMOJI_KEY => Float::EmojiPicker,
         _ => return false,
     };
@@ -157,11 +205,14 @@ pub(crate) async fn start_from(
     now: Timestamp,
 ) -> Result<Draft, String> {
     let to: Vec<_> = page.to.iter().filter_map(address).collect();
-    let started = client
-        .template()
-        .start(template, &to, now)
-        .await
-        .map_err(mail_ui_kit::remedy::told)?;
+    let calls = client.template();
+    // A signed page keeps being signed, when the template carries no signature of its own.
+    let started = if page.signature.is_some() {
+        calls.start_signed(template, &to, now).await
+    } else {
+        calls.start(template, &to, now).await
+    }
+    .map_err(mail_ui_kit::remedy::told)?;
     super::life::discard(client, page.draft)
         .await
         .map_err(mail_ui_kit::remedy::told)?;
@@ -193,6 +244,57 @@ fn start_here(mut page: Signal<Page>, mut shell: Signal<Shell>, key: &str) {
     });
 }
 
+/// Put `template` into the page at the caret, above the signature and the quoted original, as one
+/// undo step, with its files and pictures on the draft. Who the message goes to and its subject
+/// stay.
+async fn insert(
+    client: &Client,
+    mut page: Signal<Page>,
+    template: &Template,
+    now: Timestamp,
+) -> Result<(), String> {
+    let draft = page.peek().draft;
+    life::save_shown(client, page, now).await?;
+    let with = client
+        .template()
+        .add_to(template.id, draft, now)
+        .await
+        .map_err(mail_ui_kit::remedy::told)?;
+    let shown = client.compose().inline_parts(&with).await;
+    let attached = client.compose().attached_to(&with).await;
+    let piece = template.draft(now);
+    let piece = doc_of(&piece, &client.compose().inline_parts(&piece).await);
+    let mut page = page.write();
+    for part in &shown {
+        if let mail_domain::Inline::Embedded { cid } = &part.inline {
+            page.images.insert(cid, &part.mime, &part.bytes);
+        }
+    }
+    page.attached = attached;
+    let (ops, caret) = insertion(&page.session.doc, page.session.caret.pos, &piece.nodes);
+    if !ops.is_empty() {
+        commit(&mut page, ops, caret);
+    }
+    page.recheck_warning();
+    Ok(())
+}
+
+/// Picked from the page's list to insert.
+fn insert_here(mut page: Signal<Page>, key: &str) {
+    let key = key.to_owned();
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        let all = every(&client).await;
+        let Some((_, template)) = all.iter().find(|(_, t)| t.id.to_string() == key) else {
+            return;
+        };
+        if let Err(why) = insert(&client, page, template, Timestamp::now()).await {
+            page.write().notice = Some(Notice::Failed(why));
+        }
+        mail_ui_kit::host::Host::focus_next_frame(".c-body");
+    });
+}
+
 /// Delete from the page's list, and say so.
 fn forget_here(mut page: Signal<Page>, key: &str) {
     let key = key.to_owned();
@@ -221,6 +323,17 @@ fn save_here(mut page: Signal<Page>) {
         match saved {
             Ok(said) => tell(said, Follow::Nothing),
             Err(why) => page.write().notice = Some(Notice::Failed(why)),
+        }
+    });
+}
+
+/// Picked from the page's list to change: its sheet opens over the window.
+fn edit_here(mut shell: Signal<Shell>, key: &str) {
+    let key = key.to_owned();
+    spawn(async move {
+        let client = mail_ui_kit::live::client();
+        if let Some(id) = named(&every(&client).await, &key) {
+            shell.write().editing_template = Some(id);
         }
     });
 }
@@ -277,7 +390,10 @@ pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor
                 }
             }
         }
-        Float::Templates => rsx! { TemplateList { page, shell, at, home } },
+        // Keyed by what a pick does, so turning to the templates to change is a list of its own.
+        Float::Templates(listing) => rsx! {
+            TemplateList { key: "{listing:?}", page, shell, at, home, listing }
+        },
         _ => rsx! {},
     }
 }
@@ -286,7 +402,13 @@ pub(crate) fn TemplateFloat(page: Signal<Page>, shell: Signal<Shell>, at: Anchor
 /// as the person types, each row's x deleting it and picking nothing. The few templates a person
 /// keeps are in memory, so the list narrows on every keystroke with no pause.
 #[component]
-fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, at: Anchor, home: ScopeId) -> Element {
+fn TemplateList(
+    page: Signal<Page>,
+    shell: Signal<Shell>,
+    at: Anchor,
+    home: ScopeId,
+    listing: Listing,
+) -> Element {
     let mut query = use_signal(String::new);
     // Read again as templates are kept, deleted or started from.
     let all = use_resource(|| {
@@ -295,22 +417,42 @@ fn TemplateList(page: Signal<Page>, shell: Signal<Shell>, at: Anchor, home: Scop
         async move { every(&client).await }
     });
     // Not read yet is no template to list.
-    let rows = template_rows(all.read().as_deref().unwrap_or(&[]), &query());
+    let mut rows = template_rows(all.read().as_deref().unwrap_or(&[]), &query());
+    if listing != Listing::Edit && query().is_empty() && !rows.is_empty() {
+        rows.push(MenuItem {
+            // Stays up, as a row with a check does: the same list, to change one from.
+            right: Right::Check(false),
+            ..MenuItem::icon(EDIT_KEY, Icon::Pen, copy::menus::EDIT_TEMPLATE)
+        });
+    }
+    let label = match listing {
+        Listing::Start => copy::menus::START_FROM_A_TEMPLATE,
+        Listing::Insert => copy::menus::INSERT_TEMPLATE,
+        Listing::Edit => copy::menus::EDIT_TEMPLATE,
+    };
     let remove = EventHandler::new(move |key: String| forget_here(page, &key));
     rsx! {
         PickList {
             anchor: at,
-            label: copy::menus::START_FROM_A_TEMPLATE,
+            label,
             placeholder: copy::menus::FIND_A_TEMPLATE,
             query: query(),
             groups: palette_groups(&rows, AvatarSize::Size22, Some(remove)),
             empty: copy::empty::NO_TEMPLATES,
             oninput: move |text: String| query.set(text),
             onpick: move |key: String| {
-                dioxus::core::Runtime::current().in_scope(home, || start_here(page, shell, &key));
+                if key == EDIT_KEY {
+                    page.write().float = Float::Templates(Listing::Edit);
+                    return;
+                }
+                dioxus::core::Runtime::current().in_scope(home, || match listing {
+                    Listing::Start => start_here(page, shell, &key),
+                    Listing::Insert => insert_here(page, &key),
+                    Listing::Edit => edit_here(shell, &key),
+                });
             },
             onclose: move |()| {
-                if page.peek().float == Float::Templates {
+                if matches!(page.peek().float, Float::Templates(_)) {
                     page.write().float = Float::Closed;
                 }
                 mail_ui_kit::host::Host::focus_next_frame(".c-body");

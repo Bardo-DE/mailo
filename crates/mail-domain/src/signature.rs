@@ -7,7 +7,9 @@
 //!
 //! Written in the composer's editor and kept twice: the editor's HTML, which is what an HTML
 //! part carries, and the plain text a text part carries and the command line reads and writes.
-//! The plain text is never empty when the HTML is not, so a reader of either is never told less.
+//! A picture is held in the HTML itself, as a `data:` URL; a message signed with it carries it
+//! as a part of its own. Only the HTML part shows it, so a signature of a picture and no words
+//! has no text.
 //!
 //! Local only. No server keeps signatures, and one that sent them would not agree with this
 //! shape.
@@ -59,6 +61,11 @@ impl Signature {
 
     /// Whether it says nothing at all, in either form: a signature of only blank lines is none.
     pub fn is_blank(&self) -> bool {
+        // Written HTML escapes what a person typed, so `<img ` there is a picture.
         self.text.trim().is_empty()
+            && !self
+                .html
+                .as_deref()
+                .is_some_and(|html| html.contains("<img "))
     }
 }

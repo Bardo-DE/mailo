@@ -313,7 +313,13 @@ impl<H: Host> Desk<H> {
     pub async fn draft(&self, letter: Letter<'_>) -> Result<Kept, Refused> {
         let roster = self.roster().await?;
         let writing = self.host.writing();
-        let from = sender(&roster, letter.from, writing.from.as_deref())?;
+        let aliases = {
+            let mut read = self.mail.store().read().await?;
+            let mut aliases = mail_core::compose::alias_addresses(&mut read).await;
+            aliases.retain(|(_, id)| roster.address(id).is_some());
+            aliases
+        };
+        let from = sender(&roster, &aliases, letter.from, writing.from.as_deref())?;
         let (to, cc, bcc) = (
             addresses(letter.to)?,
             addresses(letter.cc)?,
@@ -451,10 +457,12 @@ impl<H: Host> Desk<H> {
     }
 }
 
-/// The account a new message leaves from: the one `asked` for, else the only one there is, else
-/// the one the person `chose` in Settings. With several and no choice, the assistant is asked.
+/// The address a new message leaves from: the one `asked` for, else the one the person `chose`
+/// in Settings, else the only account's. With several accounts and no choice, the assistant is
+/// asked. `aliases` are those of the roster's accounts.
 fn sender<'a>(
     roster: &'a Roster,
+    aliases: &'a [(String, AccountId)],
     asked: Option<&str>,
     chose: Option<&str>,
 ) -> Result<&'a str, Refused> {
@@ -462,12 +470,14 @@ fn sender<'a>(
         roster
             .0
             .iter()
+            .chain(aliases)
             .map(|(had, _)| had.as_str())
             .find(|had| had.eq_ignore_ascii_case(address.trim()))
     };
     match (asked, roster.0.as_slice()) {
         (Some(asked), _) => at(asked).ok_or_else(|| Refused::NoSuchAccount(asked.to_owned())),
-        (None, [(only, _)]) => Ok(only),
+        // A choice that is the one account's own address or alias; another's is none.
+        (None, [(only, _)]) => Ok(chose.and_then(at).unwrap_or(only)),
         (None, _) => chose
             .and_then(at)
             .ok_or_else(|| Refused::WhichAccount(roster.addresses())),

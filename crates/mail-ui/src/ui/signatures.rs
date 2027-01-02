@@ -12,7 +12,8 @@
 //! Undo puts the signature back. The composer reads the client when it opens a message, so the
 //! next one is signed with what was kept here.
 
-use crate::compose::composer::{Body, Page};
+use crate::compose::composer::page::{Held, Keeps};
+use crate::compose::composer::{ApartBody, Page};
 use crate::settings::field::leave_field;
 use crate::settings::window::tiles::OfAccount;
 use dioxus::prelude::*;
@@ -407,7 +408,20 @@ fn rows(
 /// the signature's, and the rest is what a blank page from the identity would be.
 fn editing(kept: &Signature, identity: &Identity) -> Page {
     let blank = Draft::blank(identity, jiff::Timestamp::now());
-    let mut page = Page::opened(&blank, Vec::new(), Vec::new(), &[]);
+    let pictures = signature::pictures_of(kept);
+    let parts: Vec<_> = pictures.iter().map(signature::Picture::part).collect();
+    let mut page = Page::opened(&blank, Vec::new(), Vec::new(), &parts);
+    page.keeps = Keeps::Signature;
+    // Held so that a picture taken out and put back by Undo is still there to keep.
+    page.held = pictures
+        .into_iter()
+        .map(|picture| Held {
+            cid: picture.cid.clone(),
+            mime: picture.mime,
+            name: picture.name(),
+            bytes: picture.bytes.into(),
+        })
+        .collect();
     let mut nodes = signature::nodes_of(kept);
     if !matches!(nodes.last(), Some(Node::Para { .. })) {
         nodes.push(Node::plain(ParaKind::Paragraph, ""));
@@ -501,6 +515,12 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
         latest.store(edits, std::sync::atomic::Ordering::SeqCst);
         let latest = std::sync::Arc::clone(&latest);
         let doc = page.peek().session.doc.clone();
+        let pictures: Vec<_> = page
+            .peek()
+            .held
+            .iter()
+            .map(|held| signature::Picture::new(held.mime, held.bytes.to_vec()))
+            .collect();
         let client = mail_ui_kit::live::client();
         let turns = std::sync::Arc::clone(&turns);
         keep(unkept, async move {
@@ -511,7 +531,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
             // Kept, or not: the words stay on the page either way, and the next edit tries again.
             let kept = client
                 .signing()
-                .write(id, &doc)
+                .write(id, &doc, &pictures)
                 .await
                 .or_log("the signature's words were not kept");
             Some(kept.is_some())
@@ -549,7 +569,7 @@ fn SignatureEditor(shell: Signal<Shell>, kept: Signature, identity: Identity) ->
                 footer: unkept.get().then(|| copy::errors::NOT_KEPT_HERE.to_owned()),
                 div { class: crate::settings::css::sig_edit,
                     onkeydown: leave_field,
-                    Body { page, shell, on_attach: move |()| {} }
+                    ApartBody { page, shell }
                 }
             }
             div { class: crate::settings::css::acct_actions,

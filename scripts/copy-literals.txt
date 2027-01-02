@@ -63,7 +63,7 @@ crates/mail-ui/src/compose/composer/remind.rs 6
 crates/mail-ui/src/compose/composer/render.rs 5
 crates/mail-ui/src/compose/composer/seal.rs 20
 crates/mail-ui/src/compose/composer/surface.rs 1
-crates/mail-ui/src/compose/composer/templates.rs 8
+crates/mail-ui/src/compose/composer/templates.rs 7
 crates/mail-ui/src/compose/emoji/mod.rs 9
 crates/mail-ui/src/list/bar.rs 1
 crates/mail-ui/src/list/server_search.rs 1

@@ -79,3 +79,106 @@ async fn tidy_up_is_a_command() {
         "no Tidy Up sheet:\n{page}"
     );
 }
+
+/// Render until the markup holds what `done` looks for, keeping what was drawn in `seen`.
+async fn drawn_when(dom: &mut VirtualDom, seen: &mut Seen, done: impl Fn(&str) -> bool) -> String {
+    for _ in 0..100 {
+        let more = crate::ui::fixtures::settle_quiet_seen(dom).await;
+        *seen = std::mem::take(seen).merge(more);
+        let page = dioxus_ssr::render(dom);
+        if done(&page) {
+            return page;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("never drawn:\n{}", dioxus_ssr::render(dom));
+}
+
+/// ⌘K › Edit a Template… and the first template listed: its sheet, and what it drew.
+async fn template_sheet(dom: &mut VirtualDom) -> Seen {
+    chord(
+        dom,
+        "k",
+        crate::ui::fixtures::PRIMARY,
+        ElementId::from_raw(INSIDE_THE_SHELL as usize),
+    );
+    let mut seen = drain_seen(dom);
+    let field = *seen
+        .all("aria-label", LABEL)
+        .last()
+        .expect("the panel's field");
+    type_into(dom, field, "edit a template");
+    until(dom, "edit a template", |page| {
+        words(page)
+            .split_once(COMMANDS)
+            .is_some_and(|(_, commands)| commands.starts_with(menus::EDIT_TEMPLATE))
+    })
+    .await;
+    let _ = chord(dom, "Enter", Modifiers::empty(), field).merge(drain_seen(dom));
+    until(dom, "the templates", |page| has(page, "Weekly")).await;
+    let mut seen = chord(dom, "Enter", Modifiers::empty(), field).merge(drain_seen(dom));
+    drawn_when(dom, &mut seen, |page| {
+        has(page, "data-answer=\"save-template\"")
+    })
+    .await;
+    seen
+}
+
+/// A template's sheet left as it opened closes at once; changed, Cancel and closing
+/// the window ask first.
+#[tokio::test]
+async fn a_changed_template_sheet_asks_before_it_is_left() {
+    dispatching();
+    let (store, _dir) = crate::ui::fixtures::realistic().await;
+    let client = crate::ui::fixtures::client(&store);
+    let draft = mail_core::client::testing::in_write!(store, |write| {
+        mail_core::client::testing::core::compose::draft_new(
+            &mut write,
+            crate::ui::fixtures::acct_account(),
+            &[],
+            "Weekly notes",
+            "Here is what moved.",
+            jiff::Timestamp::now(),
+            &mail_logic::compose::Writing::PLAIN,
+        )
+        .await
+        .unwrap_or_else(|why| panic!("a new draft: {why}"))
+    });
+    client
+        .template()
+        .save(draft.id, "Weekly", jiff::Timestamp::now())
+        .await
+        .unwrap_or_else(|why| panic!("not kept: {why}"));
+    let mut dom = VirtualDom::new(App).with_root_context(client);
+    rebuild_settled(&mut dom).await;
+    let guard = dom.in_scope(
+        crate::ui::fixtures::opened(),
+        dioxus::core::consume_context::<crate::settings::unsaved::Guard>,
+    );
+    let may_close =
+        |dom: &VirtualDom| dom.in_scope(crate::ui::fixtures::opened(), || guard.may_close(|| ()));
+    let sheet = "data-answer=\"save-template\"";
+    let asked = mail_ui_model::copy::confirm::DISCARD_CHANGES;
+
+    let mut seen = template_sheet(&mut dom).await;
+    assert!(may_close(&dom), "nothing changed, and closing asked");
+    let cancel = *seen.all("data-sheet", "close").last().expect("Cancel");
+    click(&mut dom, cancel);
+    let page = drawn_when(&mut dom, &mut seen, |page| !has(page, sheet)).await;
+    assert!(
+        !has(&page, asked),
+        "asked about an unchanged sheet:\n{page}"
+    );
+
+    let mut seen = template_sheet(&mut dom).await;
+    let name = *seen
+        .all("aria-label", mail_ui_model::copy::fields::NAME)
+        .last()
+        .expect("the name's field");
+    type_into(&mut dom, name, "Weekly report");
+    let cancel = *seen.all("data-sheet", "close").last().expect("Cancel");
+    click(&mut dom, cancel);
+    let page = drawn_when(&mut dom, &mut seen, |page| has(page, asked)).await;
+    assert!(has(&page, sheet), "the sheet went unasked:\n{page}");
+    assert!(!may_close(&dom), "it closed over a changed template");
+}

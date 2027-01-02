@@ -19,8 +19,12 @@ use ui_components::prelude::*;
 use ui_components::style::tokens::control_size::ControlSize;
 
 use super::life;
-use super::page::{Guard, Notice, Page};
+use super::page::{Guard, Held, Keeps, Notice, Page};
+use mail_domain::ContentId;
+use mail_domain::mime::INLINE_BUDGET;
+use mail_logic::editor::{Node, Object};
 use mail_ui_kit::press::on_primary;
+use mail_ui_model::copy;
 use mail_ui_model::settings::MessageFormat;
 
 /// The foot's file picker, its glyph alone with a tip: the native dialog (`ui::pick`). Each file
@@ -99,6 +103,12 @@ pub(super) fn take_drag(target: &FileDropHandle, event: &DragEvent) {
 /// brought nothing for (`mail_ui_kit::pasted_image`). Called from a paste, in a task.
 pub(super) async fn paste_image(mut page: Signal<Page>, png: Vec<u8>) {
     let name = mail_ui_model::copy::fields::PASTED_IMAGE;
+    if page.peek().keeps != Keeps::Draft {
+        if let Err(why) = hold(page, name, &png) {
+            page.write().notice = Some(Notice::Failed(why));
+        }
+        return;
+    }
     let lands = shown_in(page.peek().format, Lands::Body);
     let placed = match lands {
         Lands::Body => into_body(page, name, &png).await,
@@ -218,6 +228,13 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
                     continue;
                 }
             };
+            // With no draft under the page, a picture is all it can take.
+            if page.peek().keeps != Keeps::Draft {
+                if let Err(why) = hold(page, &name, &bytes) {
+                    refused.push(why);
+                }
+                continue;
+            }
             if shown_in(page.peek().format, lands) == Lands::Body {
                 match into_body(page, &name, &bytes).await {
                     Ok(()) => continue,
@@ -237,6 +254,59 @@ fn take(mut page: Signal<Page>, paths: Vec<(PathBuf, Lands)>) {
             page.write().notice = Some(Notice::Failed(refused.join("; ")));
         }
     });
+}
+
+/// Show the picture `bytes`, named `name`, on a page with no draft under it, which holds it. The
+/// words for why not, when it is not a picture the body can show or the pictures on the page
+/// would come to more than a message's body may carry.
+fn hold(mut page: Signal<Page>, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let kind = mail_logic::compose::media_type_of(name);
+    let Some(mime) = mail_domain::embeddable(&kind) else {
+        return Err(copy::errors::not_a_picture(name));
+    };
+    let mut page = page.write();
+    // Measured as a reopened draft spends them: as base64. Only those on the page now count.
+    let shown: usize = page
+        .held
+        .iter()
+        .filter(|held| shows(&page.session.doc.nodes, &held.cid))
+        .map(|held| held.bytes.len())
+        .chain([bytes.len()])
+        .map(|size| size.div_ceil(3) * 4)
+        .sum();
+    if shown > INLINE_BUDGET {
+        let limit = mail_domain::human_size(INLINE_BUDGET as u64 / 4 * 3);
+        return Err(copy::errors::pictures_too_large(name, &limit));
+    }
+    let cid = match page.keeps {
+        // The number is the page's own: it holds every picture it has ever shown.
+        Keeps::Template => {
+            ContentId::parse(&format!("img{}.{}@mailo", page.held.len() + 1, page.draft))
+        }
+        Keeps::Signature | Keeps::Draft => Some(ContentId::of_signature_picture(bytes)),
+    };
+    // Neither way writes an empty id.
+    let Some(cid) = cid else {
+        return Ok(());
+    };
+    if page.held.iter().all(|held| held.cid != cid) {
+        page.held.push(Held {
+            cid: cid.clone(),
+            mime,
+            name: name.to_owned(),
+            bytes: bytes.into(),
+        });
+    }
+    page.images.insert(&cid, &kind, bytes);
+    super::float::insert_image(&mut page, &cid);
+    Ok(())
+}
+
+/// Whether `nodes` show the picture `cid`.
+fn shows(nodes: &[Node], cid: &ContentId) -> bool {
+    nodes.iter().any(|node| {
+        matches!(node, Node::Object(Object::Image { src, .. }) if src.cid().as_ref() == Some(cid))
+    })
 }
 
 /// Store `bytes`, named `name`, on the draft as a file in the strip at the body's end.

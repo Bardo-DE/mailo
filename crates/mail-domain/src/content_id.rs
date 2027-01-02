@@ -27,7 +27,32 @@ impl ContentId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The id of a signature's picture, made from what the picture holds: the same picture has
+    /// the same id in Settings, in every draft signed with it, and in a message that quotes
+    /// another, so one part serves them all.
+    pub fn of_signature_picture(bytes: &[u8]) -> Self {
+        // FNV-1a: a name for the bytes that is the same in every version, not a safeguard.
+        let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        Self(format!(
+            "{SIGNATURE_PICTURE}{hash:016x}-{}{OURS}",
+            bytes.len()
+        ))
+    }
+
+    /// Whether it is the id of a signature's picture, as
+    /// [`of_signature_picture`](Self::of_signature_picture) writes one.
+    pub fn is_signature_picture(&self) -> bool {
+        self.0.starts_with(SIGNATURE_PICTURE) && self.0.ends_with(OURS)
+    }
 }
+
+/// What the id of a signature's picture starts with.
+const SIGNATURE_PICTURE: &str = "sig-";
+/// What an id mailo writes ends with.
+const OURS: &str = "@mailo";
 
 impl fmt::Display for ContentId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

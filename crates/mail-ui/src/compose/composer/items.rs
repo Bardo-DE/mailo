@@ -23,7 +23,6 @@ fn tile(item: &Item) -> Tile {
         Action::Divider => Tile::Glyph('—'),
         Action::Image | Action::Attachment => Tile::Icon(Icon::Paperclip),
         Action::Signature => Tile::Text("--"),
-        Action::Snippet => Tile::Icon(Icon::Pen),
         Action::Date => Tile::Icon(Icon::Clock),
     }
 }

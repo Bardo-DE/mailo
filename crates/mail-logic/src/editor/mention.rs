@@ -2,7 +2,7 @@
 //!
 //! The detector is a guard, not a judge. "I didn't attach it" still counts: the word is there.
 
-use crate::editor::doc::{Doc, Node, Object};
+use crate::editor::doc::{Doc, Node, Object, ParaKind};
 use crate::editor::text::runs_text;
 
 /// Someone a message can be addressed to.
@@ -138,4 +138,18 @@ fn is_separator(ch: char) -> bool {
         ch,
         ',' | '.' | '!' | '?' | ';' | ':' | '"' | '\'' | '(' | ')' | '…' | '“' | '”' | '‘' | '’'
     )
+}
+
+/// What ends a signature read down from its separator: the quoted original, a quoted passage, or
+/// the forwarded block's first line.
+pub fn ends_signature(node: &Node) -> bool {
+    match node {
+        Node::Object(Object::QuotedMessage { .. }) => true,
+        Node::Para {
+            kind: ParaKind::Quote,
+            ..
+        } => true,
+        Node::Para { runs, .. } => runs_text(runs).trim() == FORWARDED,
+        Node::Object(_) => false,
+    }
 }

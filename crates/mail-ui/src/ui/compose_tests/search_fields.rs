@@ -3,7 +3,7 @@
 //! composer's templates are ⌘K's.
 
 use super::*;
-use crate::compose::composer::page::Float;
+use crate::compose::composer::page::{Float, Listing};
 use crate::compose::composer::templates::{
     EMOJI_KEY, START_KEY, every, page_slash_items, save_named, template_rows,
 };
@@ -128,7 +128,7 @@ async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list()
         .unwrap_or_else(|why| panic!("{why}"));
     window.dom.in_runtime(|| {
         let mut page = page;
-        page.write().float = Float::Templates;
+        page.write().float = Float::Templates(Listing::Start);
     });
     // The list is read from the client, so it is drawn a moment after the float opens.
     let seen = settle_quiet_seen(&mut window.dom).await;
@@ -148,7 +148,7 @@ async fn escape_in_the_template_list_clears_the_text_before_it_closes_the_list()
     assert!(
         matches!(
             window.dom.in_runtime(|| page.peek().float.clone()),
-            Float::Templates
+            Float::Templates(Listing::Start)
         ),
         "the first Escape closed the list"
     );

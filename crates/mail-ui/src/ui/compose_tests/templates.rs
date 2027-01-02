@@ -3,7 +3,7 @@
 use super::*;
 use crate::compose::composer::page::Float;
 use crate::compose::composer::templates::{
-    EMOJI_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, save_named,
+    EMOJI_KEY, INSERT_KEY, SAVE_KEY, START_KEY, every, forget, page_slash_items, pick, save_named,
     template_rows,
 };
 use crate::ui::fixtures::{acct_account, chord, seeded};
@@ -25,11 +25,16 @@ fn keys(items: &[mail_ui_kit::menu::MenuItem]) -> Vec<&str> {
 }
 
 #[test]
-fn the_slash_menu_offers_a_template_only_while_the_body_is_empty() {
+fn the_slash_menu_starts_from_a_template_until_something_is_written_then_inserts_one() {
     let mut empty = page_of("");
     slash(&mut empty);
     let offered = page_slash_items(&empty);
     assert!(keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
+    assert!(
+        !keys(&offered).contains(&INSERT_KEY),
+        "{:?}",
+        keys(&offered)
+    );
     assert!(keys(&offered).contains(&EMOJI_KEY));
     // Saving is the foot's Send ▾ › Save as Template…: one home for it.
     assert!(!keys(&offered).contains(&SAVE_KEY));
@@ -39,6 +44,37 @@ fn the_slash_menu_offers_a_template_only_while_the_body_is_empty() {
     slash(&mut written);
     let offered = page_slash_items(&written);
     assert!(!keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
+    assert!(keys(&offered).contains(&INSERT_KEY), "{:?}", keys(&offered));
+
+    // A signature is not something the person wrote; words under it are.
+    let mut signed = page_of("");
+    let signature = [
+        Node::Object(mail_logic::editor::Object::Signature),
+        Node::plain(mail_logic::editor::ParaKind::Paragraph, "Ada"),
+    ];
+    signed.session.doc.nodes.extend(signature.clone());
+    signed.signed_as = signature.to_vec();
+    slash(&mut signed);
+    let offered = page_slash_items(&signed);
+    assert!(keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
+    signed.session.doc.nodes.push(Node::plain(
+        mail_logic::editor::ParaKind::Paragraph,
+        "PS: call me",
+    ));
+    let offered = page_slash_items(&signed);
+    assert!(keys(&offered).contains(&INSERT_KEY), "{:?}", keys(&offered));
+
+    // A template being edited offers no list of templates, so its sheet is not opened over itself.
+    let mut edited = page_of("");
+    edited.keeps = crate::compose::composer::page::Keeps::Template;
+    slash(&mut edited);
+    let offered = page_slash_items(&edited);
+    assert!(!keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
+    assert!(
+        !keys(&offered).contains(&INSERT_KEY),
+        "{:?}",
+        keys(&offered)
+    );
 
     // Typing narrows them like every other row.
     type_text(&mut written, "emoj");

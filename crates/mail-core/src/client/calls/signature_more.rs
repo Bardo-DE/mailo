@@ -10,6 +10,7 @@ use mail_domain::AccountId;
 use mail_domain::*;
 use mail_logic::accounts::Configured;
 use mail_logic::editor::Doc;
+use mail_logic::signature::Picture;
 use mail_store::*;
 
 impl super::signature::SignatureCalls<'_> {
@@ -38,11 +39,16 @@ impl super::signature::SignatureCalls<'_> {
     }
 
     /// `crate::signature::write`.
-    pub async fn write(&self, id: SignatureId, doc: &Doc) -> Result<Signature, CallError> {
-        let doc = doc.clone();
+    pub async fn write(
+        &self,
+        id: SignatureId,
+        doc: &Doc,
+        added: &[Picture],
+    ) -> Result<Signature, CallError> {
+        let (doc, added) = (doc.clone(), added.to_vec());
         self.0
             .on_runtime(async move |client| {
-                crate::signature::write(client.store(), id, &doc)
+                crate::signature::write(client.store(), id, &doc, &added)
                     .await
                     .map_err(crate::client::CallError::from)
             })

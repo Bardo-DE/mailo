@@ -5,10 +5,15 @@
 //! do with them. A signature is written in the composer's editor, so it is kept as the editor's
 //! HTML and as plain text from the same document, and a message is signed with both: the text
 //! in its text part, the HTML in its HTML part. [`doc`] is the signature inside a document.
+//!
+//! A picture in a signature is held in its HTML. A draft that shows it carries it as an inline
+//! picture, put on by `crate::compose::save` however the draft was signed.
 
-use mail_logic::signature::{Placement, plain_of, purpose_of, swap};
+use mail_logic::signature::{
+    Picture, Placement, holding, over_budget, pictures_of, plain_of, purpose_of, swap,
+};
 
-use crate::compose::{identity_of, save};
+use crate::compose::{DraftError, identity_of, save};
 use crate::error::CoreError;
 use jiff::Timestamp;
 use mail_domain::AccountId;
@@ -83,20 +88,49 @@ pub async fn create(
 /// Keep `doc`, as the composer's editor wrote it, as the signature's words: its HTML and its
 /// plain text. A document with nothing in it keeps no HTML.
 ///
-/// A picture is left out: the editor names one by a `cid:` that only the draft it was put in
-/// carries, so in a signature it would be a broken image in every message signed with it.
-pub async fn write(store: &Store, id: SignatureId, doc: &Doc) -> Result<Signature, CoreError> {
-    let doc = Doc {
-        nodes: doc
-            .nodes
-            .iter()
-            .filter(|node| !matches!(node, Node::Object(Object::Image { .. })))
-            .cloned()
-            .collect(),
-    };
+/// A picture in `doc` is kept when its bytes are among `added` or the signature holds it
+/// already. Any other is left out: its `cid:` names bytes nothing here has, and would be a
+/// broken image in every message signed with it. Pictures past what a message's body may carry
+/// are refused ([`DraftError::InlineImagesTooBig`]), with nothing written.
+pub async fn write(
+    store: &Store,
+    id: SignatureId,
+    doc: &Doc,
+    added: &[Picture],
+) -> Result<Signature, CoreError> {
+    let mut write = store.write().await?;
+    let had = held(&mut write, id).await?;
+    let mut known = pictures_of(&had);
+    known.extend_from_slice(added);
+    let mut shown: Vec<Picture> = Vec::new();
+    let mut nodes = Vec::with_capacity(doc.nodes.len());
+    for node in &doc.nodes {
+        if let Node::Object(Object::Image { src, .. }) = node {
+            let Some(picture) = src
+                .cid()
+                .and_then(|cid| known.iter().find(|picture| picture.cid == cid))
+            else {
+                continue;
+            };
+            if shown.iter().all(|had| had.cid != picture.cid) {
+                shown.push(picture.clone());
+            }
+        }
+        nodes.push(node.clone());
+    }
+    if over_budget(&shown) {
+        return Err(CoreError::from(DraftError::InlineImagesTooBig {
+            limit: mail_domain::human_size(mail_domain::mime::INLINE_BUDGET as u64 / 4 * 3),
+        }));
+    }
+    let doc = Doc { nodes };
     let text = plain_of(&doc.nodes);
-    let html = (!text.trim().is_empty()).then(|| to_html(&doc));
-    changed(store, id, |had| Signature { html, text, ..had }).await
+    let html =
+        (!text.trim().is_empty() || !shown.is_empty()).then(|| holding(&to_html(&doc), &shown));
+    let signature = Signature { html, text, ..had };
+    account::put_signature(&mut write, &signature).await?;
+    write.commit().await?;
+    Ok(signature)
 }
 
 /// Call the signature `name`, or [`UNNAMED_SIGNATURE`] when the name is blank.
@@ -181,7 +215,8 @@ fn named(name: &str) -> String {
 /// signatures it may have now, which are its identity's, and `inline` the pictures its body shows
 /// (`crate::compose::inline_parts`), which the document written again keeps.
 ///
-/// A draft with no HTML is plain text, and stays so: only one that had HTML has it written again.
+/// A draft with no HTML is plain text, and stays so: only one that had HTML has it written
+/// again, or one given a signature with a picture, which only HTML can show.
 pub fn resigned(
     draft: &Draft,
     known: &[Signature],
@@ -198,7 +233,8 @@ pub fn resigned(
     }
     Draft {
         text: to_flowed(&doc),
-        html: draft.html.as_ref().map(|_| to_html(&doc)),
+        html: (draft.html.is_some() || next.is_some_and(|next| !pictures_of(next).is_empty()))
+            .then(|| to_html(&doc)),
         ..draft.clone()
     }
 }

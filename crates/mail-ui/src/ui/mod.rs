@@ -31,6 +31,7 @@ mod signatures;
 mod space_menu;
 mod style;
 mod switch;
+mod template_editor;
 mod update;
 mod window;
 mod window_core;

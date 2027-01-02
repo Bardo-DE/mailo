@@ -322,6 +322,34 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
                 write.commit().await.map_err(remedy::error)?;
                 Ok(template::started(&draft))
             }
+            TemplateCommand::Rename { template, name } => {
+                let mut write = store.write().await.map_err(remedy::error)?;
+                mail_core::template::rename(&mut write, *template, &name.join(" "), now)
+                    .await
+                    .map_err(remedy::error)?;
+                write.commit().await.map_err(remedy::error)?;
+                Ok(format!("it is called {:?} now\n", name.join(" ").trim()))
+            }
+            TemplateCommand::Edit {
+                template,
+                subject,
+                text,
+            } => {
+                let mut write = store.write().await.map_err(remedy::error)?;
+                mail_core::template::reword(&mut write, *template, subject.as_deref(), text, now)
+                    .await
+                    .map_err(remedy::error)?;
+                write.commit().await.map_err(remedy::error)?;
+                Ok("the template is changed\n".to_owned())
+            }
+            TemplateCommand::Insert { template, draft } => {
+                let mut write = store.write().await.map_err(remedy::error)?;
+                mail_core::template::insert_into(&mut write, *template, *draft, now)
+                    .await
+                    .map_err(remedy::error)?;
+                write.commit().await.map_err(remedy::error)?;
+                Ok(format!("it is in draft {draft} now\n"))
+            }
             TemplateCommand::Delete { template } => {
                 let mut write = store.write().await.map_err(remedy::error)?;
                 let had = mail_core::template::delete(&mut write, *template)

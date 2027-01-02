@@ -19,6 +19,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{ListTag, block_text, list_end, same_list, todo_box, written_depths};
 use crate::editor::doc::{Doc, Layout, Node, Object, ParaKind};
+use crate::editor::mention::ends_signature;
 use crate::editor::text::runs_text;
 
 /// Where a soft break is due, in grapheme clusters, the trailing space included.
@@ -49,6 +50,10 @@ pub fn to_flowed(doc: &Doc) -> String {
                     index += 1;
                 }
             },
+            // A signature of pictures alone has no line in a text part, not even its separator.
+            Node::Object(Object::Signature) if only_pictures(&doc.nodes[index + 1..]) => {
+                index += 1;
+            }
             Node::Object(object) => {
                 if let Some(block) = flow_object(object) {
                     blocks.push(block);
@@ -140,8 +145,29 @@ fn flow_list(nodes: &[Node]) -> String {
     lines.join("\n")
 }
 
+/// Whether the signature whose nodes `after` starts with holds pictures and no words.
+fn only_pictures(after: &[Node]) -> bool {
+    let mut pictures = false;
+    for node in after.iter().take_while(|node| !ends_signature(node)) {
+        match node {
+            Node::Object(object) if silent(object) => pictures = true,
+            Node::Para { runs, .. } if runs_text(runs).is_empty() => {}
+            Node::Para { .. } | Node::Object(_) => return false,
+        }
+    }
+    pictures
+}
+
+/// Whether `object` is a signature's picture with nothing to say for it, which a text part
+/// leaves out.
+fn silent(object: &Object) -> bool {
+    matches!(object, Object::Image { src, alt }
+        if alt.is_empty() && src.cid().is_some_and(|cid| cid.is_signature_picture()))
+}
+
 fn flow_object(object: &Object) -> Option<String> {
     match object {
+        _ if silent(object) => None,
         Object::Divider => Some("----".to_owned()),
         Object::Signature => Some(SEPARATOR.to_owned()),
         Object::Image { alt, .. } if alt.is_empty() => Some("[image]".to_owned()),
