@@ -64,6 +64,18 @@ fn the_slash_menu_starts_from_a_template_until_something_is_written_then_inserts
     let offered = page_slash_items(&signed);
     assert!(keys(&offered).contains(&INSERT_KEY), "{:?}", keys(&offered));
 
+    // A template being edited offers no list of templates, so its sheet is not opened over itself.
+    let mut edited = page_of("");
+    edited.keeps = crate::compose::composer::page::Keeps::Template;
+    slash(&mut edited);
+    let offered = page_slash_items(&edited);
+    assert!(!keys(&offered).contains(&START_KEY), "{:?}", keys(&offered));
+    assert!(
+        !keys(&offered).contains(&INSERT_KEY),
+        "{:?}",
+        keys(&offered)
+    );
+
     // Typing narrows them like every other row.
     type_text(&mut written, "emoj");
     assert_eq!(keys(&page_slash_items(&written)), [EMOJI_KEY]);

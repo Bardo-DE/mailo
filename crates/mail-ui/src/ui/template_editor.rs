@@ -2,18 +2,22 @@
 //! over a page with no draft under it ([`ApartBody`]). Opened from the list of templates in the
 //! composer or from ⌘K.
 //!
-//! Save keeps it, said in a toast whose Undo puts the template back as it was; Cancel and Escape
-//! leave it as it is. Who it goes to, its files and how it is signed or encrypted stay: they are
-//! the draft's it was saved from.
+//! Save keeps it, said in a toast whose Undo puts the template back as it was. Cancel and
+//! Escape leave it as it is, at once when nothing was changed and else after the question
+//! every Settings editor with a Save button asks (`settings::unsaved`), as closing the window
+//! does. Who it goes to, its files and how it is signed or encrypted stay: they are the draft's
+//! it was saved from.
 
 use crate::compose::composer::page::{Held, Keeps};
 use crate::compose::composer::{ApartBody, Page};
+use crate::settings::unsaved::{Edits, leave, use_unsaved};
 use crate::ui::style::css;
 use dioxus::prelude::*;
 use jiff::Timestamp;
 use mail_core::client::template::{Changed, Picture};
 use mail_domain::mime::ParsedPart;
 use mail_domain::{Inline, Template, TemplateId};
+use mail_logic::editor::Doc;
 use mail_ui_kit::common::in_card;
 use mail_ui_kit::motion::{Follow, Restore, tell};
 use mail_ui_kit::press::{SheetClose, on_primary};
@@ -24,9 +28,42 @@ use ui_components::components::fields::field_row::FieldRow;
 use ui_components::components::overlays::sheet_attach::Attach;
 use ui_components::prelude::*;
 
-/// Close the sheet, leaving the template as it is.
-pub(in crate::ui) fn close(mut shell: Signal<Shell>) {
+/// Close the sheet, leaving the template as it is: at once when nothing on it was changed, else
+/// once the person discards what was.
+pub(in crate::ui) fn close(shell: Signal<Shell>) {
+    leave(move || shut(shell));
+}
+
+/// Take the sheet down.
+fn shut(mut shell: Signal<Shell>) {
     shell.write().editing_template = None;
+}
+
+/// What the sheet showed as it opened, which what is on it is held against.
+#[derive(Debug, PartialEq, Eq)]
+struct Shown {
+    name: String,
+    subject: String,
+    /// The words and the pictures among them. The files listed under them are not changed here.
+    doc: Doc,
+}
+
+impl Shown {
+    fn of(name: &str, page: &Page) -> Self {
+        Shown {
+            name: name.to_owned(),
+            subject: page.subject.clone(),
+            doc: page.session.doc.clone(),
+        }
+    }
+
+    /// Whether leaving the sheet with `name` and `page` on it would lose anything.
+    fn edits(&self, name: &str, page: &Page) -> Edits {
+        match self.name == name && self.subject == page.subject && self.doc == page.session.doc {
+            true => Edits::Kept,
+            false => Edits::Unsaved,
+        }
+    }
 }
 
 /// The sheet over the template `shell` names, once it is read.
@@ -43,7 +80,7 @@ pub(in crate::ui) fn TemplateSheet(shell: Signal<Shell>) -> Element {
                 .find(|(_, template)| Some(template.id) == wanted);
             // Deleted since it was picked: there is nothing to change.
             let Some((_, template)) = found else {
-                close(shell);
+                shut(shell);
                 return None;
             };
             let parts = client
@@ -133,6 +170,8 @@ fn save(mut shell: Signal<Shell>, mut page: Signal<Page>, id: TemplateId, change
 fn Editor(shell: Signal<Shell>, template: Template, parts: Vec<ParsedPart>) -> Element {
     let mut page = use_signal(|| editing(&template, &parts));
     let mut name = use_signal(|| template.name.clone());
+    let shown = use_hook(|| std::rc::Rc::new(Shown::of(&name.peek(), &page.peek())));
+    use_unsaved(move || shown.edits(&name.peek(), &page.peek()));
     let subject = page.read().subject.clone();
     let files: Vec<String> = template
         .attachments
