@@ -118,6 +118,7 @@ fn the_sidebar_s_tiles_spaces_and_folders_answer_their_menus() {
         assert_eq!(
             menu_names(&window.harness),
             [
+                copy::menus::SEARCH_FOR,
                 copy::menus::SYNC_NOW,
                 copy::menus::REMOVE_FROM_SPACE,
                 copy::menus::ACCOUNT_SETTINGS

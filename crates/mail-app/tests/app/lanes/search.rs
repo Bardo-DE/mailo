@@ -638,12 +638,16 @@ fn the_globe_spins_while_the_server_is_asked_and_then_says_what_it_found() {
         });
         assert_eq!(window.harness.rect(face), before, "the search gave way");
         release.send(()).expect("the server waits");
-        window.until("the globe's tip says what it found", |h| {
-            h.attr(OFFER, "data-tip").as_deref() == Some("1 found on the server")
-        });
-        assert_eq!(window.harness.rect(face), before, "the search gave way");
         window.until("the offer is to search again", |h| {
             h.attr(OFFER, "aria-label").as_deref() == Some(copy::aria::SEARCH_ON_SERVER_AGAIN)
+        });
+        assert_eq!(window.harness.rect(face), before, "the search gave way");
+        for at in [face, OFFER] {
+            let at = window.centre(at);
+            window.harness.pointer_move(at);
+        }
+        window.until("the globe's tip says what it found", |h| {
+            h.text_of(".ds-tooltip").as_deref().map(str::trim) == Some("1 found on the server")
         });
         assert_eq!(window.harness.count(".server-search"), 0, "a footer");
         assert_eq!(
