@@ -11,6 +11,7 @@ use ui_components::components::lists::row::size::RowSize;
 use ui_components::prelude::*;
 use ui_components::root::common::Common;
 
+use super::add_key::{AddKey, Adding};
 use super::certs::{IMPORT, cert_items, quiet_item};
 use super::key_row::{Asking, Confirm, KeyRow};
 use super::keys::{Done, Job, keyless, ordered, work};
@@ -84,6 +85,7 @@ pub fn KeysPage(whose: Whose) -> Element {
     let mut said = use_signal(|| None::<Result<String, String>>);
     let mut busy = use_signal(|| Busy::Idle);
     let mut confirm = use_signal(|| Confirm::Nothing);
+    let mut adding = use_signal(|| Adding::Nothing);
     let rows = crate::data::use_account_rows();
     // Which list a key or certificate belongs on depends on the accounts, so nothing is listed
     // until they are read: Other Keys would list an own certificate before its account is known.
@@ -146,6 +148,7 @@ pub fn KeysPage(whose: Whose) -> Element {
             match work(&client, &seams, job).await {
                 Ok(Done::Said(text)) => said.set(Some(Ok(text))),
                 Ok(Done::Password(path)) => confirm.set(Confirm::Password(path)),
+                Ok(Done::Found(found)) => adding.set(Adding::Found(found)),
                 // Said in the toast with its Undo; on the page only with no window to toast in.
                 Ok(Done::Gone(text, restore)) => {
                     if let Err(text) = crate::motion::offer_restore(motion, text, *restore) {
@@ -227,6 +230,47 @@ pub fn KeysPage(whose: Whose) -> Element {
             }
         },
     ));
+    adds.push(ListItem::row(
+        " paste".to_owned(),
+        copy::controls::PASTE_KEY.to_owned(),
+        rsx! {
+            Row {
+                title: copy::fields::PASTED_KEY,
+                common: tagged("wraps", "yes"),
+                size: RowSize::Settings,
+                accessory: Accessory::Slot(rsx! {
+                    Button {
+                        label: copy::controls::PASTE,
+                        availability: available(!working),
+                        onclick: on_primary(move || adding.set(Adding::Paste)),
+                        common: Common { aria_label: Some(copy::controls::PASTE_KEY.to_owned()), ..Common::default() },
+                    }
+                }),
+            }
+        },
+    ));
+    // One's own keys are held here already: only someone else's is looked up.
+    if whose == Whose::Others {
+        adds.push(ListItem::row(
+            " lookup".to_owned(),
+            copy::controls::LOOK_UP_KEY.to_owned(),
+            rsx! {
+                Row {
+                    title: copy::fields::KEY_BY_ADDRESS,
+                    common: tagged("wraps", "yes"),
+                    size: RowSize::Settings,
+                    accessory: Accessory::Slot(rsx! {
+                        Button {
+                            label: copy::controls::LOOK_UP_MORE,
+                            availability: available(!working),
+                            onclick: on_primary(move || adding.set(Adding::LookUp)),
+                            common: Common { aria_label: Some(copy::controls::LOOK_UP_KEY.to_owned()), ..Common::default() },
+                        }
+                    }),
+                }
+            },
+        ));
+    }
     adds.push(cert_import);
     let title = match whose {
         Whose::Account(_) => Some(copy::headers::ENCRYPTION.to_owned()),
@@ -245,5 +289,6 @@ pub fn KeysPage(whose: Whose) -> Element {
             List::<String> { label: copy::aria::ADD_A_KEY, items: adds, style: ListStyle::Grouped }
         }
         Asking { confirm, run, busy: busy() }
+        AddKey { adding, run, busy: busy() }
     }
 }

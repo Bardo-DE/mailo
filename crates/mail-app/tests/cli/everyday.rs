@@ -346,15 +346,25 @@ async fn people_are_marked_blocked_and_reported() {
 
     // By the conversation, then by the address, which is blocked already.
     assert!(at.says("block THREAD").await.contains("ada@example.test"));
-    assert!(at.says("rules").await.contains("ada@example.test"));
+    assert!(at.says("block").await.contains("ada@example.test"));
     let again = at.says("block ada@example.test").await;
     assert!(again.contains("already"), "{again}");
     at.refuses("block nobody").await;
     at.refuses("block me@example.test").await;
+    at.refuses("block @example.test").await;
+    at.refuses("block @gmail.com").await;
+    at.says("block @spam.example").await;
+    at.says("unblock @spam.example").await;
+    at.says("unblock ada@example.test").await;
+    at.refuses("unblock ada@example.test").await;
+    assert!(at.says("block").await.contains("nobody is blocked"));
     at.refuses("vip remove nobody@x.test").await;
 
     at.says("phishing THREAD").await;
     assert_eq!(at.message().await.mailbox, MailboxRole::Spam);
+    at.says("not-phishing THREAD").await;
+    assert_eq!(at.message().await.mailbox, MailboxRole::Inbox);
+    at.refuses("not-phishing THREAD").await;
 }
 
 #[tokio::test]

@@ -872,6 +872,7 @@ pub fn Reader(
                             body: body.clone(),
                             known: known.read().clone().flatten(),
                             reported: reported.contains(&message.id),
+                            on_withdraw: move |()| mail_ui_kit::motion::withdraw_phishing(shell, thread),
                         }
                     }
                     if fold != fold::Fold::Folded {
@@ -965,10 +966,16 @@ pub fn Reader(
             if let Some(asked) = message_menu() {
                 MessageMenu {
                     trash: trashes(&loaded.messages, thread, only, asked.message),
-                    reportable: loaded.messages.iter().any(|message| {
+                    report: if reported.contains(&asked.message) {
+                        Reporting::Withdraw
+                    } else if loaded.messages.iter().any(|message| {
                         message.id == asked.message
                             && !matches!(message.mailbox, MailboxRole::Sent | MailboxRole::Drafts)
-                    }),
+                    }) {
+                        Reporting::Report
+                    } else {
+                        Reporting::Neither
+                    },
                     thread,
                     asked,
                     open: message_menu,
@@ -1196,8 +1203,7 @@ fn MessageMenu(
     thread: ThreadId,
     /// What Move to Trash moves, when the message is not there already.
     trash: Option<On>,
-    /// Whether the message is someone else's, which Report Phishing is offered on.
-    reportable: bool,
+    report: Reporting,
     open: Signal<Option<MessageAsked>>,
     shell: Signal<Shell>,
 ) -> Element {
@@ -1221,13 +1227,7 @@ fn MessageMenu(
             placed: Some(placed),
             title: String::new(),
             items: keys.with_keymap(|keymap| {
-                message_items(
-                    keymap,
-                    text.as_deref(),
-                    trash.is_some(),
-                    question.is_some(),
-                    reportable,
-                )
+                message_items(keymap, text.as_deref(), trash.is_some(), question.is_some(), report)
             }),
             on_pick: move |key: String| {
                 open.set(None);
@@ -1272,6 +1272,10 @@ fn MessageMenu(
                         shell.write().reporting = Some(thread);
                         return;
                     }
+                    NOT_PHISHING => {
+                        mail_ui_kit::motion::withdraw_phishing(shell, thread);
+                        return;
+                    }
                     _ => return,
                 };
                 source::ask_message(shell, message, raw);
@@ -1301,6 +1305,17 @@ const SEARCH: &str = "search";
 const SHOW_HEADERS: &str = "show-headers";
 const VIEW_SOURCE: &str = "view-source";
 const REPORT_PHISHING: &str = "report-phishing";
+const NOT_PHISHING: &str = "not-phishing";
+
+/// Which of Report Phishing and Not Phishing a message's menu offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reporting {
+    /// The person's own mail, which nobody reports.
+    Neither,
+    Report,
+    /// Reported already: the report can be taken back.
+    Withdraw,
+}
 
 /// A message's own menu's rows, each with its chord as `keymap` has it, `words` being those
 /// selected in it.
@@ -1309,7 +1324,7 @@ fn message_items(
     words: Option<&str>,
     trash: bool,
     receipt: bool,
-    report: bool,
+    report: Reporting,
 ) -> Vec<mail_ui_kit::menu::MenuItem> {
     use mail_ui_kit::actions::{Own, hint_own};
     use mail_ui_kit::menu::{MenuItem, Right};
@@ -1340,13 +1355,19 @@ fn message_items(
     let receipt = receipt
         .then(crate::reader::receipt::items)
         .unwrap_or_default();
-    let report = report.then(|| {
-        MenuItem::icon(
+    let report = match report {
+        Reporting::Neither => None,
+        Reporting::Report => Some(MenuItem::icon(
             REPORT_PHISHING,
             Icon::TriangleAlert,
             mail_ui_model::copy::menus::REPORT_PHISHING,
-        )
-    });
+        )),
+        Reporting::Withdraw => Some(MenuItem::icon(
+            NOT_PHISHING,
+            Icon::Check,
+            mail_ui_model::copy::menus::NOT_PHISHING,
+        )),
+    };
     use mail_ui_model::copy::menus;
     let writes = [
         (REPLY, menus::REPLY, Icon::Reply),

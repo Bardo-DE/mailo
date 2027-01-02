@@ -19,13 +19,15 @@ use ui_components::prelude::*;
 
 /// The warning over `message`, if there is anything to warn about. `known` is `None` until the
 /// person's correspondents are read, and nothing is judged before then; `reported` says the
-/// person reported this message, which is then all the banner says.
+/// person reported this message, which is then all the banner says, with Not Phishing to take
+/// that back (`on_withdraw`).
 #[component]
 pub fn Warning(
     message: Message,
     body: Option<Arc<FrameBody>>,
     known: Option<Arc<Known>>,
     reported: bool,
+    on_withdraw: EventHandler<()>,
 ) -> Element {
     let checks = use_checks(message.id, message.body.raw());
     let settings = use_hook(try_consume_context::<Signal<MailSettings>>);
@@ -76,6 +78,12 @@ pub fn Warning(
                     icon: Some(Icon::TriangleAlert),
                     text: copy::warnings::REPORTED,
                     detail: Some(TextLine::from(copy::warnings::REPORTED_DETAIL)),
+                    actions: Some(rsx! {
+                        BannerButton {
+                            label: copy::menus::NOT_PHISHING.to_owned(),
+                            onpress: move |()| on_withdraw.call(()),
+                        }
+                    }),
                 }
             }
         };

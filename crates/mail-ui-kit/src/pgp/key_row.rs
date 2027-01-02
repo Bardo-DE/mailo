@@ -124,7 +124,11 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
                 .with_availability(can),
         );
     }
-    if !verified {
+    if verified {
+        items.push(
+            line(Act::Unverify, menus::REMOVE_VERIFICATION, Some(Icon::X)).with_availability(can),
+        );
+    } else {
         items.push(
             line(Act::Verify, menus::MARK_VERIFIED, Some(Icon::CircleCheck))
                 .with_tip(menus::CHECK_THE_FINGERPRINT)
@@ -143,7 +147,8 @@ pub fn KeyRow(pgp: PgpKey, confirm: Signal<Confirm>, run: Callback<Job>, busy: B
         },
         Act::Save => run.call(Job::SavePublic(pgp.clone())),
         Act::ExportSecret => confirm.set(Confirm::ExportSecret(fingerprint)),
-        Act::Verify => run.call(Job::Verify(fingerprint)),
+        Act::Verify => run.call(Job::Verify(fingerprint, KeyTrust::Verified)),
+        Act::Unverify => run.call(Job::Verify(fingerprint, KeyTrust::Unverified)),
         Act::Delete if pgp.secret == SecretHeld::Held => confirm.set(Confirm::Delete(fingerprint)),
         Act::Delete => run.call(Job::Delete(pgp.clone(), WithSecret::Refuse)),
         Act::Trust | Act::Distrust => {}

@@ -98,14 +98,27 @@ impl PgpKeys<'_> {
             .await
     }
 
-    /// `crate::pgp::keys::verify`.
-    pub async fn verify(
+    /// `crate::pgp::keys::keep`.
+    pub async fn keep(&self, found: &PgpKey) -> Result<PgpKey, crate::client::protect::PgpError> {
+        let found = found.clone();
+        self.0
+            .on_runtime(async move |client| {
+                crate::pgp::keys::keep(client.store(), found)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
+            .await
+    }
+
+    /// `crate::pgp::keys::set_trust`.
+    pub async fn set_trust(
         &self,
         fingerprint: Fingerprint,
+        trust: KeyTrust,
     ) -> Result<(), crate::client::protect::PgpError> {
         self.0
             .on_runtime(async move |client| {
-                crate::pgp::keys::verify(client.store(), fingerprint)
+                crate::pgp::keys::set_trust(client.store(), fingerprint, trust)
                     .await
                     .map_err(crate::client::protect::PgpError::from)
             })

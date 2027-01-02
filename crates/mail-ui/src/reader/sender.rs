@@ -47,7 +47,10 @@ fn offered(
         .into_iter()
         .map(|row| match Act::of_key(&row.key) {
             Some(Act::Card) => MenuItem::icon(EDIT, Icon::Pen, copy::menus::EDIT_CONTACT),
-            Some(Act::Write | Act::Copy | Act::Search | Act::MailWith | Act::Vip) | None => row,
+            Some(
+                Act::Write | Act::Copy | Act::Search | Act::MailWith | Act::Favourite | Act::Vip,
+            )
+            | None => row,
         })
         .collect()
 }

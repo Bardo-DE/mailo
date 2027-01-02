@@ -299,6 +299,13 @@ pub fn taken_out_of_calendar(calendar: &str) -> String {
 /// The body refused what was typed or pressed, and is as it was.
 pub const EDIT_REFUSED: &str = "That can’t be done there.";
 
+pub fn no_longer_verified(key: &str) -> String {
+    format!("{key} is no longer verified")
+}
+pub fn added_key(who: &str) -> String {
+    format!("Added the key of {who}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

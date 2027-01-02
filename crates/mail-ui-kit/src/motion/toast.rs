@@ -47,11 +47,11 @@ pub fn Toast(shell: Signal<Shell>) -> Element {
             let mut said = state.toast;
             let offered = said.peek().clone();
             said.set(None);
-            if let Some(Follow::Unblock { rule, undo }) = offered.map(|said| said.follow) {
+            if let Some(Follow::Unblock { sender, undo }) = offered.map(|said| said.follow) {
                 let client = crate::live::client();
                 spawn(async move {
-                    if let Some(rule) = rule
-                        && let Err(why) = client.rules_manage().delete(&rule).await
+                    if let Some(sender) = sender
+                        && let Err(why) = client.blocking().withdraw(&sender).await
                     {
                         super::tell(super::not_put_back(why), Follow::Nothing);
                         return;

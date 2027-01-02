@@ -68,7 +68,7 @@ fn Asking(thread: ThreadId, shell: Signal<Shell>) -> Element {
             AlertRole::Normal,
             EventHandler::new(move |()| {
                 close(shell);
-                crate::motion::report_phishing(shell, thread, Some(email.to_string()));
+                crate::motion::report_phishing(shell, thread, Some(email.clone()));
             }),
         ));
     }

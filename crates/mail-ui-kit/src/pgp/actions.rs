@@ -19,6 +19,7 @@ pub enum Act {
     Save,
     ExportSecret,
     Verify,
+    Unverify,
     Trust,
     Distrust,
     Delete,

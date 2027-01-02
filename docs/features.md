@@ -17,7 +17,7 @@
 ## Reading and writing
 
 - HTML mail is sanitised; remote images are blocked until you allow them (per message or per
-  trusted sender). Read receipts are never sent unless you answer one or set Settings › Privacy
+  trusted sender or domain; a domain counts only for mail that passed the sender check). Read receipts are never sent unless you answer one or set Settings › Privacy
   to ask or always.
 - Protect Mail Activity (Settings › Privacy): remote images can be fetched through a relay
   (go-camo, or the Worker in [`relay/image`](../relay/image/README.md)) or a proxy, so senders see
@@ -26,7 +26,14 @@
 - A warning on a message that imitates someone or whose link goes elsewhere than it says, and
   Report Phishing. Whom a sender could be imitating comes from your own mail: people you write to,
   your contacts, and domains that have written to you several times. There is no built-in list of
-  companies, so the first mail from a name you have never heard from is not warned about.
+  companies, so the first mail from a name you have never heard from is not warned about. Not
+  Phishing, on the banner, in the message's menu, in ⌘K or `mailo not-phishing`, takes a report
+  back: the mark goes and what is in Junk returns. What the server was already told stays told.
+- Block Sender or Block Domain on every account, accounts added later included: new mail from
+  them goes to Junk. The list is on Settings › Junk Mail and in `mailo block` and `mailo unblock`.
+  Your own addresses, and the domains of public mail providers, are not blocked.
+- Trusted senders and senders not warned about take an address or an `@domain`. A domain matches
+  that domain alone, not its subdomains. It never quiets a lying link or a failed sender check.
 - Threaded conversations, labels and folders, stars, archive, undo for most actions, and marks on
   what you replied to or forwarded.
 - One message's menu replies to it, forwards, prints or trashes it alone. Labels are renamed and
@@ -70,7 +77,9 @@
 ## Encryption
 
 - OpenPGP (RFC 4880/9580 via rPGP): generate and import keys, sign, encrypt, verify, Autocrypt,
-  and key lookup through WKD.
+  and key lookup through WKD. Someone's key can also be pasted (`mailo pgp import -`). A key
+  looked up by address is asked of that address's domain alone and shown with its fingerprint
+  before it is kept (`mailo pgp lookup … --keep`). Marking a key verified can be taken back.
 - S/MIME: import PKCS#12 certificates, sign, encrypt, decrypt, verify, and a trust list.
 
 ## Contacts and calendar

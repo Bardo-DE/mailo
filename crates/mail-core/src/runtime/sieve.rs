@@ -8,7 +8,7 @@
 use crate::runtime::RuntimeError;
 use jiff::Timestamp;
 use mail_backends::socket::drive::drive;
-use mail_domain::{Endpoint, Rule, Vacation};
+use mail_domain::{Endpoint, Rule, SenderPattern, Vacation};
 use mail_net::{NetError, Transport, within};
 use mail_proto::Credential;
 pub use mail_proto::sieve::Pushed;
@@ -57,15 +57,17 @@ pub async fn manage(
     Ok(drive(&mut session, &mut transport, cancel).await?)
 }
 
-/// What an account is to run: its rules, its vacation reply, and where its folders are.
+/// What an account is to run: the blocked senders, its rules, its vacation reply, and where its
+/// folders are.
 #[derive(Debug, Clone, Copy)]
 pub struct Wanted<'a> {
     pub rules: &'a [Rule],
+    pub blocked: &'a [SenderPattern],
     pub vacation: Option<&'a Vacation>,
     pub places: &'a Places,
 }
 
-/// Compile `rules` and `vacation` for this server and make the result its active script — or,
+/// Compile `blocked`, `rules` and `vacation` for this server and make the result its active script — or,
 /// when nothing in them can run there, take this client's script down.
 ///
 /// Two connections: the first reads the server's Sieve extensions, so the script is written for
@@ -81,6 +83,7 @@ pub async fn push(
 ) -> Result<Pushed, RuntimeError> {
     let Wanted {
         rules,
+        blocked,
         vacation,
         places,
     } = wanted;
@@ -92,7 +95,15 @@ pub async fn push(
             ))));
         }
     };
-    let compiled = compile(rules, vacation, &caps.sieve, places, &auth.script_name, now);
+    let compiled = compile(
+        rules,
+        blocked,
+        vacation,
+        &caps.sieve,
+        places,
+        &auth.script_name,
+        now,
+    );
     let job = if compiled.is_empty() {
         SieveJob::Remove
     } else {

@@ -12,8 +12,8 @@
 use jiff::Timestamp;
 use mail_domain::AccountId;
 use mail_domain::{
-    AccountCaps, AfterMatch, ArchiveMeans, Filter, MailboxRole, Rule, RuleAction, TextMatch,
-    Vacation,
+    AccountCaps, AfterMatch, ArchiveMeans, Filter, MailboxRole, Rule, RuleAction, SenderPattern,
+    TextMatch, Vacation,
 };
 use std::collections::BTreeSet;
 use std::fmt;
@@ -129,8 +129,14 @@ impl Compiled {
     }
 }
 
-/// Write `rules` and `vacation` as one script for a server offering `extensions` (its `SIEVE`
+/// What [`Compiled::mapped`] and [`Compiled::local_only`] call the blocked senders' test.
+pub const BLOCKED: &str = "Blocked Senders";
+
+/// Write the `blocked` senders, `rules` and `vacation` as one script for a server offering `extensions` (its `SIEVE`
 /// capability, as tokens).
+///
+/// A blocked sender's mail is filed in Spam and stopped before any rule: an address by its whole
+/// From address, a domain by the From address's domain part exactly.
 ///
 /// Rules run in their order, disabled ones are left out, and the vacation reply comes last, so
 /// a rule that stops also keeps the reply from going to what it stopped. `now` decides whether a
@@ -140,6 +146,7 @@ impl Compiled {
 /// Line endings are CRLF throughout, strings included, as RFC 5228's grammar has them.
 pub fn compile(
     rules: &[Rule],
+    blocked: &[SenderPattern],
     vacation: Option<&Vacation>,
     extensions: &[String],
     places: &Places,
@@ -153,6 +160,16 @@ pub fn compile(
     let mut body = String::new();
     let mut mapped = Vec::new();
     let mut local_only = Vec::new();
+    if !blocked.is_empty() {
+        match blocked_block(blocked, places, &has) {
+            Ok(text) => {
+                require.insert("fileinto");
+                body.push_str(&text);
+                mapped.push(BLOCKED.to_owned());
+            }
+            Err(why) => local_only.push((BLOCKED.to_owned(), why)),
+        }
+    }
     for rule in ordered {
         match block(rule, places, &has) {
             Ok((text, needs)) => {
@@ -206,6 +223,39 @@ pub fn compile(
         local_only,
         vacation: placed,
     }
+}
+
+/// The blocked senders as one `if` block, ahead of the rules.
+fn blocked_block(
+    blocked: &[SenderPattern],
+    places: &Places,
+    has: &dyn Fn(&str) -> bool,
+) -> Result<String, Unmappable> {
+    let spam = place(places, MailboxRole::Spam)?;
+    if !has("fileinto") {
+        return Err(Unmappable::Missing("fileinto"));
+    }
+    let mut addresses = Vec::new();
+    let mut domains = Vec::new();
+    for sender in blocked {
+        match sender {
+            SenderPattern::Address(address) => addresses.push(quoted(address)),
+            SenderPattern::Domain(domain) => domains.push(quoted(domain)),
+        }
+    }
+    let tests: Vec<String> = [(":all", addresses), (":domain", domains)]
+        .into_iter()
+        .filter(|(_, values)| !values.is_empty())
+        .map(|(part, values)| format!("address {part} :is \"from\" [{}]", values.join(", ")))
+        .collect();
+    let condition = match tests.as_slice() {
+        [one] => one.clone(),
+        _ => format!("anyof ({})", tests.join(", ")),
+    };
+    Ok(format!(
+        "\r\n# {BLOCKED}\r\nif {condition} {{\r\n    fileinto {};\r\n    stop;\r\n}}\r\n",
+        quoted(&spam)
+    ))
 }
 
 /// One rule as an `if` block, with the extensions it needs.

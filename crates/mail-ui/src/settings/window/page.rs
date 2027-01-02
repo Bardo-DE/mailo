@@ -401,7 +401,11 @@ impl Page for JunkMail {
         &[
             Section {
                 title: None,
-                lines: &[Line::Key("junk.filter"), Line::Key("junk.treat")],
+                lines: &[
+                    Line::Key("junk.filter"),
+                    Line::Key("junk.treat"),
+                    Line::BlockedSenders,
+                ],
             },
             Section {
                 title: Some(copy::headers::NEVER_JUNK_MAIL_FROM),

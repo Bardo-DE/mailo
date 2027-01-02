@@ -265,13 +265,28 @@ pub async fn execute(
     }
     // A Web Key Directory lookup needs the network: dispatched here with the other commands that
     // do, so `super::run` stays something a test can call without one.
-    if let Command::Pgp(super::pgp::PgpCommand::Lookup { address }) = &command {
+    if let Command::Pgp(super::pgp::PgpCommand::Lookup { address, keep }) = &command {
         let found = crate::reach::mail(&store, config)
             .crypto()
-            .lookup_address(address)
+            .find_address(address)
             .await
             .map_err(|message| message.to_string())?;
-        print!("{}", super::pgp::lookup(found.as_ref(), address));
+        let looked = match (keep, &found) {
+            (None, _) | (Some(_), None) => super::pgp::Looked::Shown,
+            (Some(wanted), Some(key)) if *wanted == key.fingerprint => {
+                mail_core::pgp::keys::keep(&store, key.clone())
+                    .await
+                    .map_err(|message| message.to_string())?;
+                super::pgp::Looked::Kept
+            }
+            (Some(wanted), Some(key)) => {
+                return Err(format!(
+                    "nothing kept: the domain gives {}, not {wanted}",
+                    key.fingerprint
+                ));
+            }
+        };
+        print!("{}", super::pgp::lookup(found.as_ref(), address, looked));
         return Ok(());
     }
     // An encrypted message to someone with no key yet: their domain is asked, once, as the

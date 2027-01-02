@@ -5566,6 +5566,7 @@ dependencies = [
  "color",
  "css-inline",
  "cssparser",
+ "csv",
  "email-crypto",
  "email-headers",
  "email-quote",

@@ -78,4 +78,8 @@ pub fn not_reported(why: &str) -> String {
 }
 
 pub const REPORTED_TOAST: &str = "Reported as phishing and moved to Spam";
+pub const WITHDRAWN_TOAST: &str = "No longer reported as phishing";
+pub fn not_withdrawn(why: &str) -> String {
+    super::because("Couldn’t take that report back", why)
+}
 pub const REPORTED_AND_BLOCKED: &str = "Reported as phishing and blocked the sender";

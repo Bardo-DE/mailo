@@ -1,5 +1,5 @@
 //! Sender trust against a real store: which `Authentication-Results` the app believes for an
-//! account, read from the stored message, and "Block sender" as a rule.
+//! account, read from the stored message, and "Block sender".
 //!
 //! The account reads its mail from `pop.provider.example`, so the provider is
 //! `provider.example`, and its receiving server writes `mx.provider.example`. Everything is in a
@@ -10,12 +10,11 @@ use email_headers::AuthResult;
 use mail_core::Store;
 use mail_core::auth::results_of;
 use mail_core::fixtures::{in_read, in_write, seed};
-use mail_core::rules::block::block;
+use mail_core::rules::block::{Listed, On, Unblocked, acting, block, listed, unblock, withdraw};
 use mail_core::runtime::{Arrival, absorb};
 use mail_domain::*;
 use mail_logic::auth::{Standing, standing};
 use mail_logic::rules::block::Blocked;
-use mail_logic::rules::block::condition;
 use mail_store::account::{self, NewAccount};
 use tempfile::TempDir;
 
@@ -140,55 +139,71 @@ async fn a_senders_own_field_is_never_a_pass() {
     );
 }
 
-#[tokio::test]
-async fn blocking_makes_exactly_one_rule_and_unblocking_takes_it_back() {
-    let (_dir, store) = seeded().await;
-    arrive(&store, 3, "Pest <pest@spam.example>", "").await;
-    let before = rules(&store).await;
+fn sender(typed: &str) -> SenderPattern {
+    SenderPattern::parse(typed).expect(typed)
+}
 
-    let Blocked::Made(rule) = block(&store, account(), "pest@spam.example").await.unwrap() else {
-        panic!("a first block made no rule");
-    };
-    let after = rules(&store).await;
-    assert_eq!(after.len(), before.len() + 1);
-    let kept = after
-        .iter()
-        .find(|r| r.id == rule.id)
-        .expect("the rule is stored");
-    assert_eq!(kept.filter, condition("pest@spam.example"));
-    assert_eq!(kept.actions, vec![RuleAction::Spam]);
-    assert_eq!(kept.after, AfterMatch::Stop);
-    assert_eq!(kept.state, RuleState::Enabled);
-    // The rule is about their mail: it matches the conversation they sent.
-    let matching = in_read!(store, |read| mail_store::filter::count(
+/// A second account, added to the store as the window adds one.
+async fn add_account(store: &Store, id: &str, address: &str) -> AccountId {
+    let id = AccountId::parse(id).unwrap();
+    let first = in_read!(store, |read| account::get(
         &mut read,
-        &Filter::And(vec![Filter::Account(account()), kept.filter.clone()]),
-        &mail_store::thread::Scope {
-            account: None,
-            place: mail_store::thread::Place::Everywhere,
+        &crate::support::account()
+    )
+    .await
+    .unwrap()
+    .unwrap());
+    let mut plan = first.plan;
+    plan.address = address.to_owned();
+    plan.identities.clear();
+    in_write!(store, |write| account::put(
+        &mut write,
+        &NewAccount {
+            id: &id,
+            plan: &plan,
+            caps: None,
+            at: now(),
         },
-        jiff::Timestamp::now(),
     )
     .await
     .unwrap());
-    assert_eq!(matching, 1);
+    id
+}
 
-    // Blocking them again, in another case, writes nothing more.
-    assert!(matches!(
-        block(&store, account(), "Pest@Spam.Example").await.unwrap(),
-        Blocked::Already(had) if had.id == rule.id
-    ));
-    assert_eq!(rules(&store).await.len(), before.len() + 1);
+/// A block is one entry for every account, writes no rule, and is not the person's own.
+#[tokio::test]
+async fn a_block_covers_every_account_and_never_the_persons_own() {
+    let (_dir, store) = seeded().await;
+    let pest = sender("pest@spam.example");
+    assert_eq!(
+        block(&store, &pest).await.unwrap(),
+        Blocked::Made(pest.clone())
+    );
+    assert_eq!(
+        block(&store, &sender("PEST@Spam.Example")).await.unwrap(),
+        Blocked::Already(pest.clone())
+    );
+    assert!(rules(&store).await.is_empty(), "no rule is written");
+    for own in ["me@provider.example", "@provider.example"] {
+        assert!(block(&store, &sender(own)).await.is_err(), "{own}");
+    }
 
-    // Taking a block back is forgetting the rule it made.
-    in_write!(store, |write| mail_store::rule::remove(&mut write, rule.id)
-        .await
-        .unwrap());
-    assert_eq!(rules(&store).await, before);
+    // An account added later is held to the list as it stands.
+    add_account(&store, "later", "me@later.example").await;
+    let acting_now = in_read!(store, |read| acting(&mut read).await.unwrap());
+    assert_eq!(acting_now, std::slice::from_ref(&pest));
+
+    // One added at a blocked domain stops that block from acting, and it stays listed.
+    let domain = sender("@third.example");
+    block(&store, &domain).await.unwrap();
+    add_account(&store, "third", "me@third.example").await;
+    let acting_now = in_read!(store, |read| acting(&mut read).await.unwrap());
+    assert_eq!(acting_now, std::slice::from_ref(&pest));
+    assert_eq!(listed(&store).await.unwrap().len(), 2);
 }
 
 #[tokio::test]
-async fn a_block_runs_before_the_rules_already_there() {
+async fn a_blocked_senders_new_mail_goes_to_spam_and_a_lookalikes_does_not() {
     let (_dir, store) = seeded().await;
     let archive = Rule {
         id: RuleId::generate(),
@@ -205,10 +220,75 @@ async fn a_block_runs_before_the_rules_already_there() {
     in_write!(store, |write| mail_store::rule::put(&mut write, &archive)
         .await
         .unwrap());
-    let Blocked::Made(rule) = block(&store, account(), "pest@spam.example").await.unwrap() else {
-        panic!("no rule made");
+    block(&store, &sender("@spam.example")).await.unwrap();
+    let pest = arrive(&store, 3, "Pest <pest@spam.example>", "").await;
+    let other = arrive(&store, 4, "Other <x@spam.example.evil.net>", "").await;
+    in_write!(store, |write| mail_core::arrival::arrive(
+        &mut write,
+        &account(),
+        true,
+        &crate::support::caps(),
+        &[pest.id, other.id],
+        Default::default(),
+        now()
+    )
+    .await
+    .unwrap());
+    let place = async |id| {
+        in_read!(store, |read| mail_core::read::message(&mut read, id)
+            .await
+            .unwrap()
+            .unwrap())
+        .mailbox
     };
-    let listed = rules(&store).await;
-    let order: Vec<RuleId> = rule::ordered(&listed).iter().map(|r| r.id).collect();
-    assert_eq!(order, vec![rule.id, archive.id]);
+    assert_eq!(place(pest.id).await, MailboxRole::Spam);
+    assert_eq!(place(other.id).await, MailboxRole::Archive);
+}
+
+/// A block made as a rule of one account is listed with the rest, and Remove deletes the rule.
+#[tokio::test]
+async fn a_block_rule_of_one_account_is_listed_and_removed_and_withdraw_leaves_it() {
+    let (_dir, store) = seeded().await;
+    let old = Rule {
+        id: RuleId::generate(),
+        account: account(),
+        name: "Block old@spam.example".to_owned(),
+        position: 0,
+        state: RuleState::Enabled,
+        filter: Filter::From(TextMatch::Exact("old@spam.example".to_owned())),
+        actions: vec![RuleAction::Spam],
+        after: AfterMatch::Stop,
+        made: Default::default(),
+        reply_days: 4,
+    };
+    in_write!(store, |write| mail_store::rule::put(&mut write, &old)
+        .await
+        .unwrap());
+    let old_sender = sender("old@spam.example");
+    assert_eq!(
+        listed(&store).await.unwrap(),
+        [Listed {
+            sender: old_sender.clone(),
+            on: On::Accounts(vec!["me@provider.example".to_owned()]),
+        }]
+    );
+
+    // Blocking them again covers every account; taking that back leaves the rule.
+    assert_eq!(
+        block(&store, &old_sender).await.unwrap(),
+        Blocked::Made(old_sender.clone())
+    );
+    withdraw(&store, &old_sender).await.unwrap();
+    assert_eq!(rules(&store).await.len(), 1);
+
+    assert_eq!(
+        unblock(&store, &old_sender).await.unwrap(),
+        Unblocked::Removed
+    );
+    assert!(rules(&store).await.is_empty());
+    assert!(listed(&store).await.unwrap().is_empty());
+    assert_eq!(
+        unblock(&store, &old_sender).await.unwrap(),
+        Unblocked::WasNot
+    );
 }

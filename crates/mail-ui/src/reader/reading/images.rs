@@ -27,8 +27,8 @@ use std::sync::Arc;
 /// - `Never` and `Ask`: never. Under `Ask` each conversation is asked about; under `Never` the
 ///   reader does not even ask.
 /// - `Always`: yes, except in Junk.
-/// - `Trusted`: only for an address on the list (in any case), and only when the receiving server
-///   said DMARC passed for its domain. A message with no `Authentication-Results` this client
+/// - `Trusted`: only for a sender the list names, by address (in any case) or `@domain`, and only
+///   when the receiving server said DMARC passed for its domain. A message with no `Authentication-Results` this client
 ///   believes has not passed.
 ///
 /// Junk (`in_junk`) is always asked about, whatever the mode: a message filed there is one
@@ -47,10 +47,7 @@ pub(super) fn auto_allow(
     match mode {
         LoadRemoteImages::Never | LoadRemoteImages::Ask => false,
         LoadRemoteImages::Always => true,
-        LoadRemoteImages::Trusted => {
-            let email = email.trim();
-            trusted.iter().any(|t| t.eq_ignore_ascii_case(email)) && auth_passed()
-        }
+        LoadRemoteImages::Trusted => mail_domain::senders::listed(trusted, email) && auth_passed(),
     }
 }
 
@@ -304,6 +301,24 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_trusted_domain_loads_only_its_own_mail_that_passed() {
+        let trusted = vec!["@shop.example".to_owned()];
+        for (email, dmarc, loads) in [
+            ("news@shop.example", true, true),
+            ("news@shop.example", false, false),
+            ("news@shop.example.evil.net", true, false),
+            ("news@notshop.example", true, false),
+            ("news@mail.shop.example", true, false),
+        ] {
+            assert_eq!(
+                auto_allow(Trusted, &trusted, email, || dmarc, false),
+                loads,
+                "{email} dmarc={dmarc}"
+            );
+        }
     }
 
     #[test]

@@ -44,6 +44,7 @@ pub mod profiles;
 pub mod push_relay;
 pub mod root;
 pub mod rows;
+pub mod senders;
 pub mod spaces;
 pub mod syncing;
 pub mod tiles;

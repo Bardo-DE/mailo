@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod blob;
+pub mod blocked;
 mod codec;
 mod connect;
 pub mod contact;

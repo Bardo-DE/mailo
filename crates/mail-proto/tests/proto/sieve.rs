@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use mail_domain::testing::account;
 use mail_domain::{
     AfterMatch, DateRange, Filter, LabelId, MailboxRole, Rule, RuleAction, RuleId, RuleState,
-    TextMatch, Tls, Vacation,
+    SenderPattern, TextMatch, Tls, Vacation,
 };
 use mail_proto::Credential;
 use mail_proto::ProtoError;
@@ -66,6 +66,7 @@ fn crlf(text: &str) -> String {
 fn compiled(rules: &[Rule], vacation: Option<&Vacation>) -> Compiled {
     compile(
         rules,
+        &[],
         vacation,
         &every_extension(),
         &places(),
@@ -279,6 +280,7 @@ fn rules_sieve_cannot_express_stay_local_and_say_why() {
     let spam = rule(1, "spam", Filter::All, vec![RuleAction::Spam]);
     let out = compile(
         std::slice::from_ref(&spam),
+        &[],
         None,
         &every_extension(),
         &Places::default(),
@@ -291,6 +293,7 @@ fn rules_sieve_cannot_express_stay_local_and_say_why() {
     );
     let out = compile(
         &[spam],
+        &[],
         None,
         &["vacation".to_owned()],
         &places(),
@@ -301,6 +304,61 @@ fn rules_sieve_cannot_express_stay_local_and_say_why() {
         out.local_only,
         vec![("spam".to_owned(), Unmappable::Missing("fileinto"))]
     );
+}
+
+/// Blocked senders come first, a domain by the From address's domain part alone.
+#[test]
+fn blocked_senders_are_filed_in_spam_ahead_of_every_rule() {
+    let blocked = [
+        SenderPattern::parse("pest@shop.example").unwrap(),
+        SenderPattern::parse("@spam.example").unwrap(),
+    ];
+    let star = rule(1, "star", Filter::All, vec![RuleAction::Archive]);
+    let out = compile(
+        &[star],
+        &blocked,
+        None,
+        &every_extension(),
+        &places(),
+        "mailo",
+        at(1),
+    );
+    let want = crlf(
+        r#"# Written by mailo, and replaced whenever its rules change: edit them there.
+require ["fileinto"];
+
+# Blocked Senders
+if anyof (address :all :is "from" ["pest@shop.example"], address :domain :is "from" ["spam.example"]) {
+    fileinto "Junk";
+    stop;
+}
+
+# star
+if true {
+    fileinto "Archive";
+}
+"#,
+    );
+    assert_eq!(out.script, want);
+    assert!(!out.is_empty());
+
+    let out = compile(
+        &[],
+        &blocked[1..],
+        None,
+        &every_extension(),
+        &Places::default(),
+        "mailo",
+        at(1),
+    );
+    assert_eq!(
+        out.local_only,
+        vec![(
+            "Blocked Senders".to_owned(),
+            Unmappable::NoFolder(MailboxRole::Spam)
+        )]
+    );
+    assert!(out.is_empty());
 }
 
 #[test]
@@ -358,7 +416,7 @@ fn without_the_date_extension_the_reply_is_in_only_while_it_applies() {
         addresses: Vec::new(),
         ..vacation()
     };
-    let out = compile(&[], Some(&open), &no_dates, &places(), "mailo", at(20));
+    let out = compile(&[], &[], Some(&open), &no_dates, &places(), "mailo", at(20));
     let want = crlf(
         r#"# Written by mailo, and replaced whenever its rules change: edit them there.
 require ["vacation"];
@@ -386,7 +444,15 @@ For \"urgent\" things, call the desk.";
         ),
     ];
     for (now, want) in cases {
-        let out = compile(&[], Some(&vacation()), &no_dates, &places(), "mailo", now);
+        let out = compile(
+            &[],
+            &[],
+            Some(&vacation()),
+            &no_dates,
+            &places(),
+            "mailo",
+            now,
+        );
         assert_eq!(out.vacation, want, "at {now}");
         assert_eq!(
             out.script.contains("vacation :days"),
@@ -395,6 +461,7 @@ For \"urgent\" things, call the desk.";
     }
 
     let out = compile(
+        &[],
         &[],
         Some(&vacation()),
         &["fileinto".to_owned()],
@@ -415,7 +482,15 @@ fn a_push_says_what_it_left_not_running() {
     };
     let reply = |extensions: &[&str], now| {
         let extensions: Vec<String> = extensions.iter().map(|e| (*e).to_owned()).collect();
-        compile(&[], Some(&vacation()), &extensions, &places(), "mailo", now)
+        compile(
+            &[],
+            &[],
+            Some(&vacation()),
+            &extensions,
+            &places(),
+            "mailo",
+            now,
+        )
     };
     let dated = ["vacation", "date", "relational"];
     let cases = [

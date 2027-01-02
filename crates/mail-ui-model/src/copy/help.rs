@@ -118,3 +118,11 @@ pub const REPORT_NO_LOG: &str = "Nothing has been logged since mailo opened.";
 /// Under the reply of a Microsoft account, whose server answers only contacts from outside.
 pub const AWAY_OUTSIDE_CONTACTS: &str =
     "Only your contacts, and people in your organisation, are answered.";
+
+/// Under the field of the sheet that looks a key up.
+pub const ASKS_THEIR_DOMAIN: &str = "Only the address’s own domain is asked.";
+
+/// What the sheet says of a key a lookup found, before it is kept.
+pub fn found_key(fingerprint: &str) -> String {
+    format!("Fingerprint {fingerprint}. It isn’t verified: compare the fingerprint with its owner.")
+}

@@ -98,7 +98,7 @@ impl Wanted {
 }
 
 /// What the commands need of the client: whether `open`'s newest message names a list's
-/// address, whether it has a reminder, and which bins hold mail.
+/// address, whether it has a reminder or is reported as phishing, and which bins hold mail.
 async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     let list_address = match shell.opened() {
         Some(open) => names_list(client, looks, open).await.then_some(open),
@@ -106,6 +106,10 @@ async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     };
     let reminded = match shell.opened() {
         Some(open) => reminds(client, open).await.then_some(open),
+        None => None,
+    };
+    let reported = match shell.opened() {
+        Some(open) => is_reported(client, open).await.then_some(open),
         None => None,
     };
     let mut filled = Vec::new();
@@ -123,6 +127,7 @@ async fn found(client: &Client, looks: &Looks, shell: Shell) -> Found {
     Found {
         list_address,
         reminded,
+        reported,
         filled,
     }
 }
@@ -133,6 +138,24 @@ async fn reminds(client: &Client, thread: ThreadId) -> bool {
         Ok(loaded) => loaded.summary.follow_up != mail_domain::FollowUp::Inactive,
         Err(why) => {
             log::warn!("search panel: the open conversation could not be read: {why}");
+            false
+        }
+    }
+}
+
+/// Whether a message of `thread` is reported as phishing.
+async fn is_reported(client: &Client, thread: ThreadId) -> bool {
+    let messages = match client.stored().thread(thread).await {
+        Ok(loaded) => loaded.messages,
+        Err(why) => {
+            log::warn!("search panel: the open conversation could not be read: {why}");
+            return false;
+        }
+    };
+    match client.phishing().reported(&messages).await {
+        Ok(reported) => !reported.is_empty(),
+        Err(why) => {
+            log::warn!("search panel: reported messages: {why}");
             false
         }
     }

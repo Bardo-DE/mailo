@@ -471,6 +471,23 @@ pub fn label_is_folder(name: &str) -> String {
 /// A label that was gone by the time it was changed.
 pub const LABEL_GONE: &str = "That label is gone.";
 
+/// Why text typed for a list of senders was not taken.
+pub fn sender_refused(why: &mail_domain::PatternError) -> String {
+    use mail_domain::PatternError;
+    match why {
+        PatternError::Blank => "Type an address or @domain.".to_owned(),
+        PatternError::NotASender(_) => "That isn’t an address or @domain.".to_owned(),
+        PatternError::PublicDomain(domain) => {
+            format!("Anyone can have an address at {domain}, so add its addresses one by one.")
+        }
+    }
+}
+
+/// A lookup that its domain answered with no key.
+pub fn no_published_key(address: &str) -> String {
+    format!("{address}’s domain publishes no OpenPGP key for it.")
+}
+
 #[cfg(test)]
 mod profile_tests {
     use mail_core::client::profile::{

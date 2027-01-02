@@ -43,6 +43,7 @@ pub(in crate::ui) fn seams_with(secrets: mail_core::client::Vault) -> Seams {
     Seams {
         secrets,
         lookup: Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) })),
+        find: Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) })),
         pick: Arc::new(|| None),
         save: Arc::new(|_| None),
     }

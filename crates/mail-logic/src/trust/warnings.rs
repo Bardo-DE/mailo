@@ -15,6 +15,7 @@ use super::words::words;
 use super::{Destination, Link, destination, label_of, named_domains, registered, same_name};
 use crate::auth::Standing;
 use jiff::{SignedDuration, Timestamp};
+use mail_domain::senders::listed;
 use mail_domain::{Address, EmailAddress};
 use std::collections::{HashMap, HashSet};
 use unicode_security::{MixedScript, skeleton};
@@ -216,8 +217,9 @@ pub struct Sent<'a> {
 /// The addresses the person has spoken for.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Vouched<'a> {
-    /// Those they said are fine: no warning for exactly that address, and not for mail that
-    /// fails its checks, since anyone can write an address in From.
+    /// Those they said are fine, as addresses or `@domain`s. An address draws no warning at all.
+    /// A domain draws none about who the sender is, and its lying links are still said. Neither
+    /// counts for mail that fails its checks, since anyone can write an address in From.
     pub fine: &'a [String],
     /// Those they load remote images from: with the checks passing, the name they write under
     /// is not questioned.
@@ -525,9 +527,13 @@ fn imitation(
         });
     }
 
-    let same = |list: &[String]| list.iter().any(|a| a.eq_ignore_ascii_case(&address));
-    let excused =
-        same(vouched.fine) || (same(vouched.trusted) && sent.standing == Some(Standing::Passed));
+    // A fine address gets here only with mail that failed its checks, which is said of it below;
+    // its name is not questioned besides.
+    let excused = vouched
+        .fine
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(&address))
+        || (listed(vouched.trusted, &address) && sent.standing == Some(Standing::Passed));
     if excused {
         return None;
     }
@@ -554,6 +560,11 @@ pub fn findings(sent: &Sent<'_>, known: &Known, vouched: &Vouched<'_>) -> Vec<Fi
     if called_fine && !failed {
         return found;
     }
+    // A domain's word covers who its senders are, never where their links go.
+    let domain_fine = !failed
+        && address
+            .as_ref()
+            .is_some_and(|address| listed(vouched.fine, address));
     let domain = from.map(|from| domain_of(from.email.domain()));
 
     if let (Some(from), Some(address), Some(domain)) = (from, &address, &domain) {
@@ -563,7 +574,7 @@ pub fn findings(sent: &Sent<'_>, known: &Known, vouched: &Vouched<'_>) -> Vec<Fi
             .iter()
             .any(|c| c.address.key() == *address);
         // Someone the person already writes to imitates nobody, and neither does the person.
-        if !own && !acquainted {
+        if !own && !acquainted && !domain_fine {
             found.extend(imitation(from, sent, known, vouched));
             // A list or a relay writes "ada@example.org via Team" and means no disguise.
             if let Some(shown) = address_in(name)

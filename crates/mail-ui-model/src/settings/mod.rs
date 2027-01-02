@@ -285,7 +285,7 @@ pub struct ReadingSettings {
     )]
     pub remote_images: LoadRemoteImages,
     /// The senders whose remote images load under [`LoadRemoteImages::Trusted`]: addresses, in
-    /// lowercase, added by "Always load from" in the reader. A key of its own, a list of text, so
+    /// lowercase, or `@domain`, added by "Always load from" in the reader or on their page. A key of its own, a list of text, so
     /// the desktop's Settings app can show and edit it like any other.
     #[settings(
         label = "Trusted senders",
@@ -294,7 +294,7 @@ pub struct ReadingSettings {
     )]
     pub trusted_image_senders: Vec<String>,
     /// The senders the person said are fine, whose mail draws no warning: addresses, in
-    /// lowercase, added by "This Sender Is Fine" in the reader. Not the list above: trusting a
+    /// lowercase, or `@domain`, added by "This Sender Is Fine" in the reader or on their page. Not the list above: trusting a
     /// sender's pictures says nothing about who they are.
     #[settings(
         label = "Senders not warned about",
@@ -345,13 +345,10 @@ pub struct ReadingSettings {
 }
 
 impl ReadingSettings {
-    /// Whether `email` is one of [`Self::trusted_image_senders`], whatever its case: an address's
-    /// domain has no case, and the list is kept in lowercase anyway.
+    /// Whether [`Self::trusted_image_senders`] names `email`, by its address or its domain
+    /// ([`mail_domain::senders::listed`]).
     pub fn trusts_images_from(&self, email: &str) -> bool {
-        let email = email.trim();
-        self.trusted_image_senders
-            .iter()
-            .any(|trusted| trusted.eq_ignore_ascii_case(email))
+        mail_domain::senders::listed(&self.trusted_image_senders, email)
     }
 
     /// "This Sender Is Fine": `email` joins [`Self::senders_not_warned`], in lowercase and once.

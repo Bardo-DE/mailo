@@ -51,10 +51,10 @@ pub enum Follow {
     /// Undo for something deleted in Settings that is not mail: put it back as it was.
     Restore(Restore),
     /// After Block Sender: take back the conversation's move to Spam (`undo`, when it moved) and
-    /// delete the rule the block made (`rule`, none when the sender was blocked already, so that
-    /// rule is not this gesture's to remove).
+    /// take the block off the list (`sender`, none when they were blocked already, so that
+    /// block is not this gesture's to remove).
     Unblock {
-        rule: Option<Rule>,
+        sender: Option<SenderPattern>,
         undo: Option<UndoHandle>,
     },
     /// Nothing to take back: an unsubscribe, once made, is the list's.
@@ -177,7 +177,7 @@ pub struct Toasts {
     /// What the Undo of a deletion in Settings does: it reads what to put back from
     /// the window's motion when pressed.
     pub on_restore: EventHandler<()>,
-    /// What the Undo of Block Sender does: it reads the rule and the move to take back from
+    /// What the Undo of Block Sender does: it reads the block and the move to take back from
     /// [`Motion::toast`] when pressed.
     pub on_unblock: EventHandler<()>,
 }
@@ -741,13 +741,13 @@ pub fn offer_restore(motion: Option<Motion>, text: String, restore: Restore) -> 
 }
 
 /// Block Sender's second half: file `thread` in Spam as Mark as Spam does, and say `text` once,
-/// with the one Undo that takes back both that move and `rule`, the rule just made
+/// with the one Undo that takes back both that move and `sender`, the block just made
 /// ([`Follow::Unblock`]).
 pub async fn spam_and_offer_unblock(
     client: &Client,
     mut shell: Signal<Shell>,
     thread: ThreadId,
-    rule: Option<Rule>,
+    sender: Option<SenderPattern>,
     text: String,
 ) {
     let onward = onward::Onward::after(motion(), shell, &[On::Conversation(thread)]);
@@ -769,12 +769,18 @@ pub async fn spam_and_offer_unblock(
     if let Some(onward) = onward.filter(|_| moved.is_some()) {
         onward.go(shell);
     }
-    tell(text, Follow::Unblock { rule, undo: moved });
+    tell(
+        text,
+        Follow::Unblock {
+            sender,
+            undo: moved,
+        },
+    );
 }
 
 /// Report `thread` as phishing, then block `sender` when asked to, and say it once with the one
-/// Undo that takes back the report and the move, and the rule just made.
-pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Option<String>) {
+/// Undo that takes back the report and the move, and the block just made.
+pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Option<EmailAddress>) {
     let client = crate::live::client();
     let motion = motion();
     let onward = onward::Onward::after(motion, shell, &[On::Conversation(thread)]);
@@ -789,9 +795,9 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
             }
         };
         // A report that did nothing is refused above.
-        let Some(account) = undos.first().map(|undo| undo.account.clone()) else {
+        if undos.is_empty() {
             return;
-        };
+        }
         if let Some(onward) = onward {
             onward.go(shell);
         }
@@ -804,17 +810,17 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
             );
             return;
         };
-        match client.blocking().block(account, &sender).await {
+        match client.blocking().block(&SenderPattern::of(&sender)).await {
             Ok(blocked) => {
-                let rule = match blocked {
-                    mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
+                let made = match blocked {
+                    mail_core::client::rules::block::Blocked::Made(made) => Some(made),
                     mail_core::client::rules::block::Blocked::Already(_) => None,
                 };
                 let undo = shell.write().undo.push_all(undos);
                 if let Some(motion) = motion {
                     motion.say(
                         copy::warnings::REPORTED_AND_BLOCKED.to_owned(),
-                        Follow::Unblock { rule, undo },
+                        Follow::Unblock { sender: made, undo },
                     );
                 }
             }
@@ -824,8 +830,32 @@ pub fn report_phishing(mut shell: Signal<Shell>, thread: ThreadId, sender: Optio
                     motion,
                     shell,
                     undos,
-                    copy::toasts::not_blocked(&sender, &why),
+                    copy::toasts::not_blocked(sender.as_str(), &why),
                 );
+            }
+        }
+    });
+}
+
+/// Take back the report of `thread` as phishing ([`mail_core::phishing::withdraw`]) and say so,
+/// with the one Undo that reports it again.
+pub fn withdraw_phishing(shell: Signal<Shell>, thread: ThreadId) {
+    let client = crate::live::client();
+    let motion = motion();
+    // The banner that asked is gone once the report is, so the task is the window's.
+    dioxus::core::spawn_forever(async move {
+        match client.phishing().withdraw(thread).await {
+            Ok(undos) => {
+                record_through(
+                    motion,
+                    shell,
+                    undos,
+                    copy::warnings::WITHDRAWN_TOAST.to_owned(),
+                );
+            }
+            Err(why) => {
+                let why = crate::remedy::told(why);
+                tell_through(motion, copy::warnings::not_withdrawn(&why));
             }
         }
     });

@@ -38,7 +38,7 @@ pub fn words(remedy: &Remedy) -> String {
         ),
         Remedy::SignIn { address, with } => sign_in(address, with),
         Remedy::FindPgpKey => {
-            "`mailo pgp lookup <address>` finds one and `mailo pgp import <file>` imports one"
+            "`mailo pgp lookup <address>` finds one (`--keep` keeps it) and `mailo pgp import <file>` imports one"
                 .to_owned()
         }
         Remedy::MakePgpKey { address } => format!("make one with `mailo pgp generate {address}`"),

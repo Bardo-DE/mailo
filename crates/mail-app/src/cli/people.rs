@@ -1,9 +1,9 @@
-//! `mailo vip`, `mailo block` and `mailo phishing`: whose mail matters, and whose is not wanted.
+//! `mailo vip`, `mailo block`, `mailo unblock`, `mailo phishing` and `mailo not-phishing`: whose mail matters, and whose is not wanted.
 
 use super::remedy;
 use mail_core::Store;
-use mail_domain::ThreadId;
-use mail_logic::compose::Writing;
+use mail_core::rules::block::{On, Unblocked};
+use mail_domain::{PatternError, SenderPattern, ThreadId};
 use mail_logic::rules::block::Blocked;
 use mail_logic::vip::Mark;
 
@@ -18,10 +18,10 @@ pub enum VipCommand {
     Remove { address: String },
 }
 
-/// Whose mail `mailo block` blocks: an address, or whoever wrote in a conversation.
+/// Whose mail `mailo block` blocks: an address or `@domain`, or whoever wrote in a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sender {
-    Address(mail_domain::EmailAddress),
+    Named(SenderPattern),
     Of(ThreadId),
 }
 
@@ -32,10 +32,14 @@ impl std::str::FromStr for Sender {
         if let Ok(thread) = typed.parse() {
             return Ok(Sender::Of(thread));
         }
-        typed
-            .parse()
-            .map(Sender::Address)
-            .map_err(|_| "it takes an address, or a conversation's id".to_owned())
+        SenderPattern::parse(typed)
+            .map(Sender::Named)
+            .map_err(|why| match why {
+                PatternError::PublicDomain(_) => why.to_string(),
+                PatternError::Blank | PatternError::NotASender(_) => {
+                    "it takes an address, an @domain, or a conversation's id".to_owned()
+                }
+            })
     }
 }
 
@@ -94,58 +98,62 @@ async fn mark(store: &Store, address: &str, name: Option<&str>, mark: Mark) -> R
     Ok(())
 }
 
-/// `mailo block`: `account` is the one named, for an address, when there is more than one.
-pub(super) async fn block(
-    store: &Store,
-    sender: &Sender,
-    account: Option<&str>,
-) -> Result<String, String> {
-    let mut read = store.read().await.map_err(remedy::error)?;
-    let (account, address) = match sender {
-        Sender::Address(address) => (
-            mail_core::compose::account_for(&mut read, account, &Writing::PLAIN)
-                .await
-                .map_err(remedy::error)?,
-            address.clone(),
-        ),
-        Sender::Of(_) if account.is_some() => {
-            return Err(
-                "a conversation is on one account already; --account goes with an address"
-                    .to_owned(),
-            );
-        }
+/// `mailo block <sender>`.
+pub(super) async fn block(store: &Store, sender: &Sender) -> Result<String, String> {
+    let sender = match sender {
+        Sender::Named(sender) => sender.clone(),
         Sender::Of(thread) => {
-            let summary = mail_core::read::summary(&mut read, *thread)
-                .await
-                .map_err(remedy::error)?
-                .ok_or_else(|| format!("there is no conversation {thread}"))?;
             let address = mail_core::rules::block::who_to_block(store, *thread)
                 .await
                 .map_err(remedy::error)?
                 .ok_or("every message in it is your own, so there is nobody to block")?;
-            (summary.account, address)
+            SenderPattern::of(&address)
         }
     };
-    let own = mail_core::notify::own_addresses(&mut read)
-        .await
-        .map_err(remedy::error)?;
-    drop(read);
-    if own.includes(&address) {
-        return Err(format!("{address} is your own address"));
-    }
-    let blocked = mail_core::rules::block::block(store, account, address.as_str())
+    let blocked = mail_core::rules::block::block(store, &sender)
         .await
         .map_err(remedy::error)?;
     Ok(match blocked {
-        Blocked::Made(rule) => format!(
-            "blocked {address}: new mail from it goes to Spam\n  `mailo rules remove {:?}` lets it \
-             in again\n",
-            rule.name
+        Blocked::Made(sender) => format!(
+            "blocked {sender}: new mail from it goes to Spam on every account\n  `mailo unblock \
+             {sender}` lets it in again\n"
         ),
-        Blocked::Already(rule) => {
-            format!("{address} is blocked already, by rule {:?}\n", rule.name)
-        }
+        Blocked::Already(sender) => format!("{sender} is blocked already\n"),
     })
+}
+
+/// `mailo block` with nothing to block: who is blocked.
+pub(super) async fn blocked(store: &Store) -> Result<String, String> {
+    let listed = mail_core::rules::block::listed(store)
+        .await
+        .map_err(remedy::error)?;
+    if listed.is_empty() {
+        return Ok(
+            "nobody is blocked. Block one with: mailo block <address or @domain>\n".to_owned(),
+        );
+    }
+    Ok(listed
+        .iter()
+        .map(|entry| match &entry.on {
+            On::EveryAccount => format!("{}\n", entry.sender),
+            On::Accounts(accounts) => {
+                format!("{}  (on {} alone)\n", entry.sender, accounts.join(", "))
+            }
+        })
+        .collect())
+}
+
+/// `mailo unblock`.
+pub(super) async fn unblock(store: &Store, sender: &SenderPattern) -> Result<String, String> {
+    match mail_core::rules::block::unblock(store, sender)
+        .await
+        .map_err(remedy::error)?
+    {
+        Unblocked::Removed => Ok(format!("{sender} is not blocked\n")),
+        Unblocked::WasNot => Err(format!(
+            "{sender} is not blocked; `mailo block` lists who is"
+        )),
+    }
 }
 
 /// `mailo phishing`.
@@ -154,4 +162,12 @@ pub(super) async fn phishing(store: &Store, thread: ThreadId) -> Result<String, 
         .await
         .map_err(remedy::error)?;
     Ok("reported as phishing and moved to Spam; the server is told on the next sync\n".to_owned())
+}
+
+/// `mailo not-phishing`.
+pub(super) async fn not_phishing(store: &Store, thread: ThreadId) -> Result<String, String> {
+    mail_core::phishing::withdraw(store, thread)
+        .await
+        .map_err(remedy::error)?;
+    Ok("no longer reported as phishing; the server is told on the next sync\n".to_owned())
 }

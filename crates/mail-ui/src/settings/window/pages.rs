@@ -1,5 +1,7 @@
 //! The pages that draw mailo's settings: General, Composing, Viewing, Notifications, Privacy and Junk Mail.
 //!
+//! The blocked senders' page is [`super::senders`]'s.
+//!
 //! Each page is a list of groups of [`Line`]s ([`super::page::Page::sections`]): a key of the
 //! schema, drawn by its kind ([`super::keys`]) as Settings draws it, the row that opens the trusted senders, or the row
 //! that sets the default mail application. A key is on a page once it is named there, and the
@@ -13,6 +15,7 @@ use super::keys::{KeyRow, shown as shown_as, word_label};
 use super::rows::link_row;
 use crate::settings::field::leave_field;
 use dioxus::prelude::*;
+use mail_domain::SenderPattern;
 use mail_ui_kit::appearance::WindowDirs;
 use mail_ui_kit::common::Problem;
 use mail_ui_kit::key_list::KeyList;
@@ -42,6 +45,8 @@ pub enum Line {
     Key(&'static str),
     /// The row that opens the trusted senders' page.
     TrustedSenders,
+    /// The row that opens the blocked senders' page ([`super::senders`]).
+    BlockedSenders,
     /// The row that opens the VIPs' page ([`super::vips`]).
     Vips,
     /// Which application opens email links, with Make Default (`crate::settings::ui::default_mail`).
@@ -83,6 +88,7 @@ pub struct Section {
 enum PageAt {
     Root,
     TrustedSenders,
+    BlockedSenders,
     Vips,
     OtherKeys,
 }
@@ -95,6 +101,11 @@ fn stack(name: &str) -> String {
 /// The element id of the row that opens the trusted senders, where the keyboard goes back to.
 fn trusted_row(name: &str) -> String {
     format!("{}-open-trusted", stack(name))
+}
+
+/// The element id of the row that opens the blocked senders, where the keyboard goes back to.
+fn blocked_row(name: &str) -> String {
+    format!("{}-open-blocked", stack(name))
 }
 
 /// The element id of the row that opens the VIPs, where the keyboard goes back to.
@@ -116,6 +127,7 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
         match at {
             PageAt::Root => name,
             PageAt::TrustedSenders => copy::titles::TRUSTED_SENDERS,
+            PageAt::BlockedSenders => copy::titles::BLOCKED_SENDERS,
             PageAt::Vips => copy::titles::VIPS,
             PageAt::OtherKeys => copy::titles::OTHER_KEYS,
         }
@@ -130,6 +142,10 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
                     let next = path.peek().pushed(PageAt::TrustedSenders);
                     path.set(next);
                 },
+                on_blocked: move |()| {
+                    let next = path.peek().pushed(PageAt::BlockedSenders);
+                    path.set(next);
+                },
                 on_vips: move |()| {
                     let next = path.peek().pushed(PageAt::Vips);
                     path.set(next);
@@ -141,6 +157,7 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
             }
         },
         PageAt::TrustedSenders => rsx! { TrustedSenders {} },
+        PageAt::BlockedSenders => rsx! { super::senders::BlockedSenders {} },
         PageAt::Vips => rsx! { super::vips::VipsPage {} },
         PageAt::OtherKeys => rsx! {
             Form {
@@ -151,6 +168,7 @@ pub fn Page(name: &'static str, sections: &'static [Section]) -> Element {
     let opener = use_callback(move |at: PageAt| match at {
         PageAt::Root => None,
         PageAt::TrustedSenders => Some(trusted_row(name)),
+        PageAt::BlockedSenders => Some(blocked_row(name)),
         PageAt::Vips => Some(vips_row(name)),
         PageAt::OtherKeys => Some(keys_row(name)),
     });
@@ -212,6 +230,7 @@ fn Groups(
     name: &'static str,
     sections: &'static [Section],
     on_trusted: EventHandler<()>,
+    on_blocked: EventHandler<()>,
     on_vips: EventHandler<()>,
     on_keys: EventHandler<()>,
 ) -> Element {
@@ -318,6 +337,19 @@ fn Groups(
                                         RowLeading::None,
                                         move |_| on_vips.call(()),
                                         Common { id: Some(vips_row(name)), ..Common::default() },
+                                    )],
+                                }
+                            },
+                            Line::BlockedSenders => rsx! {
+                                KeyList {
+                                    label: copy::titles::BLOCKED_SENDERS,
+                                    onpick: move |_| on_blocked.call(()),
+                                    items: vec![link_row(
+                                        "blocked",
+                                        copy::titles::BLOCKED_SENDERS,
+                                        RowLeading::None,
+                                        move |_| on_blocked.call(()),
+                                        Common { id: Some(blocked_row(name)), ..Common::default() },
                                     )],
                                 }
                             },
@@ -755,7 +787,8 @@ fn RelayKey(mut failed: Signal<Option<String>>) -> Element {
     }
 }
 
-/// The senders whose images load, a row each with its Remove.
+/// The senders whose images load and those not warned about, a row each with its Remove, and a
+/// field under each list that adds one.
 #[component]
 fn TrustedSenders() -> Element {
     let settings = mail_ui_kit::prefs::current();
@@ -764,6 +797,28 @@ fn TrustedSenders() -> Element {
     let none = senders.is_empty();
     let fine = settings.reading.senders_not_warned.clone();
     let none_fine = fine.is_empty();
+    let mut trusted_typed = use_signal(String::new);
+    let trusted_refused = use_signal(|| None::<String>);
+    let mut fine_typed = use_signal(String::new);
+    let fine_refused = use_signal(|| None::<String>);
+    let trust = move |sender: SenderPattern| {
+        let changed = mail_ui_kit::prefs::change(move |settings| {
+            settings.reading.trust_images_from(&sender.to_string());
+        });
+        if changed.is_ok() {
+            trusted_typed.set(String::new());
+        }
+        failed.set(changed.err());
+    };
+    let excuse = move |sender: SenderPattern| {
+        let changed = mail_ui_kit::prefs::change(move |settings| {
+            settings.reading.stop_warning_about(&sender.to_string());
+        });
+        if changed.is_ok() {
+            fine_typed.set(String::new());
+        }
+        failed.set(changed.err());
+    };
     rsx! {
         Form {
             FormSection {
@@ -793,6 +848,13 @@ fn TrustedSenders() -> Element {
                         }
                     }
                 }
+                super::senders::AddSender {
+                    label: copy::aria::ADD_TRUSTED_SENDER,
+                    back: "#privacy-pane-back-detail",
+                    typed: trusted_typed,
+                    refused: trusted_refused,
+                    onadd: trust,
+                }
             }
             FormSection { title: Some(copy::titles::NOT_WARNED_ABOUT.to_owned()),
                 if none_fine {
@@ -820,6 +882,13 @@ fn TrustedSenders() -> Element {
                             },
                         }
                     }
+                }
+                super::senders::AddSender {
+                    label: copy::aria::ADD_NOT_WARNED,
+                    back: "#privacy-pane-back-detail",
+                    typed: fine_typed,
+                    refused: fine_refused,
+                    onadd: excuse,
                 }
             }
         }

@@ -97,6 +97,8 @@ pub async fn thread_view(
 #[derive(Debug, Clone, Default)]
 pub struct ArrivalInput {
     pub rules: Vec<mail_domain::Rule>,
+    /// The blocked senders that act ([`crate::rules::block::acting`]).
+    pub blocked: Vec<mail_domain::SenderPattern>,
     pub labels: Vec<mail_domain::Label>,
     pub vips: Vec<mail_domain::EmailAddress>,
     pub names: Vec<String>,
@@ -119,6 +121,7 @@ impl ArrivalInput {
             has_server,
             caps,
             rules: &self.rules,
+            blocked: &self.blocked,
             labels: &self.labels,
             vips: &self.vips,
             names: &self.names,
@@ -143,6 +146,7 @@ pub async fn arrival_input(
 ) -> Result<ArrivalInput, StoreError> {
     use mail_logic::junk::Filtering;
     let judging = policy.filtering == Filtering::On;
+    let blocked = crate::rules::block::acting(reads).await?;
     let labels = mail_store::label::list(reads, account).await?;
     let vips = mail_store::contact::vips(reads)
         .await?
@@ -200,6 +204,7 @@ pub async fn arrival_input(
     }
     Ok(ArrivalInput {
         rules,
+        blocked,
         labels,
         vips,
         names,

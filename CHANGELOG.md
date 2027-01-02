@@ -84,7 +84,9 @@ First public release.
 
 - A message whose sender imitates you, someone you write to or a domain your own mail knows, or
   whose link goes elsewhere than it says, carries a warning. Report Phishing moves it to Junk and
-  tells the mail server.
+  tells the mail server, and Not Phishing takes the report back.
+- Block a sender or a whole domain on every account, and see and undo blocks under Junk Mail.
+- Trust pictures from, or stop warnings about, an address or a whole domain.
 - The mail server's sender checks are read for iCloud, Fastmail and Microsoft accounts, which
   each write them in their own way.
 - Remote fetches are HTTPS-only (an `http:` image is asked for over `https:`) and refuse
@@ -158,7 +160,8 @@ First public release.
 ### Encryption
 
 - A reply to an encrypted message starts with encryption on.
-- OpenPGP: key generation, import and export, sign, encrypt, verify, Autocrypt, WKD lookup.
+- OpenPGP: key generation, import (from a file or pasted) and export, sign, encrypt, verify,
+  Autocrypt, WKD lookup, and marking a key verified or taking that back.
 - S/MIME: PKCS#12 import, sign, encrypt, decrypt, verify, and a trust list. AES-GCM and AES-CBC
   content encryption are read; triple DES is refused for mail dated after 2023.
 

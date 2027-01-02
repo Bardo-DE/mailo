@@ -880,10 +880,11 @@ async fn install(
     saved: &ClientRegistry,
     now: Timestamp,
 ) -> Result<(Result<Pushed, RuntimeError>, Option<Vacation>), CoreError> {
-    let (rules, vacation) = {
+    let (rules, blocked, vacation) = {
         let mut read = store.read().await?;
         (
             mail_store::rule::list(&mut read, &account.id).await?,
+            crate::rules::block::acting(&mut read).await?,
             scripted_vacation(&mut read, account).await?,
         )
     };
@@ -895,6 +896,7 @@ async fn install(
         &auth,
         crate::runtime::sieve::Wanted {
             rules: &rules,
+            blocked: &blocked,
             vacation: vacation.as_ref(),
             places: &places,
         },
@@ -982,15 +984,17 @@ async fn status(
             active: script.active == Active::Yes,
         })
         .collect();
-    let (rules, vacation) = {
+    let (rules, blocked, vacation) = {
         let mut read = store.read().await?;
         (
             mail_store::rule::list(&mut read, &account.id).await?,
+            crate::rules::block::acting(&mut read).await?,
             scripted_vacation(&mut read, account).await?,
         )
     };
     let compiled = compile(
         &rules,
+        &blocked,
         vacation.as_ref(),
         &caps.sieve,
         &Places::from_caps(&account.caps),
