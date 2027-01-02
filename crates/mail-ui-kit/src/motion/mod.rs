@@ -322,6 +322,11 @@ pub(crate) fn act_saying(
     if ops.is_empty() {
         return 0;
     }
+    let place = crate::bin::filed_shown(&shell.peek());
+    let ops: Vec<(On, Op)> = ops
+        .into_iter()
+        .map(|(on, op)| (on, mail_core::client::conversation::meant_in(place, on, op)))
+        .collect();
     let hours = crate::clock::hours();
     let hiding = crate::list_query::hide(&ops);
     let delete = delete_means();

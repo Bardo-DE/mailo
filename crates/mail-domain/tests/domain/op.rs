@@ -515,6 +515,12 @@ fn apply_over_a_whole_thread() {
             ],
         },
         ApplyCase {
+            name: "restore from Archive leaves what is in Trash",
+            op: Op::RestoreFrom(MailboxRole::Archive),
+            forward: vec![Change::MessageMailbox(mid(2), MailboxRole::Inbox)],
+            inverse: vec![Change::MessageMailbox(mid(2), MailboxRole::Archive)],
+        },
+        ApplyCase {
             // The mixed read/unread case: m2 was already read and stays out of both patches,
             // so undoing restores the mix rather than marking the whole thread unread.
             name: "mark read over a half-read thread",
@@ -620,19 +626,16 @@ fn apply_over_a_whole_thread() {
             ],
         },
         ApplyCase {
-            // m2 is already archived and m3 already has B: each half is undone only where it
-            // changed something.
+            // m2 is already archived, so it only gains the label, and m3 stays in Trash.
             name: "file into the folder a label names",
             op: Op::File(LABEL_B),
             forward: vec![
                 Change::MessageMailbox(mid(1), MailboxRole::Archive),
-                Change::MessageMailbox(mid(3), MailboxRole::Archive),
                 Change::MessageLabel(mid(1), LABEL_B, Membership::In),
                 Change::MessageLabel(mid(2), LABEL_B, Membership::In),
             ],
             inverse: vec![
                 Change::MessageMailbox(mid(1), MailboxRole::Inbox),
-                Change::MessageMailbox(mid(3), MailboxRole::Trash),
                 Change::MessageLabel(mid(1), LABEL_B, Membership::Out),
                 Change::MessageLabel(mid(2), LABEL_B, Membership::Out),
             ],
@@ -768,6 +771,35 @@ fn archiving_moves_only_what_is_in_the_inbox() {
             role: MailboxRole::Archive,
         })
     );
+}
+
+/// A conversation goes into a folder without the reply in Sent or what was deleted, unless that is
+/// where all of it is.
+#[test]
+fn filing_takes_what_is_in_the_inbox_or_archive_first() {
+    use MailboxRole::{Archive, Inbox, Sent, Spam, Trash};
+    for (roles, filed) in [
+        (vec![Inbox, Sent, Trash, Spam, Archive], vec![1, 5]),
+        (vec![Sent, Trash], vec![2]),
+        (vec![Sent, Spam], vec![2]),
+        (vec![Sent, Sent], vec![1, 2]),
+    ] {
+        let messages: Vec<Message> = (1..)
+            .zip(&roles)
+            .map(|(n, mailbox)| Message {
+                mailbox: *mailbox,
+                ..message(n, 100)
+            })
+            .collect();
+        let thread = thread_of(&messages, Snooze::Inactive, Pin::Unpinned, Mute::Unmuted);
+        let target = Target::Threads(vec![THREAD]);
+        let applied = Op::File(LABEL_C).apply(&target, &thread, &messages, &server_caps(), now());
+        let want = Some(RemoteIntent::File {
+            messages: filed.into_iter().map(mid).collect(),
+            label: LABEL_C,
+        });
+        assert_eq!(applied.remote, want, "{roles:?}");
+    }
 }
 
 /// Archiving answers a reminder that came back, and undoing brings it back; one still waiting is
@@ -1128,6 +1160,9 @@ fn arb_op() -> impl Strategy<Value = Op> {
         Just(Op::Archive),
         Just(Op::Trash),
         Just(Op::Restore),
+        Just(Op::RestoreFrom(MailboxRole::Archive)),
+        Just(Op::RestoreFrom(MailboxRole::Trash)),
+        Just(Op::RestoreFrom(MailboxRole::Sent)),
         Just(Op::Spam),
         arb_read().prop_map(Op::SetRead),
         arb_star().prop_map(Op::SetStar),
@@ -1211,7 +1246,8 @@ proptest! {
     }
 }
 
-/// Filing is one intent naming each changed message once, although each changes twice.
+/// Filing is one intent naming each changed message once, although one changes twice; m3 stays in
+/// Trash.
 #[test]
 fn filing_queues_one_intent_naming_each_message_once() {
     let messages = mixed_thread();
@@ -1229,7 +1265,7 @@ fn filing_queues_one_intent_naming_each_message_once() {
         assert_eq!(
             applied.remote,
             Some(RemoteIntent::File {
-                messages: vec![mid(1), mid(3), mid(2)],
+                messages: vec![mid(1), mid(2)],
                 label: LABEL_C,
             }),
             "{:?}",

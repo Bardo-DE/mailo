@@ -10,8 +10,8 @@ use crate::place_id::{OwnPlace, PlaceId};
 use crate::vip::Vips;
 use jiff::Timestamp;
 use mail_domain::{
-    Filter, FollowUp, LabelId, MailboxRef, MailboxRole, MailboxSet, Membership, Message, Mute, Op,
-    OpKind, Pin, ReadState, Snooze, Star, ThreadSummary, Threading, View,
+    Filter, FollowUp, LabelId, MailboxRef, MailboxRole, MailboxSet, Membership, Message, Mute, On,
+    Op, OpKind, Pin, ReadState, Snooze, Star, ThreadSummary, Threading, View,
 };
 
 /// What Mute does to a conversation, given what it is now: mute it, or unmute it if it is muted.
@@ -205,6 +205,34 @@ fn brought_back(summary: &ThreadSummary) -> bool {
             Whereabouts::of(summary.mailboxes),
             Whereabouts::Archive | Whereabouts::Elsewhere
         )
+}
+
+/// `summary` as the list of `place` shows it: what the conversation has in the other places it was
+/// filed to, or in the inbox, is left out, so that in Archive it is archived and not deleted,
+/// whatever of it is in Trash. As it is for any other list, which is `None`.
+pub fn seen_in(place: Option<MailboxRole>, summary: &ThreadSummary) -> ThreadSummary {
+    const FILED: [MailboxRole; 3] = [MailboxRole::Archive, MailboxRole::Trash, MailboxRole::Spam];
+    let mut seen = summary.clone();
+    if let Some(place) = place
+        && FILED.contains(&place)
+        && summary.mailboxes.contains(place)
+    {
+        seen.mailboxes = FILED
+            .into_iter()
+            .chain([MailboxRole::Inbox])
+            .filter(|role| *role != place)
+            .fold(summary.mailboxes, MailboxSet::without);
+    }
+    seen
+}
+
+/// `op` as it is meant for `on` where `place` is listed: bringing a conversation back brings what
+/// is there.
+pub fn meant_in(place: Option<MailboxRole>, on: On, op: Op) -> Op {
+    match (op, on, place) {
+        (Op::Restore, On::Conversation(_), Some(place)) => Op::RestoreFrom(place),
+        (op, _, _) => op,
+    }
 }
 
 /// What a row offers for a thread, in its menu, the reader's ⋯ and the keyboard.
@@ -644,6 +672,44 @@ mod tests {
         };
         tweak(&mut s);
         s
+    }
+
+    /// A conversation in two places is offered, in the list of each, what is for that place: in
+    /// Archive it can be thrown away though one message of it is in Trash, and in Trash it can be
+    /// brought back though the rest is in the inbox. Any other list takes it as it is.
+    #[test]
+    fn a_list_offers_what_is_for_what_it_lists() {
+        use MailboxRole::{Archive, Inbox, Sent, Spam, Trash};
+        let cases = [
+            (Some(Archive), [Archive, Trash], [true, true]),
+            (Some(Trash), [Archive, Trash], [true, false]),
+            (Some(Trash), [Inbox, Trash], [true, false]),
+            (Some(Spam), [Inbox, Spam], [true, true]),
+            (Some(Trash), [Inbox, Sent], [false, true]),
+            (None, [Archive, Trash], [true, false]),
+            (None, [Inbox, Trash], [false, true]),
+        ];
+        for (place, roles, wanted) in cases {
+            let held = summary(|s| s.mailboxes = roles.into_iter().collect());
+            let offered = allowed_actions(&seen_in(place, &held));
+            let got = [OpKind::Restore, OpKind::Trash].map(|kind| offered.contains(&kind));
+            assert_eq!(got, wanted, "{roles:?} in the list of {place:?}");
+        }
+        let thread = summary(|_| ()).id;
+        let message = On::Message(thread, mail_domain::MessageId::generate());
+        for (place, on, op, meant) in [
+            (
+                Some(Trash),
+                On::Conversation(thread),
+                Op::Restore,
+                Op::RestoreFrom(Trash),
+            ),
+            (Some(Trash), message, Op::Restore, Op::Restore),
+            (None, On::Conversation(thread), Op::Restore, Op::Restore),
+            (Some(Trash), On::Conversation(thread), Op::Spam, Op::Spam),
+        ] {
+            assert_eq!(meant_in(place, on, op), meant, "{on:?} in {place:?}");
+        }
     }
 
     /// The owner's case: a conversation the Archive lists, right-clicked, offered Archive.

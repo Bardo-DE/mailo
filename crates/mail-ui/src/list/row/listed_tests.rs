@@ -242,13 +242,13 @@ fn each_row_has_its_own_menu() {
     let thread = summary("", ReadState::Read);
     let listed = Listed::Thread(thread.clone());
     assert_eq!(
-        listed.menu(now()),
+        listed.menu(now(), None),
         menu::rows(&menu::groups(&thread), &thread, now())
     );
     let editing = Listed::Draft(draft("Notes", &[], SendState::Editing));
-    assert_eq!(picks(&editing.menu(now())), [Pick::DeleteDraft]);
+    assert_eq!(picks(&editing.menu(now(), None)), [Pick::DeleteDraft]);
     let held = Listed::Draft(draft("Notes", &[], SendState::Scheduled { at: now() }));
-    assert_eq!(picks(&held.menu(now())), [Pick::CancelSending]);
+    assert_eq!(picks(&held.menu(now(), None)), [Pick::CancelSending]);
 }
 
 /// A click opens the row: a conversation as the click asks, a draft whatever is held with it.

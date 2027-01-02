@@ -184,7 +184,7 @@ pub fn performed(op: &Op, zone: &jiff::tz::TimeZone, clock: HourCycle) -> String
     match op {
         Op::Archive => "Archived".to_owned(),
         Op::Trash => "Moved to Trash".to_owned(),
-        Op::Restore => "Moved to Inbox".to_owned(),
+        Op::Restore | Op::RestoreFrom(_) => "Moved to Inbox".to_owned(),
         Op::Spam => "Marked as spam".to_owned(),
         Op::SetRead(ReadState::Read) => "Marked as read".to_owned(),
         Op::SetRead(ReadState::Unread) => "Marked as unread".to_owned(),

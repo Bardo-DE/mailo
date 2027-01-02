@@ -1044,7 +1044,7 @@ fn Opened(boot: Booted) -> Element {
             onpointermove: move |event| {
                 let at = event.client_coordinates();
                 let held = !event.held_buttons().is_empty();
-                mail_ui_kit::motion::drag::moved((at.x, at.y), held);
+                mail_ui_kit::motion::drag::moved(shell, (at.x, at.y), held);
             },
             onpointerup: move |_| {
                 mail_ui_kit::motion::drag::release(shell);

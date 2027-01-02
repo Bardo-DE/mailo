@@ -47,15 +47,25 @@ impl Bin {
 /// The bin the window is showing: the Trash or Spam place, with no search over it. `None`
 /// anywhere else, including a search run from Trash, whose results are not Trash's.
 pub fn bin_shown(shell: &Shell) -> Option<Bin> {
+    match filed_shown(shell)? {
+        MailboxRole::Trash => Some(Bin::Trash),
+        MailboxRole::Spam => Some(Bin::Spam),
+        MailboxRole::Archive | MailboxRole::Inbox | MailboxRole::Sent | MailboxRole::Drafts => None,
+    }
+}
+
+/// The place mail is filed to that the window is showing, Archive, Trash or Spam, with no search
+/// over it. What is offered there, and what Move to Inbox brings back, is what is in it.
+pub fn filed_shown(shell: &Shell) -> Option<MailboxRole> {
     if shell.replaces_place() {
         return None;
     }
     let Source::Mail(filter) = &shell.places.get(shell.selected)?.source else {
         return None;
     };
-    [Bin::Trash, Bin::Spam]
+    [MailboxRole::Archive, MailboxRole::Trash, MailboxRole::Spam]
         .into_iter()
-        .find(|bin| *filter == for_role(bin.role()))
+        .find(|role| *filter == for_role(*role))
 }
 
 /// Whether `summary` has mail in `bin`, the bin shown, so Delete Forever reaches it from there.

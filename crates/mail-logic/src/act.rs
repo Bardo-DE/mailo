@@ -293,9 +293,22 @@ fn admits(view: &ThreadView, act: &Act, labels: &[Label]) -> Result<(), Refused>
     };
     match &act.op {
         Op::Archive => moves(OpKind::Archive, Whereabouts::Archive),
+        // One message of an archived conversation in Trash leaves the rest to be thrown away too.
+        Op::Trash if here == Whereabouts::Trash && mailboxes.contains(MailboxRole::Archive) => {
+            Ok(())
+        }
         Op::Trash => moves(OpKind::Trash, Whereabouts::Trash),
         Op::Spam => moves(OpKind::Spam, Whereabouts::Spam),
         Op::Restore => moves(OpKind::Restore, Whereabouts::Inbox),
+        Op::RestoreFrom(role) => match role {
+            MailboxRole::Archive | MailboxRole::Trash | MailboxRole::Spam
+                if mailboxes.contains(*role) =>
+            {
+                Ok(())
+            }
+            _ if here == Whereabouts::Inbox => Err(Refused::Already),
+            _ => Err(Refused::NotOffered(OpKind::Restore)),
+        },
         Op::Label(label, _) | Op::File(label) | Op::Copy(label) => labels
             .iter()
             .any(|known| known.id == *label)
@@ -424,7 +437,7 @@ fn taught_by<'a>(
 ) -> Option<(Judged, Vec<&'a Message>)> {
     let picked: Vec<&Message> = match op {
         Op::Spam => return Some((Judged::Spam, messages.iter().collect())),
-        Op::Restore => messages
+        Op::Restore | Op::RestoreFrom(MailboxRole::Spam) => messages
             .iter()
             .filter(|m| m.mailbox == MailboxRole::Spam)
             .collect(),

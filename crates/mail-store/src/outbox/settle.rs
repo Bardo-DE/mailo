@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use jiff::Timestamp;
 use mail_domain::{
-    Change, Hue, LabelId, MailboxRole, Membership, MessageId, OutboxId, Patch, ProtoOp, ReadState,
-    ReplyMark, Retry, Star, UndoId,
+    Change, FollowUp, Hue, LabelId, MailboxRole, Membership, MessageId, OutboxId, Patch, ProtoOp,
+    ReadState, ReplyMark, Retry, Star, UndoId,
 };
 
 use super::{Entry, get, touch};
@@ -427,7 +427,13 @@ async fn put_back_thread(write: &mut Write, change: Change) -> Result<(), StoreE
         Change::ThreadSnooze(id, snooze) => thread::set_snooze(write, id, snooze).await,
         Change::ThreadPin(id, pin) => thread::set_pin(write, id, pin).await,
         Change::ThreadMute(id, mute) => thread::set_mute(write, id, mute).await,
-        Change::ThreadFollowUp(id, follow_up) => thread::set_follow_up(write, id, follow_up).await,
+        // Only archiving has the server told and a reminder ended; one set since is kept.
+        Change::ThreadFollowUp(id, follow_up) => match thread::get(write, id).await? {
+            Some(row) if row.follow_up == FollowUp::Inactive => {
+                thread::set_follow_up(write, id, follow_up).await
+            }
+            _ => Ok(()),
+        },
         _ => Ok(()),
     };
     passed_over(done)

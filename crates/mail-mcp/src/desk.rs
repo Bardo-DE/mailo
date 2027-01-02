@@ -83,35 +83,25 @@ pub enum Sorting {
 }
 
 impl Sorting {
-    /// What is done to the conversation `held` is of, whose messages are where `placed` says;
-    /// nothing when it is so already.
-    fn steps(
-        &self,
-        held: &ThreadSummary,
-        placed: &[(MessageId, MailboxRole)],
-        now: Timestamp,
-    ) -> Result<Vec<(On, Op)>, Refused> {
-        let all = On::Conversation(held.id);
+    /// What is done to the conversation `held` is of; nothing when it is so already.
+    fn ops(&self, held: &ThreadSummary, now: Timestamp) -> Result<Vec<Op>, Refused> {
         let in_inbox = held.mailboxes.contains(MailboxRole::Inbox);
         let put_aside = held.mailboxes.contains(MailboxRole::Spam)
             || held.mailboxes.contains(MailboxRole::Trash);
         match self {
-            Sorting::Mark(op) => Ok(vec![(all, op.clone())]),
-            Sorting::Snooze(at) if in_inbox => Ok(vec![(all, Op::SetSnooze(Snooze::Until(*at)))]),
+            Sorting::Mark(op) => Ok(vec![op.clone()]),
+            Sorting::Snooze(at) if in_inbox => Ok(vec![Op::SetSnooze(Snooze::Until(*at))]),
             Sorting::Snooze(_) => Err(Refused::NotInInbox),
             Sorting::ToInbox => {
-                let mut steps = Vec::new();
+                let mut ops = Vec::new();
                 if asleep(held, now).is_some() {
-                    steps.push((all, Op::SetSnooze(Snooze::Inactive)));
+                    ops.push(Op::SetSnooze(Snooze::Inactive));
                 }
-                if !in_inbox {
-                    let archived = placed
-                        .iter()
-                        .filter(|(_, place)| *place == MailboxRole::Archive);
-                    steps.extend(archived.map(|(id, _)| (On::Message(held.id, *id), Op::Restore)));
+                if !in_inbox && held.mailboxes.contains(MailboxRole::Archive) {
+                    ops.push(Op::RestoreFrom(MailboxRole::Archive));
                 }
-                match (in_inbox || !steps.is_empty(), put_aside) {
-                    (true, _) => Ok(steps),
+                match (in_inbox || !ops.is_empty(), put_aside) {
+                    (true, _) => Ok(ops),
                     (false, true) => Err(Refused::PutAside),
                     (false, false) => Err(Refused::NotArchived),
                 }
@@ -431,17 +421,13 @@ impl<H: Host> Desk<H> {
             .map_err(|_| Refused::NotHere(WHAT))?;
         let now = self.mail.now();
         let mut write = self.mail.store().write().await?;
-        let held = mail_core::read::thread(&mut write, thread)
+        let held = mail_core::read::summary(&mut write, thread)
             .await?
             .ok_or(Refused::NotHere(WHAT))?;
-        roster.holds(&held.summary.account, WHAT)?;
-        let mut placed = Vec::with_capacity(held.messages.len());
-        for &id in &held.messages {
-            let message = mail_core::read::message(&mut write, id).await?;
-            placed.extend(message.map(|message| (id, message.mailbox)));
-        }
+        roster.holds(&held.account, WHAT)?;
         let mut change = Change::Already;
-        for (on, op) in sorting.steps(&held.summary, &placed, now)? {
+        for op in sorting.ops(&held, now)? {
+            let on = On::Conversation(thread);
             match mail_core::act::perform_in(&mut write, on, op, now).await {
                 Ok(_) => change = Change::Made,
                 Err(CoreError::Act(NotDone::Already)) => {}

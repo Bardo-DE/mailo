@@ -765,6 +765,8 @@ pub fn Reader(
             || loaded.summary.clone(),
             |(message, ..)| mail_core::client::conversation::alone(message, &loaded.summary),
         );
+    let listed = mail_ui_kit::bin::filed_shown(&shell.read());
+    let meant = mail_core::client::conversation::seen_in(listed, &meant);
     let chips = shell.read().label_names(&meant.labels);
     let toolbar = tools::toolbar_ops(&mail_core::client::conversation::allowed_actions(&meant));
     rsx! {

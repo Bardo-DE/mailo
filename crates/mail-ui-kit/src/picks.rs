@@ -51,10 +51,23 @@ pub async fn act_on_picked(
             summaries.extend(summary_of(client, *on).await);
         }
     }
+    let summaries = seen(&shell.peek(), summaries.iter());
     match op_for_selection(action, &summaries) {
         Some(kind) => act_kind_all(client, shell, &targets, kind).await,
         None => 0,
     }
+}
+
+/// `summaries` as the list the window shows has them
+/// ([`mail_core::client::conversation::seen_in`]).
+fn seen<'a>(
+    shell: &Shell,
+    summaries: impl Iterator<Item = &'a ThreadSummary>,
+) -> Vec<ThreadSummary> {
+    let place = crate::bin::filed_shown(shell);
+    summaries
+        .map(|summary| mail_core::client::conversation::seen_in(place, summary))
+        .collect()
 }
 
 /// Put `label` on each of `threads`, or take it off: off when every one already wears it, on
@@ -196,11 +209,8 @@ pub fn PickBar(shell: Signal<Shell>, threads: Memo<Vec<ThreadSummary>>) -> Eleme
         return rsx! {};
     }
     let count = chosen.len();
-    let summaries: Vec<ThreadSummary> = listed
-        .iter()
-        .filter(|summary| chosen.contains(&summary.id))
-        .cloned()
-        .collect();
+    let picked = listed.iter().filter(|summary| chosen.contains(&summary.id));
+    let summaries = seen(&shell.read(), picked);
     let now = jiff::Timestamp::now();
     // Each button is the action's own menu row: the glyph and the side of it the picked mail is
     // offered, so Mark as Unread and Unstar read as the row's menu would.

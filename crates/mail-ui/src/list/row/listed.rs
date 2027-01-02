@@ -405,12 +405,18 @@ impl Listed {
         }
     }
 
-    /// The row's right-click menu at `now`: a conversation's actions, as its state offers them;
-    /// a draft's Delete Draft, or a held one's Cancel Sending.
-    pub fn menu(&self, now: jiff::Timestamp) -> Vec<MenuItem<Pick>> {
+    /// The row's right-click menu at `now`: a conversation's actions, as its state offers them
+    /// where `place` is listed ([`mail_ui_kit::bin::filed_shown`]); a draft's Delete Draft, or a
+    /// held one's Cancel Sending.
+    pub fn menu(
+        &self,
+        now: jiff::Timestamp,
+        place: Option<mail_domain::MailboxRole>,
+    ) -> Vec<MenuItem<Pick>> {
         match self {
             Listed::Thread(summary) | Listed::Message(summary, _) | Listed::Opened(summary, _) => {
-                menu::rows(&menu::groups(summary), summary, now)
+                let seen = mail_core::client::conversation::seen_in(place, summary);
+                menu::rows(&menu::groups(&seen), &seen, now)
             }
             Listed::Draft(_) => menu::draft_rows(self.held().is_some()),
         }

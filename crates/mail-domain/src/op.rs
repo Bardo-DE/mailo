@@ -107,8 +107,11 @@ pub enum Op {
     /// had come back ([`FollowUp::Returned`]) is answered by it.
     Archive,
     Trash,
-    /// Out of Trash or Archive, back to Inbox.
+    /// Out of Trash, Archive or Spam, back to Inbox.
     Restore,
+    /// [`Op::Restore`] for what the conversation has in this one of the three: pressed where the
+    /// Archive is listed, it leaves in Trash what was deleted.
+    RestoreFrom(MailboxRole),
     Spam,
     SetRead(ReadState),
     SetStar(Star),
@@ -460,6 +463,7 @@ impl Op {
             Op::Trash => move_into(&selected, MailboxRole::Trash),
             Op::Spam => move_into(&selected, MailboxRole::Spam),
             Op::Restore => restore(&selected),
+            Op::RestoreFrom(role) => restore(&placed_in(&selected, &[*role])),
             Op::SetRead(state) => set_read(&selected, *state),
             Op::SetStar(star) => set_star(&selected, *star),
             Op::Flag(hue) => set_flag(&selected, *hue),
@@ -575,7 +579,7 @@ impl Op {
             Op::Spam => next.mailboxes = filed(MailboxRole::Spam),
             // Only what was filed into Trash, Archive or Spam comes back; Sent and Drafts stay.
             Op::Restore => {
-                let away = [MailboxRole::Trash, MailboxRole::Archive, MailboxRole::Spam];
+                let away = BROUGHT_BACK;
                 if away.iter().any(|role| summary.mailboxes.contains(*role)) {
                     next.mailboxes = away
                         .iter()
@@ -583,8 +587,21 @@ impl Op {
                         .with(MailboxRole::Inbox);
                 }
             }
+            Op::RestoreFrom(role) => {
+                if BROUGHT_BACK.contains(role) && summary.mailboxes.contains(*role) {
+                    next.mailboxes = summary.mailboxes.without(*role).with(MailboxRole::Inbox);
+                }
+            }
             Op::File(label) => {
-                next.mailboxes = filed(MailboxRole::Archive);
+                let moved = FILED_TOGETHER
+                    .into_iter()
+                    .find(|roles| roles.iter().any(|role| summary.mailboxes.contains(*role)));
+                next.mailboxes = moved.map_or(filed(MailboxRole::Archive), |roles| {
+                    roles
+                        .iter()
+                        .fold(summary.mailboxes, |set, role| set.without(*role))
+                        .with(MailboxRole::Archive)
+                });
                 if !next.labels.contains(label) {
                     next.labels.push(*label);
                 }
@@ -649,7 +666,7 @@ impl Op {
             Op::Archive => mailbox(messages, MailboxRole::Archive),
             Op::Trash => mailbox(messages, MailboxRole::Trash),
             Op::Spam => mailbox(messages, MailboxRole::Spam),
-            Op::Restore => mailbox(messages, MailboxRole::Inbox),
+            Op::Restore | Op::RestoreFrom(_) => mailbox(messages, MailboxRole::Inbox),
             Op::SetRead(state) => Some(RemoteIntent::SetFlags {
                 messages,
                 read: Some(*state),
@@ -712,7 +729,7 @@ impl Op {
         match self {
             Op::Archive => OpKind::Archive,
             Op::Trash => OpKind::Trash,
-            Op::Restore => OpKind::Restore,
+            Op::Restore | Op::RestoreFrom(_) => OpKind::Restore,
             Op::Spam => OpKind::Spam,
             Op::SetRead(ReadState::Read) => OpKind::MarkRead,
             Op::SetRead(ReadState::Unread) => OpKind::MarkUnread,
@@ -814,21 +831,45 @@ fn answered(prior: FollowUp) -> FollowUp {
 /// A conversation in the inbox may hold the user's reply in Sent, and mail they deleted or made
 /// spam: clearing it from the inbox takes none of those back out of where they are.
 fn archive(selected: &[&Message]) -> (Vec<Change>, Vec<Change>) {
-    let inbox: Vec<&Message> = selected
-        .iter()
-        .copied()
-        .filter(|m| m.mailbox == MailboxRole::Inbox)
-        .collect();
+    let inbox = placed_in(selected, &[MailboxRole::Inbox]);
     move_into(&inbox, MailboxRole::Archive)
 }
 
-/// File every selected message into the folder `label` names: out to Archive, and into the label.
+/// The places mail is brought back to the inbox from.
+const BROUGHT_BACK: [MailboxRole; 3] =
+    [MailboxRole::Trash, MailboxRole::Archive, MailboxRole::Spam];
+
+/// What of a conversation goes into a folder: what it has in the first of these it is in.
+const FILED_TOGETHER: [&[MailboxRole]; 3] = [
+    &[MailboxRole::Inbox, MailboxRole::Archive],
+    &[MailboxRole::Trash],
+    &[MailboxRole::Spam],
+];
+
+/// Those of `selected` that are in one of `roles`.
+fn placed_in<'a>(selected: &[&'a Message], roles: &[MailboxRole]) -> Vec<&'a Message> {
+    selected
+        .iter()
+        .copied()
+        .filter(|m| roles.contains(&m.mailbox))
+        .collect()
+}
+
+/// File the selected messages into the folder `label` names: out to Archive, and into the label.
+///
+/// Only those of [`FILED_TOGETHER`]: a reply stays in Sent, and what was deleted or made spam stays
+/// there, unless the conversation is nowhere else. Mail only ever sent is filed as it is.
 ///
 /// Both halves are undone per message, and each only where it changed something — a message
 /// already archived keeps its place on undo, and one that already had the label keeps it.
 fn file_into(selected: &[&Message], label: LabelId) -> (Vec<Change>, Vec<Change>) {
-    let (mut forward, mut inverse) = move_into(selected, MailboxRole::Archive);
-    let (labelled, unlabelled) = set_label(selected, label, Membership::In);
+    let filed = FILED_TOGETHER
+        .into_iter()
+        .map(|roles| placed_in(selected, roles))
+        .find(|there| !there.is_empty())
+        .unwrap_or_else(|| selected.to_vec()); // only in Sent or Drafts
+    let (mut forward, mut inverse) = move_into(&filed, MailboxRole::Archive);
+    let (labelled, unlabelled) = set_label(&filed, label, Membership::In);
     forward.extend(labelled);
     inverse.extend(unlabelled);
     (forward, inverse)
@@ -859,10 +900,7 @@ fn restore(selected: &[&Message]) -> (Vec<Change>, Vec<Change>) {
     let mut forward = Vec::new();
     let mut inverse = Vec::new();
     for m in selected {
-        if matches!(
-            m.mailbox,
-            MailboxRole::Trash | MailboxRole::Archive | MailboxRole::Spam
-        ) {
+        if BROUGHT_BACK.contains(&m.mailbox) {
             forward.push(Change::MessageMailbox(m.id, MailboxRole::Inbox));
             inverse.push(Change::MessageMailbox(m.id, m.mailbox));
         }

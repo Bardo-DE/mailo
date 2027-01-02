@@ -1581,6 +1581,11 @@ fixtures! {
         target: Target::Messages(vec![MessageId::from_uuid(uuid(8))]),
         op: Op::Copy(LabelId::from_uuid(uuid(3))),
     }],
+    // Back to the inbox from one place alone.
+    "actions_restore_from.json" => Vec<Action> = vec![Action {
+        target: Target::Threads(vec![ThreadId::from_uuid(uuid(6))]),
+        op: Op::RestoreFrom(MailboxRole::Archive),
+    }],
     "proto_ops_copy.json" => Vec<ProtoOp> = vec![ProtoOp::Copy {
         remotes: vec![
             imap_ref(),

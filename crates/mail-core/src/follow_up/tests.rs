@@ -286,6 +286,35 @@ async fn what_a_reminder_brought_back_is_cleared_by_archiving() {
     }
 }
 
+/// Undoing an archive brings back the reminder it ended, but not over one set since.
+#[tokio::test]
+async fn undoing_an_archive_keeps_a_reminder_set_since() {
+    for newer in [None, Some(remind(day(9), day(1)))] {
+        let (_dir, store) = store().await;
+        let t = thread(1);
+        let them = "them@example.test";
+        put(&store, message(2, t, them, day(0), MailboxRole::Inbox)).await;
+        put(&store, message(1, t, ME, day(0), MailboxRole::Sent)).await;
+        remind_on(&store, t, remind(day(1), day(0)), day(0)).await;
+        sweep(&store, day(1)).await.unwrap();
+        let returned = state(&store, t).await;
+        let on = mail_domain::On::Conversation(t);
+        let delete = mail_logic::erase::Delete::ToTrash;
+        let undo = crate::act::perform(&store, on, Op::Archive, delete, day(1))
+            .await
+            .unwrap();
+        let expected = match newer {
+            Some(newer) => {
+                remind_on(&store, t, newer, day(1)).await;
+                state(&store, t).await
+            }
+            None => returned,
+        };
+        crate::act::take_back(&store, &undo).await.unwrap();
+        assert_eq!(state(&store, t).await, expected);
+    }
+}
+
 /// A draft queued to leave, as `crate::compose` leaves it.
 async fn queued(store: &Store, in_reply_to: Option<MessageId>) -> Draft {
     let draft = mail_store::in_write!(store, |write| crate::compose::draft_new(

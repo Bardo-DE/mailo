@@ -51,6 +51,20 @@ fn only_trash_and_spam_are_bins_and_only_without_a_search() {
 }
 
 #[test]
+fn archive_trash_and_spam_are_where_mail_is_filed_and_only_without_a_search() {
+    for (place, search, filed) in [
+        ("Archive", "", Some(MailboxRole::Archive)),
+        ("Trash", "", Some(MailboxRole::Trash)),
+        ("Spam", "", Some(MailboxRole::Spam)),
+        ("Archive", "from:ada", None),
+        ("Inbox", "", None),
+        ("Sent", "", None),
+    ] {
+        assert_eq!(filed_shown(&shell_at(place, search)), filed, "{place}");
+    }
+}
+
+#[test]
 fn a_row_offers_delete_forever_only_with_mail_in_the_bin_shown() {
     // (bin shown, where the conversation's mail is, offered)
     let cases: &[(Option<Bin>, &[MailboxRole], bool)] = &[

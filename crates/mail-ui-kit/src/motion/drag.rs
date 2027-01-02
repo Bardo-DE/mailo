@@ -91,9 +91,14 @@ pub fn accepts(drag: &Drag, place: &Place) -> bool {
 }
 
 /// What `summary`'s conversation offers, or the one `message` of it dragged by itself, by where
-/// it is.
-fn offered(summary: &ThreadSummary, message: Option<&Message>) -> Vec<OpKind> {
-    let mailboxes = message.map_or(summary.mailboxes, |message| {
+/// it is and the `place` it is dragged from.
+fn offered(
+    summary: &ThreadSummary,
+    message: Option<&Message>,
+    place: Option<MailboxRole>,
+) -> Vec<OpKind> {
+    let seen = mail_core::client::conversation::seen_in(place, summary);
+    let mailboxes = message.map_or(seen.mailboxes, |message| {
         [message.mailbox].into_iter().collect()
     });
     allowed_actions(&ThreadSummary {
@@ -110,7 +115,7 @@ pub fn press(on: On, at: (f64, f64)) {
 }
 
 /// The pointer moved anywhere in the window. Cheap when nothing is being dragged.
-pub fn moved(at: (f64, f64), held: bool) {
+pub fn moved(shell: Signal<Shell>, at: (f64, f64), held: bool) {
     let Some(mut state) = motion() else {
         return;
     };
@@ -123,6 +128,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                 return;
             }
             let client = crate::live::client();
+            let place = crate::bin::filed_shown(&shell.peek());
             // Read off the frame; the drag goes live when the conversation is in.
             state.drag.set(Drag::Reading { on });
             spawn(async move {
@@ -151,7 +157,7 @@ pub fn moved(at: (f64, f64), held: bool) {
                 state.drag.set(Drag::Live {
                     on,
                     account,
-                    offered: offered(&loaded.summary, message.as_ref()),
+                    offered: offered(&loaded.summary, message.as_ref(), place),
                     subject: loaded.summary.subject,
                     sender,
                     at,

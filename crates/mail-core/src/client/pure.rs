@@ -518,9 +518,9 @@ pub mod conversation {
     pub use crate::single::alone;
     pub use mail_logic::conversation::{
         Place, Say, Source, allowed_actions, default_places, find_place, folder_filter, folder_of,
-        is_label_place, is_vips, kept_single, label_choices, mute_for_all, mute_op, offers, op_for,
-        organises, own_places, places_with, reply_target, saved_of, saved_place, says,
-        says_for_all, step, threading_of, turns_off, unread_filter,
+        is_label_place, is_vips, kept_single, label_choices, meant_in, mute_for_all, mute_op,
+        offers, op_for, organises, own_places, places_with, reply_target, saved_of, saved_place,
+        says, says_for_all, seen_in, step, threading_of, turns_off, unread_filter,
     };
     pub use mail_logic::place_id::{OwnPlace, PlaceId};
 }
