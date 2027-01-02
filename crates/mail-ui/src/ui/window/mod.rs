@@ -26,13 +26,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 use ui_blitz::{WindowHandle, WindowSpec};
 
-/// The windows this window has opened, by conversation and the place mail is filed to that it was
-/// opened from, which is what its actions go by: opening one already open raises it.
+/// What a window was opened for: the conversation, and the place mail is filed to that it was
+/// opened from, which is what its actions go by.
+type For = (ThreadId, Option<MailboxRole>);
+
+/// The windows this window has opened, by what for: opening one already open raises it.
 /// Held by the window that opened them; a `WindowHandle` is the UI kit's and stays on this thread.
 #[derive(Clone, Default)]
-pub(in crate::ui) struct Opened(
-    Rc<RefCell<HashMap<(ThreadId, Option<MailboxRole>), WindowHandle>>>,
-);
+pub(in crate::ui) struct Opened(Rc<RefCell<HashMap<For, WindowHandle>>>);
 
 /// Keep the windows this one opens, and, when the program gave none, open them through the UI kit.
 /// Called once, from `App`.
