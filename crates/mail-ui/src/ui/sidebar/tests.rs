@@ -279,7 +279,10 @@ async fn a_label_row_offers_edit_label_on_a_right_click_and_has_no_overflow_butt
     let page = dioxus_ssr::render(&dom);
     assert_eq!(
         menu_names(&page),
-        [mail_ui_model::copy::menus::EDIT_LABEL],
+        [
+            mail_ui_model::copy::menus::SEARCH_FOR,
+            mail_ui_model::copy::menus::EDIT_LABEL
+        ],
         "the label row's right click"
     );
 }

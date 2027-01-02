@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn typing_keeps_the_rows_it_names_in_their_order() {
-        let rows: Vec<MenuItem> = ["New Message", "Copy Address", "Search…"]
+        let rows: Vec<MenuItem> = ["New Message", "Copy Address", "Mail With Them"]
             .into_iter()
             .map(|name| MenuItem::plain(name.to_owned(), name.to_owned()))
             .collect();
