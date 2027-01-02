@@ -1,5 +1,5 @@
-//! What mail that has just arrived is made to do: the user's rules, muted conversations and the
-//! junk filter, decided as one fold over the arrived messages and ending in a [`Commit`].
+//! What mail that has just arrived is made to do: the blocked senders, the user's rules, muted
+//! conversations and the junk filter, decided as one fold over the arrived messages and ending in a [`Commit`].
 //!
 //! The fold keeps the conversations in memory and applies each operation to them as it decides
 //! it, so a later rule, a muted conversation or the junk filter sees what the earlier ones left,
@@ -25,7 +25,7 @@ use mail_domain::rule::{self, one_message};
 use mail_domain::{
     AccountCaps, AfterMatch, Body, Change, ChangeId, Commit, Judged, JunkCounts, Label, LabelId,
     LabelOrigin, MailboxRef, MailboxRole, Membership, Message, MessageId, Mute, Op, Patch, Placing,
-    Queue, ReadState, RemoteIntent, Rule, RuleAction, RuleId, Star, Target, Via,
+    Queue, ReadState, RemoteIntent, Rule, RuleAction, RuleId, SenderPattern, Star, Target, Via,
 };
 
 /// The fresh identifiers a decision needs, handed in so that none is drawn inside it.
@@ -71,6 +71,9 @@ pub struct ArrivalSnapshot<'a> {
     pub caps: &'a AccountCaps,
     /// The account's rules, in any order; [`rule::ordered`] orders the enabled ones.
     pub rules: &'a [Rule],
+    /// The blocked senders that act ([`crate::rules::block::in_effect`]). Their mail goes to Spam
+    /// and meets no rule.
+    pub blocked: &'a [SenderPattern],
     pub labels: &'a [Label],
     /// The addresses of the VIPs, as a rule asking `is:vip` sees them.
     pub vips: &'a [mail_domain::EmailAddress],
@@ -81,6 +84,9 @@ pub struct ArrivalSnapshot<'a> {
     pub threads: &'a [ThreadView],
     pub evidence: &'a [Evidence],
 }
+
+/// What [`Arrival::acted`] names a message the blocked senders' list moved.
+pub const BLOCKED: &str = "Blocked Senders";
 
 /// Whether a run of rules carries out the actions that send mail or raise a notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,7 +172,7 @@ pub fn on_arrival(
         if message.account != *snapshot.account || message.mailbox != MailboxRole::Inbox {
             continue;
         }
-        if !ordered.is_empty() {
+        if !fold.block(*id) && !ordered.is_empty() {
             fold.rules_over(*id, &ordered, Speaking::Yes);
         }
         fold.muted(*id);
@@ -190,7 +196,7 @@ pub fn apply_rules(
 ) -> Arrival {
     let ordered = rule::ordered(snapshot.rules);
     let mut fold = Fold::new(*snapshot, now, fresh);
-    if ordered.is_empty() {
+    if ordered.is_empty() && snapshot.blocked.is_empty() {
         return fold.finish();
     }
     for id in picked {
@@ -200,7 +206,9 @@ pub fn apply_rules(
         if message.account != *snapshot.account {
             continue;
         }
-        fold.rules_over(*id, &ordered, speaking);
+        if !fold.block(*id) {
+            fold.rules_over(*id, &ordered, speaking);
+        }
     }
     fold.finish()
 }
@@ -404,6 +412,25 @@ impl<'a> Fold<'a> {
             .find(|e| e.message == message)
             // No evidence of it says nothing about a list.
             .map_or(Via::Unknown, |e| e.via)
+    }
+
+    /// Send a blocked sender's message to Spam, and say whether it was one.
+    fn block(&mut self, id: MessageId) -> bool {
+        let blocked = self
+            .message(id)
+            .and_then(|message| message.from.as_ref())
+            .is_some_and(|from| {
+                self.snapshot
+                    .blocked
+                    .iter()
+                    .any(|pattern| pattern.matches(from.email.as_str()))
+            });
+        if blocked {
+            self.examined += 1;
+            self.perform(Op::Spam, id);
+            self.acted.push((id, vec![BLOCKED.to_owned()]));
+        }
+        blocked
     }
 
     /// Run `rules`, already in order, over one message.
@@ -717,6 +744,7 @@ mod tests {
                 has_server: true,
                 caps: &self.caps,
                 rules: &self.rules,
+                blocked: &[],
                 labels: &self.labels,
                 vips: &[],
                 names: &[],
@@ -809,6 +837,7 @@ mod tests {
             has_server: true,
             caps: &world.caps,
             rules: &world.rules,
+            blocked: &[],
             labels: &[],
             vips: &[],
             names: &[],
@@ -946,6 +975,7 @@ mod tests {
             has_server: true,
             caps: &world.caps,
             rules: &world.rules,
+            blocked: &[],
             labels: &[],
             vips: &[],
             names: &[],
@@ -986,6 +1016,7 @@ mod tests {
                 has_server,
                 caps: &world.caps,
                 rules: &world.rules,
+                blocked: &[],
                 labels: &[],
                 vips: &[],
                 names: &[],
@@ -1053,6 +1084,7 @@ mod tests {
                 has_server: true,
                 caps: &world.caps,
                 rules: &world.rules,
+                blocked: &[],
                 labels: &[],
                 vips: &[],
                 names: &[],
@@ -1075,5 +1107,60 @@ mod tests {
         let after = run(Order::AfterRules);
         assert_eq!(after.junk, vec![id]);
         assert_eq!(after.acted.len(), 1, "the rule saw it first");
+    }
+
+    /// A blocked sender's mail goes to Spam and meets no rule; a lookalike domain is not blocked.
+    #[test]
+    fn a_blocked_senders_mail_goes_to_spam_before_any_rule() {
+        let pest = arriving(1, "deals@spam.example");
+        let lookalike = arriving(2, "ada@spam.example.evil.net");
+        let (pest_id, other_id) = (pest.id, lookalike.id);
+        let world = World::new(
+            vec![
+                view(vec![pest], Mute::Unmuted),
+                view(vec![lookalike], Mute::Unmuted),
+            ],
+            vec![rule(
+                "star",
+                1,
+                mail_domain::Filter::All,
+                vec![RuleAction::Star],
+            )],
+        );
+        let blocked = [SenderPattern::parse("@spam.example").unwrap()];
+        let snapshot = ArrivalSnapshot {
+            account: &world.account,
+            has_server: true,
+            caps: &world.caps,
+            rules: &world.rules,
+            blocked: &blocked,
+            labels: &[],
+            vips: &[],
+            names: &[],
+            policy: Policy::default(),
+            threads: &world.threads,
+            evidence: &[],
+        };
+        let arrival = on_arrival(
+            &snapshot,
+            &[pest_id, other_id],
+            at(10),
+            &mut Counted::default(),
+        );
+        assert_eq!(
+            arrival.acted,
+            vec![
+                (pest_id, vec![BLOCKED.to_owned()]),
+                (other_id, vec!["star".to_owned()]),
+            ]
+        );
+        assert!(
+            arrival
+                .commit
+                .forward
+                .changes
+                .iter()
+                .any(|c| *c == Change::MessageMailbox(pest_id, MailboxRole::Spam))
+        );
     }
 }

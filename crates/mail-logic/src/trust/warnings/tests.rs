@@ -456,6 +456,66 @@ fn a_sender_the_person_spoke_for_is_not_questioned_by_name() {
     }
 }
 
+/// A domain on either list speaks for who its senders are only: not for a lying link, not for a
+/// failed check, and for no lookalike of the domain.
+#[test]
+fn a_domain_spoken_for_never_silences_a_lying_link_or_a_failed_check() {
+    let case = Case {
+        name: "PayPal",
+        from: "x@random-host.ru",
+        reply_to: "y@collect.net",
+        ..PLAIN
+    };
+    let listed = ["@random-host.ru".to_owned()];
+    let fine = Vouched {
+        fine: &listed,
+        trusted: &[],
+    };
+    let trusted = Vouched {
+        fine: &[],
+        trusted: &listed,
+    };
+    let lying = Case {
+        link: Some(("paypal.com", "https://random-host.ru/login")),
+        ..case
+    };
+    let forged = Case {
+        standing: Standing::Failed,
+        ..case
+    };
+    let unsure = Case {
+        standing: Standing::Unsure,
+        ..case
+    };
+    let beyond = Case {
+        from: "x@random-host.ru.evil.net",
+        ..case
+    };
+    let alike = Case {
+        from: "x@notrandom-host.ru",
+        ..case
+    };
+    let known = known();
+    for (what, case, vouched, want) in [
+        ("fine", &case, fine, &[] as &[&str]),
+        ("trusted and passed", &case, trusted, &[]),
+        ("fine, with a lying link", &lying, fine, &["link"]),
+        ("trusted, with a lying link", &lying, trusted, &["link"]),
+        (
+            "fine, but failing",
+            &forged,
+            fine,
+            &["sender", "failed", "reply"],
+        ),
+        ("trusted, but unproven", &unsure, trusted, &["sender"]),
+        ("a domain under it", &beyond, fine, &["sender"]),
+        ("a lookalike", &alike, fine, &["sender"]),
+    ] {
+        let got: Vec<&str> = judged(case, &known, &vouched).iter().map(kind).collect();
+        assert_eq!(got, want, "{what}");
+    }
+}
+
 #[test]
 fn a_links_text_is_read_as_its_reader_sees_it() {
     assert_eq!(

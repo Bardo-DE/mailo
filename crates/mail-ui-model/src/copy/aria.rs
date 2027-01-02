@@ -187,6 +187,18 @@ pub fn warn_about_again(sender: &str) -> String {
     format!("Warn About {sender} Again")
 }
 
+/// A blocked sender's Remove.
+pub fn unblock(sender: &str) -> String {
+    format!("Stop Blocking {sender}")
+}
+
+/// The field and Add of the blocked senders.
+pub const ADD_BLOCKED_SENDER: &str = "Add a Blocked Sender";
+/// The field and Add of the trusted senders.
+pub const ADD_TRUSTED_SENDER: &str = "Add a Trusted Sender";
+/// The field and Add of the senders not warned about.
+pub const ADD_NOT_WARNED: &str = "Add a Sender Not to Warn About";
+
 /// A trusted sender's Remove.
 pub fn stop_loading_images(sender: &str) -> String {
     format!("Stop Loading Images from {sender}")

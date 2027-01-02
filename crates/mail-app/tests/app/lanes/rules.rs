@@ -162,12 +162,12 @@ fn a_rule_s_date_keeps_the_keyboard_on_its_day_while_the_month_turns() {
     });
 }
 
-/// Block Sender, from the reader's ⋯: a rule that files the sender's mail in Spam, first in the
-/// order, and the conversation in Spam now.
+/// Block Sender, from the reader's ⋯: the sender on the blocked list, and the conversation in Spam
+/// now.
 #[test]
-fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
+fn block_sender_lists_the_sender_and_files_the_conversation_in_spam() {
     crate::lane(async move {
-        use mail_domain::{Filter, MailboxRole, RuleAction, TextMatch};
+        use mail_domain::{MailboxRole, SenderPattern};
         let mut window = Window::open(async |_| {}).await;
         let subject = super::window::INBOX[0].1;
         let sender = super::look::conversation(&window.store, subject)
@@ -192,20 +192,15 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
                     .contains(MailboxRole::Spam)
             })
             .await;
-        let rules = window
-            .client
-            .stored()
-            .rules(super::window::account())
-            .await
-            .unwrap();
-        let block = rules
-            .iter()
-            .find(|rule| rule.filter == Filter::From(TextMatch::Exact(sender.to_string())))
-            .expect("a rule for the sender");
-        assert_eq!(block.actions, vec![RuleAction::Spam]);
-        assert!(rules.iter().all(|rule| rule.position >= block.position));
+        let listed = window.client.blocking().listed().await.unwrap();
+        assert!(
+            listed
+                .iter()
+                .any(|entry| entry.sender == SenderPattern::of(&sender)),
+            "the sender is not listed: {listed:?}"
+        );
 
-        // The one toast's Undo takes back both: the rule and the move to Spam. The toast came up
+        // The one toast's Undo takes back both: the block and the move to Spam. The toast came up
         // under a still pointer, which it ignores until the pointer moves, so it moves, as a
         // person's does on the way to the button.
         let body = window
@@ -222,17 +217,7 @@ fn block_sender_makes_a_rule_and_files_the_conversation_in_spam() {
                     .contains(MailboxRole::Spam)
             })
             .await;
-        let rules = window
-            .client
-            .stored()
-            .rules(super::window::account())
-            .await
-            .unwrap();
-        assert!(
-            rules
-                .iter()
-                .all(|rule| rule.filter != Filter::From(TextMatch::Exact(sender.to_string()))),
-            "the rule is still there: {rules:?}"
-        );
+        let listed = window.client.blocking().listed().await.unwrap();
+        assert!(listed.is_empty(), "still blocked: {listed:?}");
     });
 }

@@ -57,6 +57,9 @@ pub enum Pick {
     /// Block Sender: a rule that files the sender's mail in Spam, and this conversation there
     /// now. The reader's ⋯ only, beside Mark as Spam.
     BlockSender,
+    /// Block @domain: everyone at the sender's domain. Under Block Sender, where that domain can
+    /// be blocked.
+    BlockDomain,
     /// A new rule about the sender's mail, in Settings.
     MakeRule,
     /// Show All Headers: the newest message's header lines as they came, in a sheet. The reader's
@@ -128,20 +131,30 @@ pub fn groups(summary: &ThreadSummary) -> Vec<Vec<Pick>> {
     ]
 }
 
+/// Whom the reader's ⋯ can block for a conversation
+/// (`mail_core::rules::block::who_to_block` and `domain_to_block`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blockable {
+    /// Every message is the user's own.
+    Nobody,
+    /// The sender alone: anyone may have an address at their domain, or the user has one there.
+    Sender,
+    SenderAndDomain,
+}
+
 /// The open conversation's ⋯ in the reader: the row's menu without what the reader's toolbar
 /// already holds (`toolbar`, its Reply, Archive and Delete), with the quieter actions that are
 /// the reader's alone (Reply to List after Reply All where the list names its address (`list`),
 /// Redirect… and Edit as New after Forward, Mute beside Pin, Mark as Spam and Block Sender where
 /// the conversation can be), View first where the reader is a pane (`view`), Unsubscribe… with
 /// what takes the conversation away while its list offers a way out (`leave`), Print and
-/// Download, and last the message as it came: Show All Headers and View Source. Block Sender is
-/// there only where `block` says the conversation has a sender to block, one that is not the user
-/// ([`mail_core::client::testing::core::rules::block::who_to_block`]).
+/// Download, and last the message as it came: Show All Headers and View Source. Block Sender and
+/// Block @domain are there only where `block` says there is someone to block.
 pub fn reader_groups(
     summary: &ThreadSummary,
     toolbar: &[OpKind],
     view: bool,
-    (leave, list, block): (bool, bool, bool),
+    (leave, list, block): (bool, bool, Blockable),
 ) -> Vec<Vec<Pick>> {
     let mut picks = groups(summary);
     if list {
@@ -152,12 +165,14 @@ pub fn reader_groups(
     if offers(summary, OpKind::Spam) {
         picks[3].push(op(OpKind::Spam));
         picks[3].push(Pick::ReportPhishing);
-        if block {
-            picks[3].push(Pick::BlockSender);
+        match block {
+            Blockable::Nobody => {}
+            Blockable::Sender => picks[3].push(Pick::BlockSender),
+            Blockable::SenderAndDomain => picks[3].extend([Pick::BlockSender, Pick::BlockDomain]),
         }
     }
     // Whoever can be blocked can have a rule: with what else sorts the conversation.
-    if block {
+    if block != Blockable::Nobody {
         picks[2].push(Pick::MakeRule);
     }
     if leave {
@@ -222,6 +237,7 @@ pub fn name(pick: Pick, summary: &ThreadSummary, now: Timestamp) -> &'static str
         Pick::Unsubscribe => menus::UNSUBSCRIBE,
         Pick::ReportPhishing => menus::REPORT_PHISHING,
         Pick::BlockSender => menus::BLOCK_SENDER,
+        Pick::BlockDomain => menus::BLOCK_DOMAIN,
         Pick::MakeRule => menus::MAKE_A_RULE,
         Pick::Headers => menus::SHOW_ALL_HEADERS,
         Pick::Source => menus::VIEW_SOURCE,
@@ -263,7 +279,7 @@ fn icon(pick: Pick) -> Icon {
         Pick::View => Icon::Panel,
         Pick::Unsubscribe => Icon::LogOut,
         Pick::ReportPhishing => Icon::TriangleAlert,
-        Pick::BlockSender => Icon::Hand,
+        Pick::BlockSender | Pick::BlockDomain => Icon::Hand,
         Pick::MakeRule => Icon::Switches,
         Pick::Headers => Icon::ListTree,
         Pick::Source => Icon::FileCode,
@@ -341,20 +357,25 @@ pub fn rows(groups: &[Vec<Pick>], summary: &ThreadSummary, now: Timestamp) -> Ve
     out
 }
 
-/// [`rows`], with Block Sender naming `blocking`, the address its rule is about.
+/// [`rows`], with Block Sender naming `blocking`, the address it blocks, and Block @domain naming
+/// `domain`.
 pub fn rows_blocking(
     groups: &[Vec<Pick>],
     summary: &ThreadSummary,
     now: Timestamp,
     blocking: Option<&str>,
+    domain: Option<&str>,
 ) -> Vec<MenuItem<Pick>> {
     let mut out = rows(groups, summary, now);
-    if let Some(email) = blocking {
-        for row in &mut out {
-            if let MenuItem::Item { value, title, .. } = row
-                && *value == Pick::BlockSender
-            {
-                *title = menus::block_sender(email);
+    for row in &mut out {
+        if let MenuItem::Item { value, title, .. } = row {
+            let named = match value {
+                Pick::BlockSender => blocking,
+                Pick::BlockDomain => domain,
+                _ => None,
+            };
+            if let Some(named) = named {
+                *title = menus::block_sender(named);
             }
         }
     }
@@ -574,7 +595,7 @@ mod tests {
         let toolbar = [OpKind::Reply, OpKind::Archive, OpKind::Trash];
         assert_eq!(
             named(
-                &reader_groups(&read, &toolbar, true, (false, false, true)),
+                &reader_groups(&read, &toolbar, true, (false, false, Blockable::Sender)),
                 &read
             ),
             [
@@ -651,7 +672,7 @@ mod tests {
             ),
         ];
         for (case, toolbar, leave, want) in cases {
-            let groups = reader_groups(&read, toolbar, true, (*leave, false, true));
+            let groups = reader_groups(&read, toolbar, true, (*leave, false, Blockable::Sender));
             let found = groups
                 .iter()
                 .find(|group| group.contains(&Pick::Unsubscribe))
@@ -673,7 +694,7 @@ mod tests {
     #[test]
     fn block_sender_needs_someone_to_block_and_names_them() {
         let inbox = summary(|_| {});
-        let has = |block: bool| {
+        let has = |block: Blockable| {
             let groups = reader_groups(&inbox, &[], false, (false, false, block));
             let offers = |wanted| groups.iter().flatten().any(|pick| *pick == wanted);
             assert_eq!(
@@ -683,13 +704,13 @@ mod tests {
             );
             offers(Pick::BlockSender)
         };
-        assert!(has(true));
+        assert!(has(Blockable::Sender));
         assert!(
-            !has(false),
+            !has(Blockable::Nobody),
             "a conversation of the user's own mail has no one to block"
         );
-        let groups = reader_groups(&inbox, &[], false, (false, false, true));
-        let items = rows_blocking(&groups, &inbox, now(), Some("pest@spam.example"));
+        let groups = reader_groups(&inbox, &[], false, (false, false, Blockable::Sender));
+        let items = rows_blocking(&groups, &inbox, now(), Some("pest@spam.example"), None);
         let titles: Vec<String> = items
             .into_iter()
             .filter_map(|row| match row {
@@ -704,6 +725,36 @@ mod tests {
         assert!(!titles.contains(&m::BLOCK_SENDER.to_owned()), "{titles:?}");
     }
 
+    /// Block @domain stands under Block Sender, and only where the domain can be blocked.
+    #[test]
+    fn block_domain_is_offered_only_for_a_domain_that_can_be_blocked() {
+        let inbox = summary(|_| {});
+        let titles = |block, domain| {
+            let groups = reader_groups(&inbox, &[], false, (false, false, block));
+            rows_blocking(&groups, &inbox, now(), Some("pest@spam.example"), domain)
+                .into_iter()
+                .filter_map(|row| match row {
+                    MenuItem::Item { title, .. } => Some(title),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let both = titles(Blockable::SenderAndDomain, Some("@spam.example"));
+        let at = both
+            .iter()
+            .position(|title| title == "Block pest@spam.example")
+            .expect("Block Sender is there");
+        assert_eq!(
+            both.get(at + 1).map(String::as_str),
+            Some("Block @spam.example")
+        );
+        let one = titles(Blockable::Sender, None);
+        assert!(
+            !one.iter().any(|title| title.starts_with("Block @")),
+            "{one:?}"
+        );
+    }
+
     /// Reply to List follows Reply All only where the list names its address, and Redirect… and
     /// Edit as New follow Forward always; none is on a row's menu. A conversation only in Sent
     /// calls Edit as New Send Again.
@@ -713,8 +764,9 @@ mod tests {
         let toolbar = [OpKind::Reply];
         let reply_all = Pick::Press(Pressed::Op(OpKind::ReplyAll));
         let forward = Pick::Press(Pressed::Op(OpKind::Forward));
-        let first =
-            |list: bool| reader_groups(&inbox, &toolbar, false, (false, list, true))[0].clone();
+        let first = |list: bool| {
+            reader_groups(&inbox, &toolbar, false, (false, list, Blockable::Sender))[0].clone()
+        };
         assert_eq!(
             first(true),
             [
@@ -744,7 +796,7 @@ mod tests {
     #[test]
     fn save_attachments_follows_download_in_the_readers_menu_only_when_asked_for() {
         let inbox = summary(|_| {});
-        let plain = reader_groups(&inbox, &[], false, (false, false, true));
+        let plain = reader_groups(&inbox, &[], false, (false, false, Blockable::Sender));
         assert!(!plain.iter().flatten().any(|pick| *pick == Pick::SaveFiles));
         let with = with_files(plain.clone());
         assert_eq!(
@@ -821,7 +873,12 @@ mod tests {
             summary(|s| s.mailboxes = MailboxSet::only(MailboxRole::Trash)),
         ] {
             let listed = named(
-                &reader_groups(&conversation, &[], true, (true, true, true)),
+                &reader_groups(
+                    &conversation,
+                    &[],
+                    true,
+                    (true, true, Blockable::SenderAndDomain),
+                ),
                 &conversation,
             );
             let rows: Vec<&String> = listed.iter().filter(|name| *name != "-").collect();

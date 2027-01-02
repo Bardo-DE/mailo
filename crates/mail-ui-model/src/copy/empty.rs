@@ -15,6 +15,8 @@ pub const NO_SENDERS_FINE: &str = "You haven’t told mailo any sender is fine";
 
 /// Settings › Privacy › Trusted Senders, before anyone is trusted.
 pub const NO_TRUSTED_SENDERS: &str = "No trusted senders yet";
+/// Settings › Junk Mail › Blocked Senders, before anyone is blocked.
+pub const NO_BLOCKED_SENDERS: &str = "No blocked senders";
 /// Settings › General › VIPs, with nobody marked.
 /// Settings › Contacts' list of people with nobody in it, and a search that found nobody.
 pub const NO_CONTACTS: &str = "No contacts yet";

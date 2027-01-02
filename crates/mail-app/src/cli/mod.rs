@@ -385,10 +385,13 @@ pub async fn run(mail: &Mail, command: &Command) -> Result<String, String> {
             let verb = verb.as_ref().unwrap_or(&people::VipCommand::List);
             people::vip(store, verb).await
         }
-        Command::Block { sender, account } => {
-            people::block(store, sender, account.as_deref()).await
-        }
+        Command::Block { sender } => match sender {
+            Some(sender) => people::block(store, sender).await,
+            None => people::blocked(store).await,
+        },
+        Command::Unblock { sender } => people::unblock(store, sender).await,
         Command::Phishing { thread } => people::phishing(store, *thread).await,
+        Command::NotPhishing { thread } => people::not_phishing(store, *thread).await,
         Command::Group { verb } => {
             let verb = verb.as_ref().unwrap_or(&groups::GroupCommand::List);
             groups::run(store, verb).await

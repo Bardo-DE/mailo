@@ -86,7 +86,7 @@ pub async fn apply_to(
     now: Timestamp,
 ) -> Result<Arrived, StoreError> {
     let rules = mail_store::rule::list(write, account).await?;
-    if rules.is_empty() {
+    if rules.is_empty() && crate::rules::block::acting(write).await?.is_empty() {
         return Ok(Arrived::default());
     }
     let input =
@@ -170,7 +170,7 @@ pub async fn run_now(
             })
             .map(|message| message.id)
             .collect();
-        let input = crate::gather::arrival_input(
+        let mut input = crate::gather::arrival_input(
             &mut write,
             &chosen.account,
             &picked,
@@ -178,6 +178,8 @@ pub async fn run_now(
             &Policy::default(),
         )
         .await?;
+        // Only the chosen rule runs over what is here.
+        input.blocked.clear();
         let snapshot = input.snapshot(&chosen.account, has_server, caps, Policy::default());
         let arrival =
             mail_logic::arrival::apply_rules(&snapshot, &picked, Speaking::No, now, &mut Generated);

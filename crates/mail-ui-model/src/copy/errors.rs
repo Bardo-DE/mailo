@@ -451,6 +451,18 @@ pub const STARTUP_NO_WINDOW: &str =
 /// Under a typed path to a folder a Flatpak does not share, where what is saved would be lost.
 pub const NOT_SHARED_BY_SANDBOX: &str = "Use Folder… to save outside Downloads";
 
+/// Why text typed for a list of senders was not taken.
+pub fn sender_refused(why: &mail_domain::PatternError) -> String {
+    use mail_domain::PatternError;
+    match why {
+        PatternError::Blank => "Type an address or @domain.".to_owned(),
+        PatternError::NotASender(_) => "That isn’t an address or @domain.".to_owned(),
+        PatternError::PublicDomain(domain) => {
+            format!("Anyone can have an address at {domain}, so add its addresses one by one.")
+        }
+    }
+}
+
 #[cfg(test)]
 mod profile_tests {
     use mail_core::client::profile::{
@@ -487,4 +499,9 @@ mod profile_tests {
             assert!(asked.contains(part), "no {part:?} in {asked}");
         }
     }
+}
+
+/// A lookup that its domain answered with no key.
+pub fn no_published_key(address: &str) -> String {
+    format!("{address}’s domain publishes no OpenPGP key for it.")
 }

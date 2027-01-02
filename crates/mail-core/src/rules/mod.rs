@@ -367,8 +367,8 @@ pub enum RuleError {
     ForwardWaitedTooLong,
     #[error("the server answered a status request with something else")]
     StatusExpected,
-    #[error("{0:?} is not an address to block")]
-    NotAnAddressToBlock(String),
+    #[error("{0} would block your own mail")]
+    BlocksOwnMail(String),
 }
 
 #[cfg(test)]

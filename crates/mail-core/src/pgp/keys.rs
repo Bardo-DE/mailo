@@ -1,5 +1,5 @@
 //! Key management: make a key for an identity, import and export keys, forget one, mark one
-//! verified — and find the key to use for an address.
+//! verified or take that back — and find the key to use for an address.
 //!
 //! Public keys go to the store, secret halves to the OS keyring through `crate::runtime::pgp`.
 //! Nothing here writes a secret key anywhere else.
@@ -293,10 +293,32 @@ pub async fn restore(store: &Store, key: &PgpKey) -> Result<(), PgpError> {
     Ok(())
 }
 
-/// Mark a key as verified by the user.
-pub async fn verify(store: &Store, fingerprint: Fingerprint) -> Result<(), PgpError> {
+/// Keep a public key a lookup found ([`super::find_address`]): not verified, and with no secret
+/// half. A key already held keeps what is held of it.
+pub async fn keep(store: &Store, found: PgpKey) -> Result<PgpKey, PgpError> {
     let mut write = store.write().await?;
-    pgp::set_trust(&mut write, fingerprint, KeyTrust::Verified).await?;
+    let kept = pgp::put(
+        &mut write,
+        PgpKey {
+            trust: KeyTrust::Unverified,
+            secret: SecretHeld::Absent,
+            ..found
+        },
+    )
+    .await?;
+    write.commit().await?;
+    epoch_changed();
+    Ok(kept)
+}
+
+/// Mark a key as verified by the user, or take that back.
+pub async fn set_trust(
+    store: &Store,
+    fingerprint: Fingerprint,
+    trust: KeyTrust,
+) -> Result<(), PgpError> {
+    let mut write = store.write().await?;
+    pgp::set_trust(&mut write, fingerprint, trust).await?;
     write.commit().await?;
     epoch_changed();
     Ok(())

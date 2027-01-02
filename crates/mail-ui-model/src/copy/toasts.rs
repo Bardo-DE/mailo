@@ -333,3 +333,10 @@ mod tests {
         );
     }
 }
+
+pub fn no_longer_verified(key: &str) -> String {
+    format!("{key} is no longer verified")
+}
+pub fn added_key(who: &str) -> String {
+    format!("Added the key of {who}")
+}

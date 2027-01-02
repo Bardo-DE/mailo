@@ -380,17 +380,26 @@ pub enum Command {
         #[command(subcommand)]
         verb: Option<VipCommand>,
     },
-    /// Send a person's new mail to Spam
+    /// Send a sender's new mail to Spam on every account; with nothing, list who is blocked
     Block {
-        /// Their address, or a conversation's id for whoever wrote in it last
-        #[arg(value_name = "ADDRESS-OR-THREAD")]
-        sender: Sender,
-        /// The account to block them on, for an address, when there is more than one
-        #[arg(long, value_name = "ADDRESS")]
-        account: Option<String>,
+        /// Their address, @domain for everyone at one, or a conversation's id for whoever wrote
+        /// in it last
+        #[arg(value_name = "ADDRESS-OR-DOMAIN-OR-THREAD")]
+        sender: Option<Sender>,
+    },
+    /// Stop blocking a sender
+    Unblock {
+        /// Their address or @domain, as `block` lists it
+        #[arg(value_name = "ADDRESS-OR-DOMAIN")]
+        sender: SenderPattern,
     },
     /// Report a conversation as phishing: it goes to Spam and the server is told
     Phishing {
+        /// Its id, as `list` prints it
+        thread: ThreadId,
+    },
+    /// Take a phishing report back: the mark goes, and what is in Spam returns to the inbox
+    NotPhishing {
         /// Its id, as `list` prints it
         thread: ThreadId,
     },

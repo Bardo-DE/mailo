@@ -120,6 +120,12 @@ pub const ADD_ALIAS: &str = "Add Alias\u{2026}";
 pub const REMOVE_ALIAS: &str = "Remove Alias…";
 /// Settings › General › VIPs: make the address typed, or a suggestion, a VIP.
 pub const ADD: &str = "Add";
+pub const ADD_KEY: &str = "Add Key";
+pub const PASTE_KEY: &str = "Paste Key…";
+pub const LOOK_UP_KEY: &str = "Look Up Key…";
+pub const LOOK_UP: &str = "Look Up";
+pub const PASTE: &str = "Paste…";
+pub const LOOK_UP_MORE: &str = "Look Up…";
 /// The Rules page's row that makes a rule.
 pub const NEW_RULE: &str = "New Rule…";
 /// Settings › Keyboard: every key as it ships, shown only while one differs.

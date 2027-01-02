@@ -18,6 +18,7 @@
 //! client, a file or a log.
 
 mod actions;
+mod add_key;
 pub mod certs;
 pub mod key_row;
 pub mod keys;
@@ -57,7 +58,10 @@ pub(crate) type SaveFile = dyn Fn(&str) -> Option<PathBuf> + Send + Sync;
 #[derive(Clone)]
 pub struct Seams {
     pub secrets: Vault,
+    /// Ask an address's domain for its key, keeping what it gives.
     pub lookup: Arc<Lookup>,
+    /// Ask an address's domain for its key, keeping nothing.
+    pub find: Arc<Lookup>,
     pub pick: Arc<PickFile>,
     pub save: Arc<SaveFile>,
 }
@@ -83,6 +87,15 @@ impl Seams {
                         .map_err(|e| e.to_string())
                 })
             }),
+            find: Arc::new(|client, address| {
+                Box::pin(async move {
+                    client
+                        .net()
+                        .find_key(&address, jiff::Timestamp::now())
+                        .await
+                        .map_err(|e| e.to_string())
+                })
+            }),
             pick: Arc::new(|| rfd::FileDialog::new().pick_file()),
             save: Arc::new(|name| rfd::FileDialog::new().set_file_name(name).save_file()),
         }
@@ -92,9 +105,12 @@ impl Seams {
     /// lookups and no dialogs. A window drawn by a test has no business with the user's keys, the
     /// network or a dialog.
     fn none() -> Seams {
+        let refused: Arc<Lookup> =
+            Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) }));
         Seams {
             secrets: Vault::unavailable(),
-            lookup: Arc::new(|_, _| Box::pin(async { Err("no lookups in tests".to_owned()) })),
+            lookup: refused.clone(),
+            find: refused,
             pick: Arc::new(|| None),
             save: Arc::new(|_| None),
         }

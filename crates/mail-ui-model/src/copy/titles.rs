@@ -39,6 +39,7 @@ pub const RULES: &str = "Rules";
 pub const KEYBOARD: &str = "Keyboard";
 /// Privacy's page of the senders whose images load.
 pub const TRUSTED_SENDERS: &str = "Trusted Senders";
+pub const BLOCKED_SENDERS: &str = "Blocked Senders";
 /// The senders whose mail draws no warning, under the trusted senders.
 pub const NOT_WARNED_ABOUT: &str = "Not Warned About";
 /// The page of the VIPs under Notifications, and the row that opens it.
@@ -140,3 +141,7 @@ pub const KEYBOARD_SHORTCUTS: &str = "Keyboard Shortcuts";
 pub const REPORT_PROBLEM: &str = "Report a Problem";
 /// Over which signature an address's messages start with.
 pub const SIGNATURE_USED: &str = "Start messages with";
+
+/// The sheets that add someone's OpenPGP key.
+pub const PASTE_A_KEY: &str = "Paste a Key";
+pub const LOOK_UP_A_KEY: &str = "Look Up a Key";

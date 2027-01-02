@@ -45,6 +45,8 @@ pub(in crate::ui) enum Needs {
     Unreminded,
     /// An open conversation with a reminder set or come back, to stop it.
     Reminded,
+    /// An open conversation with a message reported as phishing, to take that back.
+    Reported,
     /// A place that offers Organise by Conversation.
     Organised,
     /// Mail in the bin.
@@ -58,6 +60,8 @@ pub(in crate::ui) struct Found {
     pub list_address: Option<ThreadId>,
     /// The open conversation, when it has a reminder set or come back.
     pub reminded: Option<ThreadId>,
+    /// The open conversation, when a message in it is reported as phishing.
+    pub reported: Option<ThreadId>,
     /// The bins with mail in them.
     pub filled: Vec<Bin>,
 }
@@ -71,6 +75,7 @@ pub(in crate::ui) fn applies(command: &dyn Command, shell: &Shell, found: &Found
         Needs::ListAddress => shell.opened().is_some() && found.list_address == shell.opened(),
         Needs::Unreminded => shell.opened().is_some() && found.reminded != shell.opened(),
         Needs::Reminded => shell.opened().is_some() && found.reminded == shell.opened(),
+        Needs::Reported => shell.opened().is_some() && found.reported == shell.opened(),
         Needs::Organised => organised(shell),
         Needs::Mail(bin) => found.filled.contains(&bin),
     }
@@ -148,6 +153,7 @@ pub(in crate::ui) const COMMANDS: &[&dyn Command] = &[
     &Redirect,
     &EditAsNew,
     &ReportPhishing,
+    &NotPhishing,
     &RemindMe,
     &StopReminding,
     &ApplyRules,
@@ -442,6 +448,35 @@ impl Command for ReportPhishing {
     fn run(&self, acts: Acts) {
         let mut shell = acts.shell;
         on_open(acts.shell, |open| shell.write().reporting = Some(open));
+        close(acts.shell);
+    }
+}
+
+/// Take back that the open conversation was reported as phishing.
+#[derive(Debug)]
+pub(in crate::ui) struct NotPhishing;
+
+impl Command for NotPhishing {
+    fn key(&self) -> &'static str {
+        "not-phishing"
+    }
+
+    fn label(&self) -> &'static str {
+        menus::NOT_PHISHING
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Check
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Reported
+    }
+
+    fn run(&self, acts: Acts) {
+        on_open(acts.shell, |open| {
+            mail_ui_kit::motion::withdraw_phishing(acts.shell, open);
+        });
         close(acts.shell);
     }
 }

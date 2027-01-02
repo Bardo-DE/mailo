@@ -28,7 +28,9 @@ use mail_ui_kit::menus::FurtherMenus;
 use mail_ui_kit::motion::{Follow, tell};
 use mail_ui_kit::ops::{Composes, Writes, open_composer};
 use mail_ui_kit::row_act::{Pressed, press};
-use mail_ui_kit::row_menu::{Pick, reader_groups, rows_blocking, with_files, with_lightness};
+use mail_ui_kit::row_menu::{
+    Blockable, Pick, reader_groups, rows_blocking, with_files, with_lightness,
+};
 use mail_ui_kit::toolbar::{Tool, ToolButton};
 use mail_ui_kit::view::{FurtherMenu, Opened, Peek, Shell};
 use mail_ui_model::copy;
@@ -190,22 +192,34 @@ pub(super) fn ReaderMore(
     let mut further = use_signal(|| Further::None);
     let tool = use_signal(|| None::<MountedRef>);
     let id = summary.id;
-    // Whose mail Block Sender would block: the newest sender who is not the user. Nobody, and
-    // the item is left out, when every message is the user's own or the client cannot say.
+    // Whose mail Block Sender would block: the newest sender who is not the user, and their
+    // domain where that can be blocked. Nobody, and the items are left out, when every message
+    // is the user's own or the client cannot say.
     let blocked = use_resource(move || {
         let _ = mail_ui_kit::live::moved_for(mail_core::client::Watch::THREADS);
         let client = mail_ui_kit::live::client();
         async move {
-            client
+            let sender = client
                 .blocking()
                 .who_to_block(id)
                 .await
                 // A conversation that cannot be read has nobody to block.
                 .ok()
-                .flatten()
+                .flatten()?;
+            // A domain that cannot be asked about is not offered.
+            let domain = client
+                .blocking()
+                .domain_to_block(&sender)
+                .await
+                .ok()
+                .flatten();
+            Some((sender, domain))
         }
     });
-    let blocking = blocked.read().clone().flatten();
+    let (blocking, domain) = match blocked.read().clone().flatten() {
+        Some((sender, domain)) => (Some(sender), domain),
+        None => (None, None),
+    };
     let known = looked && blocked.read().is_some();
     use_effect(use_reactive!(|known| {
         if known && menu() == More::Asked {
@@ -221,7 +235,15 @@ pub(super) fn ReaderMore(
         &summary,
         &toolbar,
         peek.is_some(),
-        (leave.is_some(), list, blocking.is_some()),
+        (
+            leave.is_some(),
+            list,
+            match (&blocking, &domain) {
+                (None, _) => Blockable::Nobody,
+                (Some(_), None) => Blockable::Sender,
+                (Some(_), Some(_)) => Blockable::SenderAndDomain,
+            },
+        ),
     );
     // Save Attachments… only while a message shown has files, named for one or several.
     let groups = if files.is_some() {
@@ -239,6 +261,7 @@ pub(super) fn ReaderMore(
         &summary,
         jiff::Timestamp::now(),
         blocking.as_deref(),
+        domain.as_ref().map(ToString::to_string).as_deref(),
     ));
     if let Some((_, 1)) = files {
         for row in &mut items {
@@ -251,6 +274,7 @@ pub(super) fn ReaderMore(
             }
         }
     }
+    let (blocked_sender, blocked_domain) = (blocking.clone(), domain.clone());
     let done = move |()| further.set(Further::None);
     rsx! {
         Button {
@@ -293,8 +317,13 @@ pub(super) fn ReaderMore(
                         Pick::Download => download(id),
                         Pick::ReportPhishing => shell.write().reporting = Some(id),
                         Pick::BlockSender => {
-                            if let Some((account, email)) = sender.clone() {
-                                block_sender(shell, id, account, &email);
+                            if let Some(email) = &blocked_sender {
+                                block_sender(shell, id, SenderPattern::of(email));
+                            }
+                        }
+                        Pick::BlockDomain => {
+                            if let Some(domain) = blocked_domain.clone() {
+                                block_sender(shell, id, domain);
                             }
                         }
                         Pick::MakeRule => {
@@ -355,37 +384,31 @@ pub(super) fn ReaderMore(
     }
 }
 
-/// Block `email`, the conversation's newest sender who is not the user
-/// (`mail_core::client::testing::core::rules::block::who_to_block`), on its account (`mail_core::client::testing::core::rules::block`): a rule,
-/// first in the order, that files their mail in Spam as it arrives. This conversation goes to
-/// Spam now as Mark as Spam takes it. One toast says both, and its Undo takes both back: the move
-/// and the rule, unless the sender was blocked already, when that rule is not this gesture's.
-fn block_sender(
-    shell: Signal<Shell>,
-    thread: ThreadId,
-    account: mail_domain::AccountId,
-    email: &str,
-) {
+/// Block `sender`, the conversation's newest sender who is not the user or their domain
+/// (`mail_core::rules::block`), on every account. This conversation goes to Spam now as Mark as
+/// Spam takes it. One toast says both, and its Undo takes both back: the move and the block,
+/// unless they were blocked already, when that block is not this gesture's.
+fn block_sender(shell: Signal<Shell>, thread: ThreadId, sender: SenderPattern) {
     let client = mail_ui_kit::live::client();
-    let email = email.to_owned();
     spawn(async move {
-        match client.blocking().block(account, &email).await {
+        let named = sender.to_string();
+        match client.blocking().block(&sender).await {
             Ok(blocked) => {
-                let rule = match blocked {
-                    mail_core::client::rules::block::Blocked::Made(rule) => Some(rule),
+                let made = match blocked {
+                    mail_core::client::rules::block::Blocked::Made(made) => Some(made),
                     mail_core::client::rules::block::Blocked::Already(_) => None,
                 };
                 mail_ui_kit::motion::spam_and_offer_unblock(
                     &client,
                     shell,
                     thread,
-                    rule,
-                    copy::toasts::blocked(&email),
+                    made,
+                    copy::toasts::blocked(&named),
                 )
                 .await;
             }
             Err(why) => tell(
-                copy::toasts::not_blocked(&email, &mail_ui_kit::remedy::told(why)),
+                copy::toasts::not_blocked(&named, &mail_ui_kit::remedy::told(why)),
                 Follow::Nothing,
             ),
         }

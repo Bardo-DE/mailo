@@ -435,6 +435,28 @@ mod keys {
             .await
             .unwrap();
         assert!(listing.contains("verified") && listing.contains(BEA) && listing.contains("yours"));
+
+        // And taken back.
+        cli::pgp::run(
+            &store,
+            &secrets,
+            &cli::pgp::PgpCommand::Unverify {
+                fingerprint: bea.fingerprint(),
+            },
+            now(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            crate::cli_mail::client(&store)
+                .stored()
+                .pgp_key(bea.fingerprint())
+                .await
+                .unwrap()
+                .unwrap()
+                .trust,
+            KeyTrust::Unverified
+        );
     }
 
     #[tokio::test]
@@ -1120,7 +1142,12 @@ mod parsing {
                 "pgp lookup bea@example.test",
                 cli::pgp::PgpCommand::Lookup {
                     address: BEA.to_owned(),
+                    keep: None,
                 },
+            ),
+            (
+                "pgp unverify 0123456789ABCDEF0123456789ABCDEF01234567",
+                cli::pgp::PgpCommand::Unverify { fingerprint: fp },
             ),
             (
                 "pgp verify 0123456789ABCDEF0123456789ABCDEF01234567",

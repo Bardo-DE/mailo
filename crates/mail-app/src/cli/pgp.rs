@@ -51,7 +51,10 @@ pub enum PgpCommand {
     /// Make a key for one of your identities
     Generate { address: String },
     /// Import keys, public or secret, armored or binary
-    Import { path: std::path::PathBuf },
+    Import {
+        /// The file, or `-` for what is pasted on standard input
+        path: std::path::PathBuf,
+    },
     /// Print a key, armored
     Export {
         #[arg(value_name = "FINGERPRINT-OR-ADDRESS")]
@@ -70,11 +73,21 @@ pub enum PgpCommand {
               value_parser = flag(WithSecret::Refuse, WithSecret::Confirmed))]
         with_secret: WithSecret,
     },
-    /// Ask the address's domain for its key (Web Key Directory)
+    /// Ask the address's domain for its key (Web Key Directory) and show its fingerprint
     // Needs the network, so the binary dispatches it; see [`lookup`].
-    Lookup { address: String },
+    Lookup {
+        address: String,
+        /// Keep the key found, when it has this fingerprint
+        #[arg(long, value_name = "FINGERPRINT", value_parser = parse_fingerprint)]
+        keep: Option<Fingerprint>,
+    },
     /// Mark a key as checked with its owner; `mailo pgp keys` lists the fingerprints
     Verify {
+        #[arg(value_parser = parse_fingerprint)]
+        fingerprint: Fingerprint,
+    },
+    /// Take back that a key was checked with its owner
+    Unverify {
         #[arg(value_parser = parse_fingerprint)]
         fingerprint: Fingerprint,
     },
@@ -118,8 +131,13 @@ async fn run_typed(
             ))
         }
         PgpCommand::Import { path } => {
-            let bytes = std::fs::read(path)
-                .map_err(|e| PgpError::NoKey(format!("{}: {e}", path.display())))?;
+            let bytes = if path.as_os_str() == "-" {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut std::io::stdin().lock(), &mut bytes).map(|_| bytes)
+            } else {
+                std::fs::read(path)
+            }
+            .map_err(|e| PgpError::NoKey(format!("{}: {e}", path.display())))?;
             let imported = keys::import(store, secrets, &bytes, now).await?;
             let mut out = String::new();
             for one in &imported {
@@ -164,12 +182,16 @@ async fn run_typed(
             Ok(format!("deleted {}\n", key.fingerprint))
         }
         PgpCommand::Verify { fingerprint } => {
-            keys::verify(store, *fingerprint).await?;
+            keys::set_trust(store, *fingerprint, KeyTrust::Verified).await?;
             Ok(format!(
                 "marked {} as verified\n  compare it with its owner: {}\n",
                 fingerprint,
                 keys::grouped(*fingerprint)
             ))
+        }
+        PgpCommand::Unverify { fingerprint } => {
+            keys::set_trust(store, *fingerprint, KeyTrust::Unverified).await?;
+            Ok(format!("{fingerprint} is no longer verified\n"))
         }
         PgpCommand::Lookup { .. } => Err(PgpError::NoKey(
             "lookup needs the network and is dispatched before this point".to_owned(),
@@ -314,18 +336,35 @@ fn not_accepted(problem: SignatureProblem) -> &'static str {
     }
 }
 
+/// Whether `mailo pgp lookup` kept what it found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Looked {
+    Shown,
+    Kept,
+}
+
 /// What `mailo pgp lookup` says about the answer from `address`'s domain.
-pub fn lookup(found: Option<&PgpKey>, address: &str) -> String {
-    match found {
-        Some(key) => format!(
-            "found {} for {address} in its domain's Web Key Directory\n  {}\n\
-             not verified: compare the fingerprint with its owner, then `mailo pgp verify {}`\n",
-            key.fingerprint,
-            keys::grouped(key.fingerprint),
+pub fn lookup(found: Option<&PgpKey>, address: &str, looked: Looked) -> String {
+    let Some(key) = found else {
+        return format!("{address}'s domain publishes no OpenPGP key for it\n");
+    };
+    let next = match looked {
+        Looked::Shown => format!(
+            "not kept: compare the fingerprint with its owner, then `mailo pgp lookup {address} \
+             --keep {}`",
             key.fingerprint
         ),
-        None => format!("{address}'s domain publishes no OpenPGP key for it\n"),
-    }
+        Looked::Kept => format!(
+            "kept, not verified: after comparing the fingerprint with its owner, \
+             `mailo pgp verify {}`",
+            key.fingerprint
+        ),
+    };
+    format!(
+        "found {} for {address} in its domain's Web Key Directory\n  {}\n{next}\n",
+        key.fingerprint,
+        keys::grouped(key.fingerprint),
+    )
 }
 
 /// What `mailo compose --encrypt` says about the addresses it had to ask a domain for a key.

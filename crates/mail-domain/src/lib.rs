@@ -51,6 +51,7 @@ pub mod remote;
 pub mod retry;
 pub mod rule;
 pub mod section;
+pub mod senders;
 pub mod signature;
 pub mod signing;
 pub mod smime;
@@ -105,7 +106,7 @@ pub use message_id::RfcMessageId;
 pub use missed::Missed;
 pub use op::{
     Action, Applied, Change, On, Op, OpKind, OpPreview, Patch, RemoteIntent, Target,
-    report_phishing,
+    report_phishing, withdraw_report,
 };
 pub use parts::PartTree;
 pub use pgp::{
@@ -119,6 +120,7 @@ pub use remote::{JMAP_ALL, MailboxRef, ProtoOp, RemoteRef, SyncCursor, SystemFla
 pub use retry::{Retry, Retryable};
 pub use rule::{AfterMatch, Rule, RuleAction, RuleState, Vacation};
 pub use section::Section;
+pub use senders::{PatternError, SenderPattern};
 pub use signature::{Signature, SignatureUse, UNNAMED_SIGNATURE};
 pub use smime::{
     BadSignature, CertProblem, CertSource, SmimeCert, SmimeEncryption, SmimeVerification,

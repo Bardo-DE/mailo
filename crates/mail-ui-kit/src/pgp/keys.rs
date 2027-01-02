@@ -16,13 +16,14 @@ use email_crypto::openpgp::Fingerprint;
 use jiff::Timestamp;
 use mail_core::client::Client;
 use mail_core::client::Vault;
-use mail_domain::{PgpKey, SecretHeld};
+use mail_domain::{KeyTrust, PgpKey, SecretHeld};
 use std::path::{Path, PathBuf};
 
 use super::certs::CertJob;
 use super::{Seams, short, who};
 use crate::data::AccountRow;
 use mail_core::client::pgp::WithSecret;
+use mail_core::client::pgp::keys::Imported;
 
 pub use super::keys_page::{KeysPage, Whose};
 
@@ -60,7 +61,14 @@ pub enum Job {
     SavePublic(PgpKey),
     SaveSecret(PgpKey),
     Delete(PgpKey, WithSecret),
-    Verify(Fingerprint),
+    /// Mark a key as verified, or take that back.
+    Verify(Fingerprint, KeyTrust),
+    /// Import the keys in what was pasted.
+    Paste(String),
+    /// Ask the address's domain for its key, keeping nothing.
+    Find(String),
+    /// Keep the key a [`Job::Find`] found.
+    Keep(Box<PgpKey>),
     Cert(CertJob),
 }
 
@@ -71,6 +79,8 @@ pub enum Done {
     Said(String),
     /// The file at this path is an identity that needs its password: the page asks for it.
     Password(PathBuf),
+    /// What a lookup found, for the page to show before it is kept.
+    Found(Box<PgpKey>),
     /// A key or a certificate with no secret half was deleted: what the page says, with an Undo
     /// that puts it back.
     Gone(String, Box<crate::motion::Restore>),
@@ -143,13 +153,42 @@ pub async fn work(client: &Client, seams: &Seams, job: Job) -> Result<Done, Stri
             }
             said
         }
-        Job::Verify(fingerprint) => {
+        Job::Verify(fingerprint, trust) => {
             client
                 .keys()
-                .verify(fingerprint)
+                .set_trust(fingerprint, trust)
                 .await
                 .map_err(|e| e.to_string())?;
-            format!("Marked {} as verified", short(fingerprint))
+            match trust {
+                KeyTrust::Verified => format!("Marked {} as verified", short(fingerprint)),
+                KeyTrust::Unverified => {
+                    mail_ui_model::copy::toasts::no_longer_verified(&short(fingerprint).to_string())
+                }
+            }
+        }
+        Job::Paste(text) => {
+            let imported = client
+                .keys()
+                .import(secrets, text.as_bytes(), Timestamp::now())
+                .await
+                .map_err(|e| e.to_string())?;
+            imported_said(mail_ui_model::copy::fields::PASTED_TEXT, &imported)
+        }
+        Job::Find(address) => {
+            return match (seams.find)(client.clone(), address.clone()).await? {
+                Some(found) => Ok(Done::Found(Box::new(found))),
+                None => Ok(Done::Said(mail_ui_model::copy::errors::no_published_key(
+                    &address,
+                ))),
+            };
+        }
+        Job::Keep(found) => {
+            let kept = client
+                .keys()
+                .keep(&found)
+                .await
+                .map_err(|e| e.to_string())?;
+            mail_ui_model::copy::toasts::added_key(&who(&kept))
         }
     };
     Ok(Done::Said(said))
@@ -174,17 +213,22 @@ async fn import(client: &Client, secrets: &Vault, path: &Path) -> Result<String,
         .import(secrets, &bytes, Timestamp::now())
         .await
         .map_err(|e| e.to_string())?;
+    Ok(imported_said(&path.display().to_string(), &imported))
+}
+
+/// What importing came to, `from` naming where the keys were read.
+fn imported_said(from: &str, imported: &[Imported]) -> String {
     let names: Vec<String> = imported.iter().map(|one| who(&one.key)).collect();
     let secret = imported.iter().filter(|one| one.secret.is_some()).count();
-    Ok(match (names.len(), secret) {
-        (0, _) => format!("{} holds no OpenPGP key.", path.display()),
+    match (names.len(), secret) {
+        (0, _) => format!("{from} holds no OpenPGP key."),
         (_, 0) => format!("Imported {}", names.join(", ")),
         _ => format!(
             "Imported {}, with {secret} secret key{}",
             names.join(", "),
             if secret == 1 { "" } else { "s" }
         ),
-    })
+    }
 }
 
 /// The name a key's file is offered under.

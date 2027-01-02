@@ -205,6 +205,7 @@ async fn a_push_installs_what_the_server_can_run_and_makes_it_active() {
         &auth(),
         Wanted {
             rules: &rules(),
+            blocked: &[],
             vacation: None,
             places: &Places::default(),
         },
@@ -260,6 +261,7 @@ async fn another_active_script_is_left_alone_and_named() {
         &auth(),
         Wanted {
             rules: &rules(),
+            blocked: &[],
             vacation: None,
             places: &Places::default(),
         },
@@ -296,6 +298,7 @@ async fn with_nothing_left_to_run_our_script_is_taken_down() {
         &auth(),
         Wanted {
             rules: &only_local,
+            blocked: &[],
             vacation: None,
             places: &Places::default(),
         },
@@ -329,6 +332,7 @@ async fn a_server_without_starttls_never_hears_a_credential() {
         &auth(),
         Wanted {
             rules: &rules(),
+            blocked: &[],
             vacation: None,
             places: &Places::default(),
         },

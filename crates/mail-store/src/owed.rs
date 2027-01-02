@@ -16,6 +16,7 @@ use crate::{Areas, Reads, StoreError, Write};
 mod tests;
 
 const OWE: &str = include_str!("../sql/owed/owe.sql");
+const OWE_ALL: &str = include_str!("../sql/owed/owe_all.sql");
 const OWE_BY_RULE: &str = include_str!("../sql/owed/owe_by_rule.sql");
 const GET: &str = include_str!("../sql/owed/get.sql");
 const TAKEN: &str = include_str!("../sql/owed/taken.sql");
@@ -257,6 +258,16 @@ pub(crate) async fn owe(
 ) -> Result<(), StoreError> {
     sqlx::query(OWE)
         .bind(account.as_str())
+        .bind(word(copy))
+        .execute(write.connection())
+        .await?;
+    write.touch(Areas::RULES);
+    Ok(())
+}
+
+/// Notes that `copy` changed here for every account: what is kept for all of them did.
+pub(crate) async fn owe_all(write: &mut Write, copy: ServerCopy) -> Result<(), StoreError> {
+    sqlx::query(OWE_ALL)
         .bind(word(copy))
         .execute(write.connection())
         .await?;

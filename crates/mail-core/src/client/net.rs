@@ -414,6 +414,22 @@ impl Net<'_> {
             .await
     }
 
+    /// `crate::pgp::find_address`: what `address`'s domain publishes, keeping nothing.
+    pub async fn find_key(
+        &self,
+        address: &str,
+        now: Timestamp,
+    ) -> Result<Option<PgpKey>, crate::client::protect::PgpError> {
+        let address = address.to_owned();
+        self.0
+            .on_runtime(async move |_| {
+                crate::pgp::find_address(&address, now)
+                    .await
+                    .map_err(crate::client::protect::PgpError::from)
+            })
+            .await
+    }
+
     /// Ask `address`'s domain for its key (Web Key Directory), keeping what it gives.
     pub async fn lookup_key(
         &self,

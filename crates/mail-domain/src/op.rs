@@ -800,6 +800,33 @@ pub fn report_phishing(messages: &[Message], already: &[MessageId]) -> Applied {
     }
 }
 
+/// Take back the report of those of `messages` that are `reported`: the mark goes, and so does
+/// `$Phishing` on the server. Taking this back reports them again. Where the conversation is, and
+/// what the junk filter learned, are Not Spam's.
+pub fn withdraw_report(messages: &[Message], reported: &[MessageId]) -> Applied {
+    let held: Vec<MessageId> = messages
+        .iter()
+        .map(|m| m.id)
+        .filter(|id| reported.contains(id))
+        .collect();
+    let patch = |report| Patch {
+        id: ChangeId::generate(),
+        changes: held
+            .iter()
+            .map(|id| Change::MessageReport(*id, report))
+            .collect(),
+    };
+    Applied {
+        forward: patch(Report::Withdrawn),
+        inverse: patch(Report::Phishing),
+        remote: (!held.is_empty()).then(|| RemoteIntent::SetKeyword {
+            messages: held.clone(),
+            keyword: Keyword::Phishing,
+            membership: Membership::Out,
+        }),
+    }
+}
+
 /// The messages this target names, in the order `messages` holds them.
 ///
 /// [`Target::Threads`] fans out: naming a thread names every message in it, which is why

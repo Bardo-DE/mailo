@@ -314,6 +314,8 @@ pub mod pgp {
     pub use mail_logic::protection::pgp::Protected;
     pub use mail_logic::protection::{Ask, WithSecret, no_passphrase};
     pub mod keys {
+        pub use crate::pgp::keys::Imported;
+
         /// The public key, armored.
         pub fn export_public(
             key: &mail_domain::PgpKey,
@@ -433,6 +435,7 @@ pub mod rules {
     }
 
     pub mod block {
+        pub use crate::rules::block::{Listed, On, Unblocked};
         pub use mail_logic::rules::block::Blocked;
     }
 }

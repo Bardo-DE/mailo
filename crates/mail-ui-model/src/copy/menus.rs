@@ -192,9 +192,13 @@ pub const VIEW: &str = "View";
 pub const UNSUBSCRIBE: &str = "Unsubscribe…";
 /// The reader's ⋯: the sender's mail goes to Spam from now on, and this conversation with it.
 pub const BLOCK_SENDER: &str = "Block Sender";
+/// The same for everyone at the sender's domain, which the menu names.
+pub const BLOCK_DOMAIN: &str = "Block Domain";
 /// The ⋯'s way to a new rule about the sender's mail.
 pub const MAKE_A_RULE: &str = "Make a Rule…";
 pub const REPORT_PHISHING: &str = "Report Phishing";
+/// A reported message's menu and banner: take the report back.
+pub const NOT_PHISHING: &str = "Not Phishing";
 /// The same, naming whose mail it is: the newest sender who is not the user.
 pub fn block_sender(email: &str) -> String {
     format!("Block {email}")
@@ -353,6 +357,7 @@ pub const COPY_PUBLIC_KEY: &str = "Copy Public Key";
 pub const SAVE_PUBLIC_KEY: &str = "Save Public Key\u{2026}";
 pub const EXPORT_SECRET_KEY: &str = "Export Secret Key\u{2026}";
 pub const MARK_VERIFIED: &str = "Mark as Verified";
+pub const REMOVE_VERIFICATION: &str = "Remove Verification";
 /// What Mark as Verified and Trust ask first, as their tooltip.
 pub const CHECK_THE_FINGERPRINT: &str = "Check the fingerprint first";
 pub const COPY_CERTIFICATE: &str = "Copy Certificate";

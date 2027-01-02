@@ -29,6 +29,17 @@ impl Phishing<'_> {
             .await
     }
 
+    /// `crate::phishing::withdraw`.
+    pub async fn withdraw(&self, thread: ThreadId) -> Result<Vec<Undo>, CallError> {
+        self.0
+            .on_runtime(async move |client| {
+                crate::phishing::withdraw(client.store(), thread)
+                    .await
+                    .map_err(CallError::from)
+            })
+            .await
+    }
+
     /// `crate::phishing::reported`.
     pub async fn reported(&self, ids: &[MessageId]) -> Result<Vec<MessageId>, CallError> {
         let ids = ids.to_vec();

@@ -159,6 +159,7 @@ fn every_schema_key_is_on_one_page_or_left_to_detent_on_purpose() {
             | crate::settings::window::pages::Line::Spelling(path)
             | crate::settings::window::pages::Line::Address(path) => Some(*path),
             crate::settings::window::pages::Line::TrustedSenders
+            | crate::settings::window::pages::Line::BlockedSenders
             | crate::settings::window::pages::Line::DefaultMail
             | crate::settings::window::pages::Line::Vips
             | crate::settings::window::pages::Line::RelayKey

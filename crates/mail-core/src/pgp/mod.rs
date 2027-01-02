@@ -118,9 +118,9 @@ fn epoch_changed() {
 }
 
 impl crate::mail::CryptoOps<'_> {
-    /// Ask `address`'s domain for its key, and keep it when there is one: the key, or `None`.
-    pub async fn lookup_address(&self, address: &str) -> Result<Option<PgpKey>, PgpError> {
-        lookup_address(self.0.store(), address, self.0.now()).await
+    /// Ask `address`'s domain for its key, keeping nothing ([`find_address`]).
+    pub async fn find_address(&self, address: &str) -> Result<Option<PgpKey>, PgpError> {
+        find_address(address, self.0.now()).await
     }
 
     /// The To and Cc addresses of an encrypted draft that have no key yet, each asked of its
@@ -130,13 +130,9 @@ impl crate::mail::CryptoOps<'_> {
     }
 }
 
-/// Ask `address`'s domain for its key, and keep it when there is one: the key, or `None`. Needs
-/// the network.
-pub async fn lookup_address(
-    store: &Store,
-    address: &str,
-    now: Timestamp,
-) -> Result<Option<PgpKey>, PgpError> {
+/// Ask `address`'s domain for its key (Web Key Directory), and say what it publishes, keeping
+/// nothing: [`keys::keep`] keeps it. No other server is asked. Needs the network.
+pub async fn find_address(address: &str, now: Timestamp) -> Result<Option<PgpKey>, PgpError> {
     let http = mail_net::wkd::client().map_err(RuntimeError::from)?;
     let Some(cert) = mail_net::wkd::lookup(&http, address, now, &crate::runtime::reading::crypto())
         .await
@@ -144,15 +140,24 @@ pub async fn lookup_address(
     else {
         return Ok(None);
     };
-    let mut write = store.write().await?;
-    let kept = mail_store::key::pgp::put(
-        &mut write,
-        to_domain::pgp_key(&cert, KeySource::Wkd, now, &[address])?,
-    )
-    .await?;
-    write.commit().await?;
-    epoch_changed();
-    Ok(Some(kept))
+    Ok(Some(to_domain::pgp_key(
+        &cert,
+        KeySource::Wkd,
+        now,
+        &[address],
+    )?))
+}
+
+/// [`find_address`], keeping what it finds: the key as now held, or `None`.
+pub async fn lookup_address(
+    store: &Store,
+    address: &str,
+    now: Timestamp,
+) -> Result<Option<PgpKey>, PgpError> {
+    match find_address(address, now).await? {
+        Some(found) => Ok(Some(keys::keep(store, found).await?)),
+        None => Ok(None),
+    }
 }
 
 /// What asking one address's domain for its key came to.
