@@ -689,7 +689,7 @@ fn PinRow(
 ) -> Element {
     let spaces = try_use_context::<mail_ui_kit::space::Handle>();
     let mut menu_at = use_signal(|| None::<Rect>);
-    let mut row_ref = use_signal(|| None::<MountedRef>);
+    let row_ref = use_signal(|| None::<MountedRef>);
     let menu = menu_at().map(|placed| {
         let pin = pin.clone();
         rsx! {
@@ -720,7 +720,10 @@ fn PinRow(
             leading: RowLeading::Avatar(face(initial(&name), at)),
             title: name.clone(),
             accessory: if unread > 0 { Accessory::Badge(count_of(unread)) } else { Accessory::None },
-            onmounted: RowMounted::new(move |event: MountedEvent| row_ref.set(Some(MountedRef(event.data())))),
+            onmounted: RowMounted::new(move |event: MountedEvent| {
+                let mut row_ref = row_ref;
+                row_ref.set(Some(MountedRef(event.data())));
+            }),
             onclick: move |press: Press| {
                 if press.button == PointerButton::Secondary {
                     menu_at.set(Some(Rect {
