@@ -27,10 +27,10 @@ pub mod stamp;
 
 pub use alone::{Alone, alone};
 pub use build::{
-    Disclosure, Posting, Resending, base64_len, build, draft_copy, draft_message_id, posting,
-    resent,
+    Disclosure, ORIGINAL_CLOSE, ORIGINAL_OPEN, Posting, Resending, base64_len, build, draft_copy,
+    draft_message_id, names_cid, plain_as_html, posting, resent,
 };
-pub use draft_headers::{DraftHeaders, Unheld, draft_headers};
+pub use draft_headers::{DraftHeaders, MarkedOriginal, Unheld, draft_headers};
 pub use error::MimeError;
 pub use flowed::{Delsp, Flowed, unflow};
 pub use graph::{GraphBody, GraphDraft, GraphImportance, graph_draft};

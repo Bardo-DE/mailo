@@ -22,6 +22,17 @@ pub struct DraftHeaders {
     pub delivery: DeliveryReport,
     /// The hashes of the attachments in the order the draft had them; empty where unsaid.
     pub order: Vec<BlobHash>,
+    /// Where the HTML of a message passed on was put, as the same says it.
+    pub original: Option<MarkedOriginal>,
+}
+
+/// What a draft's copy says of a message it passes on with its HTML.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarkedOriginal {
+    /// How many of the text's last lines are the message's.
+    pub lines: usize,
+    /// The hash of the HTML inside [`ORIGINAL_OPEN`](crate::mime::ORIGINAL_OPEN).
+    pub html: BlobHash,
 }
 
 /// Why a message is more than a draft can hold.
@@ -134,6 +145,14 @@ pub fn draft_headers(raw: &[u8]) -> Result<DraftHeaders, Unheld> {
             // A value that is no hash orders nothing
             .filter_map(|value| value.trim().parse().ok())
             .collect(),
+        original: field(headers, crate::mime::build::ORIGINAL_HEADER).and_then(|value| {
+            // A value that does not read marks nothing
+            let (lines, html) = value.trim().split_once(' ')?;
+            Some(MarkedOriginal {
+                lines: lines.parse().ok()?,
+                html: html.parse().ok()?,
+            })
+        }),
     })
 }
 

@@ -206,7 +206,24 @@ pub fn build(
         return Err(MimeError::NoRecipients);
     }
     let id = message_id(draft, identity);
-    write(draft, identity, id, in_reply_to, parts, disclosure)
+    write(
+        draft,
+        identity,
+        id,
+        in_reply_to,
+        parts,
+        disclosure,
+        Passed::Bare,
+    )
+}
+
+/// Whether the HTML of a message passed on says where it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Passed {
+    /// As it is sent: no mark of ours.
+    Bare,
+    /// In a draft's copy on the server, inside [`ORIGINAL_OPEN`].
+    Marked,
 }
 
 /// The bytes of `draft` as a copy for the server's Drafts mailbox: every addressee named, `Bcc`
@@ -232,6 +249,12 @@ pub fn draft_copy(
     if let Some(id) = forward_of.and_then(|message| message.rfc_message_id.as_ref()) {
         own.push_str(&format!("X-Mailo-Forward-Of: <{}>\r\n", id.as_str()));
     }
+    // Where the message passed on starts in both bodies, for the copy to be read back by: the
+    // last lines of the text, and the block the HTML ends with, which has this hash.
+    if let Some(original) = &draft.original {
+        let lines = original.text.trim_end().lines().count();
+        own.push_str(&format!("{ORIGINAL_HEADER}: {lines} {}\r\n", original.html));
+    }
     if draft.delivery == DeliveryReport::Requested {
         own.push_str("X-Mailo-Delivery: requested\r\n");
     }
@@ -247,6 +270,7 @@ pub fn draft_copy(
         in_reply_to,
         parts,
         Disclosure::Full,
+        Passed::Marked,
     )?;
     let mut copy = own.into_bytes();
     copy.extend(message);
@@ -267,6 +291,7 @@ fn write(
     in_reply_to: Option<&Message>,
     parts: &[(BlobHash, Vec<u8>)],
     disclosure: Disclosure,
+    marked: Passed,
 ) -> Result<Vec<u8>, MimeError> {
     let part = |blob: BlobHash| {
         parts
@@ -286,8 +311,11 @@ fn write(
                 .clone()
                 .unwrap_or_else(|| plain_as_html(&draft.text));
             (
-                under(&draft.text, &original.text),
-                Some(format!("{above}{passed_on}")),
+                draft.text_with_original(),
+                Some(match marked {
+                    Passed::Bare => format!("{above}{passed_on}"),
+                    Passed::Marked => format!("{above}{ORIGINAL_OPEN}{passed_on}{ORIGINAL_CLOSE}"),
+                }),
             )
         }
     };
@@ -428,17 +456,19 @@ fn write(
         .map_err(|err| MimeError::Unparseable(err.to_string()))
 }
 
-/// `passed_on` after what was `written`, a blank line between.
-fn under(written: &str, passed_on: &str) -> String {
-    match written.trim_end() {
-        "" => passed_on.to_owned(),
-        written => format!("{written}\r\n\r\n{passed_on}"),
-    }
-}
+/// The private header of a draft's copy that passes a message on with its HTML: how many lines
+/// of the text are the message's, and the hash of its HTML.
+pub(crate) const ORIGINAL_HEADER: &str = "X-Mailo-Original";
+
+/// What opens the block a draft's copy holds the HTML of a message passed on in; it is the last
+/// thing in the body, ended by [`ORIGINAL_CLOSE`].
+pub const ORIGINAL_OPEN: &str = "<div data-mailo-original>";
+/// What ends the block [`ORIGINAL_OPEN`] opens.
+pub const ORIGINAL_CLOSE: &str = "</div>";
 
 /// `text`, `format=flowed`, as an HTML fragment that shows its lines: what a plain-text message
 /// says above an original that has HTML.
-fn plain_as_html(text: &str) -> String {
+pub fn plain_as_html(text: &str) -> String {
     let unflowed = unflow(text, Delsp::No);
     let mut escaped = String::with_capacity(unflowed.len());
     for each in unflowed.trim_end().chars() {
@@ -493,7 +523,7 @@ fn is_content_id(cid: &str) -> bool {
 }
 
 /// Whether `html` refers to `cid:{cid}` as a whole reference, not as the start of a longer one.
-fn names_cid(html: &str, cid: &str) -> bool {
+pub fn names_cid(html: &str, cid: &str) -> bool {
     let wanted = format!("cid:{cid}");
     html.match_indices(&wanted).any(|(at, _)| {
         html[at + wanted.len()..]

@@ -386,6 +386,11 @@ pub struct Page {
     pub attached: Vec<Carried>,
     /// The pictures the body's images are drawn from.
     pub images: Images,
+    /// The message a forward passes on with its HTML, as the draft keeps it; `None` once it has
+    /// been left out.
+    pub original: Option<mail_domain::Original>,
+    /// That message read, to be drawn under the body.
+    pub passed: Option<mail_ui_kit::composing::Passed>,
     /// How large the pictures it carries are sent. The draft keeps them as attached; this is
     /// applied as the message is frozen at Send.
     pub pictures: PictureSize,
@@ -482,6 +487,8 @@ impl Page {
             seal_bar: super::seal::SealBar::Clear,
             attached,
             images: Images::of(inline),
+            original: draft.original.clone(),
+            passed: None,
             pictures: PictureSize::Actual,
             weight: None,
             session: Session::with(doc_of(draft, inline)),
@@ -545,6 +552,7 @@ impl Page {
             receipt: self.receipt,
             priority: self.priority,
             delivery: self.delivery,
+            original: self.original.clone(),
             automatic: false,
             openpgp,
             smime,

@@ -80,8 +80,14 @@ impl Template {
             cc: draft.cc.clone(),
             bcc: draft.bcc.clone(),
             subject: draft.subject.clone(),
-            text: draft.text.clone(),
-            html: draft.html.clone(),
+            // A template is words: a message passed on with its HTML is kept as its text under
+            // them, as a forward of a plain one is, and the HTML of what is above goes with it,
+            // since HTML is what a draft shows.
+            text: draft.text_with_original(),
+            html: match &draft.original {
+                None => draft.html.clone(),
+                Some(_) => None,
+            },
             attachments: draft.attachments.clone(),
             receipt: draft.receipt,
             openpgp: draft.openpgp,

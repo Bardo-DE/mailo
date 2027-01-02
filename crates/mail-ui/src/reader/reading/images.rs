@@ -118,6 +118,35 @@ pub(super) fn dmarc_known(
     None
 }
 
+/// [`auto_allow_message`] for a caller with no reader around it, which waits for the sender's
+/// checks where the answer turns on them.
+pub(super) async fn allowed(
+    client: &Client,
+    looks: &Arc<Looks>,
+    reading: &mail_ui_model::settings::ReadingSettings,
+    message: &Message,
+) -> bool {
+    let Some(from) = &message.from else {
+        return false;
+    };
+    let mut authenticated = false;
+    if reading.remote_images == LoadRemoteImages::Trusted
+        && let Some(raw) = message.body.raw()
+        && let Some(domain) = mail_core::client::bimi::domain_of(&from.email)
+    {
+        let results = client.looking(looks).checks(message.id, raw).await;
+        authenticated = passed(results.as_ref(), domain);
+    }
+    auto_allow(
+        reading.remote_images,
+        &reading.trusted_image_senders,
+        &from.email,
+        from.name.as_deref(),
+        || authenticated,
+        message.mailbox == MailboxRole::Spam,
+    )
+}
+
 /// [`auto_allow`] for one stored `message`, under the reader's settings. A sender whose checks
 /// are not known yet is not trusted yet: the message is asked about, its checks are put in
 /// `wanted`, and the reader decides again once they land.

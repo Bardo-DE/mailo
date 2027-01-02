@@ -426,6 +426,20 @@ impl Compose<'_> {
             .await
     }
 
+    /// `crate::compose::passed_on_parts`.
+    pub async fn passed_on(
+        &self,
+        original: &mail_domain::Original,
+    ) -> Option<(String, Vec<mail_domain::mime::ParsedPart>)> {
+        let original = original.clone();
+        self.0
+            .on_runtime(async move |client| match snapshot(&client).await {
+                Some(mut read) => crate::compose::passed_on_parts(&mut read, &original).await,
+                None => None,
+            })
+            .await
+    }
+
     /// `crate::compose::copies_now`.
     pub async fn copies_now(&self, draft: DraftId, now: Timestamp) -> Result<(), CallError> {
         self.0

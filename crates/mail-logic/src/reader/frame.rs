@@ -177,7 +177,9 @@ fn chosen_frame(
         (Some(_), Prefer::Plain, Some(text)) => plain_frame(text, words),
         // HTML too large or too deep to sanitize is shown as the message's text, as a message
         // with no HTML is.
-        (Some(html), ..) => html_frame(html, parsed, policy, words).unwrap_or_else(plain),
+        (Some(html), ..) => {
+            html_frame(html, &parsed.attachments, policy, words).unwrap_or_else(plain)
+        }
         (None, ..) => plain(),
     };
     if let FrameBody::Present { cut_short, .. } = &mut frame {
@@ -186,10 +188,12 @@ fn chosen_frame(
     frame
 }
 
-/// The frame for `html`, or `None` when it cannot be sanitized (past the sanitizer's limits).
-fn html_frame(
+/// The frame for `html`, whose `cid:` pictures are among `parts`, or `None` when it cannot be
+/// sanitized (past the sanitizer's limits). For a message's own body, and for the HTML a draft
+/// passes on.
+pub fn html_frame(
     html: &str,
-    parsed: &mail_domain::mime::Parsed,
+    parts: &[mail_domain::mime::ParsedPart],
     policy: SanitizePolicy,
     words: &FrameWords<'_>,
 ) -> Option<FrameBody> {
@@ -204,11 +208,8 @@ fn html_frame(
     let fetches = safe.remote_fetches().to_vec();
     let linked = anchors::restored(safe.as_str());
     let folded = fold::fold_html(&linked, words.show_quoted);
-    let (embedded, inline) = mail_domain::mime::embed_inline_listed(
-        &folded,
-        &parsed.attachments,
-        mail_domain::mime::INLINE_BUDGET,
-    );
+    let (embedded, inline) =
+        mail_domain::mime::embed_inline_listed(&folded, parts, mail_domain::mime::INLINE_BUDGET);
     let inline = seen(&embedded, inline);
     Some(FrameBody::Present {
         html: frame_document(&html_sheet(), safe.body_style(), &missing::boxed(&embedded)),
@@ -499,7 +500,8 @@ mod tests {
         let raw = include_str!("../../tests/fixtures/reader/flush-notice.eml");
         let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("the notice parses");
         let html = parsed.html.as_deref().expect("its HTML part");
-        let body = html_frame(html, &parsed, SanitizePolicy::FRAME, &WORDS).expect("sanitized");
+        let body = html_frame(html, &parsed.attachments, SanitizePolicy::FRAME, &WORDS)
+            .expect("sanitized");
         let page = body.frame_html().expect("present");
         assert!(
             page.contains("<body style=\"margin:0;padding:0;background-color:#ffffff;")
@@ -518,7 +520,7 @@ mod tests {
                 .expect("parses");
         let body = html_frame(
             parsed.html.as_deref().expect("html"),
-            &parsed,
+            &parsed.attachments,
             SanitizePolicy::FRAME,
             &WORDS,
         )
@@ -582,7 +584,7 @@ mod tests {
         .unwrap();
         let body = html_frame(
             parsed.html.as_deref().unwrap(),
-            &parsed,
+            &parsed.attachments,
             SanitizePolicy::FRAME,
             &WORDS,
         )
@@ -623,7 +625,7 @@ mod tests {
         .unwrap();
         let Some(FrameBody::Present { html, .. }) = html_frame(
             parsed.html.as_deref().unwrap(),
-            &parsed,
+            &parsed.attachments,
             SanitizePolicy::FRAME,
             &WORDS,
         ) else {
@@ -761,7 +763,7 @@ mod tests {
         let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
         let body = html_frame(
             parsed.html.as_deref().expect("html"),
-            &parsed,
+            &parsed.attachments,
             SanitizePolicy::FRAME,
             &WORDS,
         )
@@ -788,7 +790,7 @@ mod tests {
         let parsed = mail_domain::mime::parse(raw.as_bytes()).expect("a message");
         let body = html_frame(
             parsed.html.as_deref().expect("html"),
-            &parsed,
+            &parsed.attachments,
             SanitizePolicy::FRAME,
             &WORDS,
         )

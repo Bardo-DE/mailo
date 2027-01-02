@@ -121,7 +121,7 @@ pub(super) fn HeldPage(draft: Draft, shell: Signal<Shell>) -> Element {
                     }
                 }
                 div { class: css::c_main,
-                    div { class: css::held_text, "{draft.text}" }
+                    div { class: css::held_text, "{draft.text_with_original()}" }
                 }
             }
         }

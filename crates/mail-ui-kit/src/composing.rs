@@ -3,6 +3,25 @@
 //! the reader, and names nothing of the composer.
 
 use dioxus::prelude::*;
+use mail_domain::MessageId;
+use mail_domain::mime::ParsedPart;
+use std::sync::Arc;
+
+/// A message a draft passes on with its HTML, as the composer hands it to be drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passed {
+    /// The HTML that goes under what is written.
+    pub html: Arc<str>,
+    /// The pictures it names.
+    pub pictures: Arc<Vec<ParsedPart>>,
+    /// The message passed on, by whose sender its remote images load or wait.
+    pub of: Option<MessageId>,
+}
+
+/// Draws a [`Passed`] as the reader draws a message. The frame is the reader's, which the
+/// composer may not name, so the window hands it over as a root context.
+#[derive(Debug, Clone, Copy)]
+pub struct DrawsPassed(pub fn(Passed) -> Element);
 
 /// The page being written, drawn by the composer.
 #[derive(Debug, Clone)]

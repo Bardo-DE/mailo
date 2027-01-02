@@ -70,7 +70,7 @@ fn an_ordinary_draft_of_another_program_is_taken() {
         ("Word", WORD),
     ];
     for (name, body) in cases {
-        let got = read(&html(body), &[me()], None, now());
+        let got = read(&html(body), &[me()], None, now(), BlobHash::of);
         let incoming = got.unwrap_or_else(|refusal| panic!("{name}: {refusal:?}"));
         assert_eq!(incoming.draft.state, SendState::Editing, "{name}");
         assert!(incoming.draft.text.contains("Ada"), "{name}");
@@ -177,12 +177,16 @@ fn what_editing_here_would_lose_is_refused() {
         ),
     ];
     for (name, raw, want) in cases {
-        assert_eq!(read(&raw, &[me()], None, now()), Err(want), "{name}");
+        assert_eq!(
+            read(&raw, &[me()], None, now(), BlobHash::of),
+            Err(want),
+            "{name}"
+        );
     }
     let mut other = me();
     other.from = address("Me", "other@example.test");
     assert_eq!(
-        read(&message("", "a"), &[other], None, now()),
+        read(&message("", "a"), &[other], None, now(), BlobHash::of),
         Err(Refusal::NoIdentity)
     );
 }
@@ -196,7 +200,14 @@ fn a_draft_that_says_no_sender_is_from_the_account_s_default_address() {
     let mine = me();
     for from in ["", "From: \r\n"] {
         let raw = format!("{from}To: ada@example.test\r\nSubject: Lunch\r\n\r\nHi\r\n");
-        let got = read(raw.as_bytes(), &[other.clone(), mine.clone()], None, now()).expect("taken");
+        let got = read(
+            raw.as_bytes(),
+            &[other.clone(), mine.clone()],
+            None,
+            now(),
+            BlobHash::of,
+        )
+        .expect("taken");
         assert_eq!(got.draft.identity, mine.id, "with {from:?}");
 
         // A newer writing of a draft from the other address stays from there.
@@ -205,20 +216,34 @@ fn a_draft_that_says_no_sender_is_from_the_account_s_default_address() {
             &[other.clone(), mine.clone()],
             Some(other.id),
             now(),
+            BlobHash::of,
         );
         assert_eq!(got.expect("taken").draft.identity, other.id);
     }
     // One that is written and cannot be read as an address of the account is still somebody's.
     for from in ["Somebody", "Team:;", "x@other.test:;"] {
         let raw = format!("From: {from}\r\nTo: ada@example.test\r\n\r\nHi\r\n");
-        let got = read(raw.as_bytes(), std::slice::from_ref(&mine), None, now());
+        let got = read(
+            raw.as_bytes(),
+            std::slice::from_ref(&mine),
+            None,
+            now(),
+            BlobHash::of,
+        );
         assert_eq!(got, Err(Refusal::NoIdentity), "with {from:?}");
     }
 }
 
 #[test]
 fn text_that_is_not_flowed_keeps_its_lines() {
-    let got = read(&message("", "one \r\ntwo\r\n"), &[me()], None, now()).expect("taken");
+    let got = read(
+        &message("", "one \r\ntwo\r\n"),
+        &[me()],
+        None,
+        now(),
+        BlobHash::of,
+    )
+    .expect("taken");
     assert_eq!(got.draft.text, "one\ntwo\n");
 }
 
@@ -277,10 +302,16 @@ fn a_copy_of_our_own_comes_back_as_the_draft_it_was() {
         &parts,
     )
     .expect("built");
-    let mut incoming = read(&raw, std::slice::from_ref(&identity), None, now())
-        .and_then(|incoming| incoming.answering(Some(&parent)))
-        .expect("our own copy is taken")
-        .forwarding(Some(&forwarded));
+    let mut incoming = read(
+        &raw,
+        std::slice::from_ref(&identity),
+        None,
+        now(),
+        BlobHash::of,
+    )
+    .and_then(|incoming| incoming.answering(Some(&parent)))
+    .expect("our own copy is taken")
+    .forwarding(Some(&forwarded));
     incoming.reorder(BlobHash::of);
 
     assert!(incoming.draft.automatic);
@@ -327,4 +358,64 @@ fn a_copy_of_our_own_comes_back_as_the_draft_it_was() {
         .collect();
     // A copy's bytes do not say these, and no draft that asks for either is put up.
     assert_eq!(lost, ["openpgp", "smime"]);
+}
+
+/// A message passed on comes back as it went: the words above it in the draft, the message apart.
+/// One another program changed is not split off, and is not dropped either.
+#[test]
+fn a_message_passed_on_is_read_back_apart_only_while_it_is_untouched() {
+    let identity = me();
+    let html = "<div>---------- Forwarded message ----------</div><br><div><table><tr><td>\
+                <a href=\"https://example.test/page\">linked</a>\
+                <img src=\"cid:logo@example.test\"></td></tr></table></div>";
+    let picture = b"\x89PNG\r\n\x1a\nlogo".to_vec();
+    let text = "---------- Forwarded message ----------\nFrom: Bob <bob@example.test>\n\nwords\n";
+    let mut draft = Draft::blank(&identity, now());
+    draft.subject = "Fwd: Lunch".to_owned();
+    draft.text = "See below.".to_owned();
+    draft.original = Some(mail_domain::Original {
+        text: text.to_owned(),
+        html: BlobHash::of(html.as_bytes()),
+        pictures: vec![PendingAttachment {
+            name: "logo.png".to_owned(),
+            mime: mime::IMAGE_PNG,
+            blob: BlobHash::of(&picture),
+            cid: ContentId::parse("logo@example.test"),
+        }],
+    });
+    let parts = vec![
+        (BlobHash::of(html.as_bytes()), html.as_bytes().to_vec()),
+        (BlobHash::of(&picture), picture.clone()),
+    ];
+    let id = mail_domain::mime::draft_message_id(&draft, &identity);
+    let raw = draft_copy(&draft, &identity, &id, None, None, &parts).expect("built");
+
+    let taken = |raw: &[u8]| {
+        read(
+            raw,
+            std::slice::from_ref(&identity),
+            None,
+            now(),
+            BlobHash::of,
+        )
+    };
+    let back = taken(&raw).expect("our own copy is taken");
+    assert_eq!(back.draft.text.trim_end(), "See below.");
+    assert_eq!(back.draft.html, None);
+    assert!(back.files.is_empty());
+    let passed = back.original.expect("the message passed on");
+    assert_eq!(passed.text.trim_end(), text.trim_end());
+    assert_eq!(passed.html, html);
+    assert_eq!(passed.pictures.len(), 1);
+    assert_eq!(passed.pictures[0].bytes, picture);
+
+    // The block is not the one the copy says it put.
+    let changed = String::from_utf8(raw).expect("ascii").replace(
+        &BlobHash::of(html.as_bytes()).to_string(),
+        &BlobHash::of(b"another").to_string(),
+    );
+    match taken(changed.as_bytes()) {
+        Ok(got) => assert!(got.original.is_none() && got.draft.html.is_some()),
+        Err(why) => assert!(matches!(why, Refusal::Html(_)), "{why}"),
+    }
 }

@@ -17,7 +17,8 @@ use jiff::Timestamp;
 use mail_backends::{DraftFolder, Drafts, Removed};
 use mail_domain::{
     AccountId, BlobHash, Change, ChangeId, Draft, DraftId, Identity, IdentityId, MailboxRef,
-    Message, Patch, PendingAttachment, RemoteRef, Retry, Retryable, RfcMessageId, SendState,
+    Message, Original, Patch, PendingAttachment, RemoteRef, Retry, Retryable, RfcMessageId,
+    SendState,
 };
 use mail_logic::draft_copy::{
     Arrived, CopyId, Here, Link, Listed, Numbering, Step, Wanted, Written, arrived, settle,
@@ -502,6 +503,23 @@ impl Folder<'_> {
                 cid: file.cid,
             });
         }
+        if let Some(passed) = incoming.original {
+            let mut pictures = Vec::with_capacity(passed.pictures.len());
+            for file in passed.pictures {
+                let blob = mail_store::blob::put(&mut write, &file.bytes).await?;
+                pictures.push(PendingAttachment {
+                    name: file.name,
+                    mime: file.mime,
+                    blob,
+                    cid: file.cid,
+                });
+            }
+            draft.original = Some(Original {
+                text: passed.text,
+                html: mail_store::blob::put(&mut write, passed.html.as_bytes()).await?,
+                pictures,
+            });
+        }
         let said = draft.fingerprint();
         // A message with no id carries none for a later copy to be matched by.
         let message_id = message_id_of(&raw).unwrap_or_default();
@@ -646,7 +664,7 @@ async fn read(
     now: Timestamp,
 ) -> Result<Result<Incoming, (Refusal, Waits)>, RuntimeError> {
     let identities = mail_store::account::identities(write, account).await?;
-    let mut incoming = match draft_incoming::read(raw, &identities, was, now) {
+    let mut incoming = match draft_incoming::read(raw, &identities, was, now, BlobHash::of) {
         Ok(incoming) => incoming,
         Err(why) => {
             let waits = match why {

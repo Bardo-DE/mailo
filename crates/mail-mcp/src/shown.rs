@@ -255,7 +255,7 @@ impl FileText {
 
 impl Kept {
     pub fn of(draft: &Draft, from: &str) -> Kept {
-        let (text, next) = part_of(&draft.text, 0, MESSAGE_MOST);
+        let (text, next) = part_of(&draft.text_with_original(), 0, MESSAGE_MOST);
         Kept {
             draft: draft.id.to_string(),
             from: from.to_owned(),

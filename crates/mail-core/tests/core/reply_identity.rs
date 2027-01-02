@@ -365,9 +365,94 @@ async fn a_message_with_html_alone_is_answered_and_forwarded_with_its_words() {
     )
     .await
     .unwrap());
+    let said = forward.text_with_original();
+    assert!(said.contains("Lunch is at noon."), "{said:?}");
+}
+
+/// A forwarded message with formatting goes as it was: its link, the picture its HTML shows, by
+/// the same `Content-ID`, and the words beside them in the plain part, all under what was
+/// written.
+#[tokio::test]
+async fn a_forward_sends_the_link_the_picture_and_the_plain_words() {
+    let (_dir, store, _) = store().await;
+    let rest = "MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=b\r\n\r\n\
+                --b\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+                <p>See <a href=\"https://example.test/menu\">the menu</a>.</p>\
+                <img src=\"cid:logo@example.test\"><script>alert(1)</script>\r\n\
+                --b\r\nContent-Type: image/png\r\nContent-ID: <logo@example.test>\r\n\
+                Content-Disposition: inline; filename=logo.png\r\n\
+                Content-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--b--\r\n";
+    let original = delivered_saying(&store, "formatted", ME, rest).await;
+    let forward = in_write!(store, |write| compose::draft_forward(
+        &mut write,
+        original,
+        &[Address::new("cy@example.test".parse().unwrap())],
+        "Look.",
+        now(),
+        &mail_logic::compose::Writing::PLAIN
+    )
+    .await
+    .unwrap());
+    assert!(!forward.text.contains("menu"), "{:?}", forward.text);
+
+    let parts: Vec<(BlobHash, Vec<u8>)> = in_read!(store, |read| {
+        let mut parts = Vec::new();
+        for blob in forward.blobs() {
+            parts.push((
+                blob,
+                mail_store::blob::get(&mut read, &blob)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+            ));
+        }
+        parts
+    });
+    let identity = identities(&store)
+        .await
+        .into_iter()
+        .find(|identity| identity.id == forward.identity)
+        .unwrap();
+    let sent = mail_domain::mime::build(
+        &forward,
+        &identity,
+        None,
+        &parts,
+        mail_domain::mime::Disclosure::HideBlind,
+    )
+    .unwrap();
+    let sent = mail_domain::mime::parse(&sent).unwrap();
+
+    let text = sent.text.unwrap();
+    for said in [
+        "Look.",
+        "---------- Forwarded message ----------",
+        "the menu",
+    ] {
+        assert!(text.contains(said), "{said} in {text:?}");
+    }
+    let html = sent.html.unwrap();
+    for held in [
+        "Look.",
+        "href=\"https://example.test/menu\"",
+        "src=\"cid:logo@example.test\"",
+    ] {
+        assert!(html.contains(held), "{held} in {html}");
+    }
     assert!(
-        forward.text.contains("Lunch is at noon."),
-        "{:?}",
-        forward.text
+        !html.contains("alert") && !html.contains("data-mailo"),
+        "{html}"
+    );
+    let pictures: Vec<_> = sent
+        .attachments
+        .iter()
+        .filter_map(|part| match &part.inline {
+            Inline::Embedded { cid } => Some((cid.as_str(), part.bytes.as_slice())),
+            Inline::Attached => None,
+        })
+        .collect();
+    assert_eq!(
+        pictures,
+        [("logo@example.test", b"\x89PNG\r\n\x1a\n".as_slice())]
     );
 }

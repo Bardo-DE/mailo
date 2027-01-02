@@ -180,13 +180,12 @@ async fn asked_for(reads: &mut impl Reads, held: &HeldForward) -> Result<bool, S
     }))
 }
 
-/// The sections of `message` that are attachments still on the server.
+/// The sections of `message` still on the server: its files, and the pictures its HTML may draw.
 pub async fn missing_parts(store: &Store, message: MessageId) -> Result<Vec<Section>, StoreError> {
     Ok(message_of(store, message)
         .await?
         .attachments
         .into_iter()
-        .filter(|a| a.inline == Inline::Attached)
         .filter_map(|a| match a.content {
             mail_domain::PartContent::Remote { section } => Some(section),
             _ => None,
@@ -304,7 +303,8 @@ async fn forward(
     // A rule written before the address was checked: not a thing to hand a server.
     let to = parsed.ok_or_else(|| RuleError::NotAnAddressToForwardTo(to.to_owned()))?;
     may_send(store, message).await?;
-    if attached(message).all(Attachment::is_here) {
+    // A picture its HTML draws goes with it, so that is to be here too.
+    if message.attachments.iter().all(Attachment::is_here) {
         return pass_on(store, message, to, None, now).await;
     }
     // Too much to fetch for nothing: a part still on the server is counted at half the server's
@@ -331,7 +331,7 @@ async fn forward(
     Ok(())
 }
 
-/// The parts of `message` a forward carries: a picture its HTML draws is not one.
+/// The files of `message`: a picture its HTML draws is not one.
 fn attached(message: &Message) -> impl Iterator<Item = &Attachment> {
     message
         .attachments
@@ -375,13 +375,14 @@ async fn pass_on(
         &Writing::PLAIN,
     )
     .await?;
-    let sizes: Vec<u64> = attached(message).map(|a| a.size).collect();
-    // A picture the body shows is not one of the files.
-    let files = draft.attachments.iter().filter(|a| a.cid.is_none()).count();
-    if files < sizes.len() {
-        let total = sizes
+    if !crate::compose::left_behind(&mut write, &draft)
+        .await?
+        .is_empty()
+    {
+        let total = message
+            .attachments
             .iter()
-            .fold(0u64, |sum, size| sum.saturating_add(*size));
+            .fold(0u64, |sum, a| sum.saturating_add(a.size));
         let budget = crate::compose::carry_budget(&mut write, &message.account).await;
         return Err(match total > budget {
             true => too_large(budget),

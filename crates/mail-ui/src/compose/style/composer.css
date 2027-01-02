@@ -573,3 +573,16 @@
   min-height: 20px;
   color: var(--ink-faint);
 }
+
+/* A forwarded message under what is written: its cross at the end, over the reader's own box. */
+.passed-on {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  margin-top: var(--s-10);
+}
+.passed-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-right: var(--s-10);
+}

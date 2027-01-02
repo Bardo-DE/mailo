@@ -12,7 +12,8 @@ pub use html::HtmlLoss;
 
 use jiff::Timestamp;
 use mail_domain::mime::{
-    Delsp, Flowed, MimeError, Parsed, ParsedPart, Unheld, draft_headers, parse, unflow,
+    Delsp, Flowed, MarkedOriginal, MimeError, ORIGINAL_CLOSE, ORIGINAL_OPEN, Parsed, ParsedPart,
+    Unheld, draft_headers, names_cid, parse, plain_as_html, unflow,
 };
 use mail_domain::{
     Address, BlobHash, ContentId, Draft, Identity, IdentityId, Inline, IsDefault, Message,
@@ -21,7 +22,7 @@ use mail_domain::{
 use mime::Mime;
 
 use crate::compose::doc::doc_of;
-use crate::editor::{plain_to_flowed, to_flowed};
+use crate::editor::{FORWARDED, plain_to_flowed, to_flowed};
 
 /// A file of the copy, for the caller to put in the blob store.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +41,9 @@ pub struct Incoming {
     /// forwarding nothing until [`Incoming::answering`] and [`Incoming::forwarding`] say what.
     pub draft: Draft,
     pub files: Vec<IncomingFile>,
+    /// The message passed on with its HTML, where the copy still holds it as it was put there;
+    /// [`Incoming::draft`] has only what is above it, and no `original` of its own.
+    pub original: Option<IncomingOriginal>,
     pub message_id: Option<RfcMessageId>,
     /// The message the copy answers, for the caller to look up.
     pub in_reply_to: Option<RfcMessageId>,
@@ -49,6 +53,17 @@ pub struct Incoming {
     pub forward_of: Option<RfcMessageId>,
     /// The order the files were in, by their hashes, for [`Incoming::reorder`].
     pub order: Vec<BlobHash>,
+}
+
+/// A message passed on, read out of a copy: what a draft's `Original` is made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingOriginal {
+    /// Its text, `format=flowed`.
+    pub text: String,
+    /// Its HTML, byte for byte the fragment the copy was made from.
+    pub html: String,
+    /// The pictures that HTML names.
+    pub pictures: Vec<IncomingFile>,
 }
 
 /// Why a copy is left on the server.
@@ -118,12 +133,17 @@ impl Incoming {
 
 /// `raw`, a draft copy, as a draft of one of `identities`, the account's. `now` is when it is
 /// written here. A copy that names no sender is from `was`, the identity of the draft it is a
-/// newer writing of, or else from the account's default.
+/// newer writing of, or else from the account's default. `hash` is the blob store's.
+///
+/// A message passed on with its HTML is split off where the copy's headers say it was put, while
+/// it is there untouched. Where another program changed it or dropped the mark, the whole body is
+/// read as any HTML is: taken if the composer keeps all of it, refused if not.
 pub fn read(
     raw: &[u8],
     identities: &[Identity],
     was: Option<IdentityId>,
     now: Timestamp,
+    hash: impl Fn(&[u8]) -> BlobHash,
 ) -> Result<Incoming, Refusal> {
     let parsed = parse(raw)?;
     if parsed.cut_short {
@@ -156,8 +176,21 @@ pub fn read(
         return Err(Refusal::Thread);
     }
 
-    let text = parsed.text.as_deref().map(lf);
-    let html = parsed.html.as_deref().map(lf);
+    let mut text = parsed.text.as_deref().map(lf);
+    let mut html = parsed.html.as_deref().map(lf);
+    // Only our own spelling of `format=flowed` counts lines as they were written.
+    let ours = matches!(parsed.flowed, Flowed::Flowed { delsp: Delsp::No });
+    let found = match (headers.original, &text, &html) {
+        (Some(marked), Some(words), Some(body)) if ours => split(marked, words, body, hash),
+        _ => None,
+    };
+    let mut passed = None;
+    if let Some(split) = found {
+        // A draft written in plain text had no HTML of its own: it was made from the words.
+        html = (split.above_html != plain_as_html(&split.above_text)).then_some(split.above_html);
+        text = Some(split.above_text);
+        passed = Some((split.text, split.html));
+    }
     if let Some(text) = &text {
         inline_pgp(text.lines())?;
     }
@@ -176,11 +209,26 @@ pub fn read(
     draft.delivery = headers.delivery;
     draft.html = html;
 
+    // The pictures of a message passed on are its own, not the body's.
+    let (pictures, attachments): (Vec<ParsedPart>, Vec<ParsedPart>) = parsed
+        .attachments
+        .into_iter()
+        .partition(|part| match (&part.inline, &passed) {
+            (Inline::Embedded { cid }, Some((_, passed))) => {
+                names_cid(passed, cid.as_str())
+                    && !draft
+                        .html
+                        .as_deref()
+                        .is_some_and(|above| names_cid(above, cid.as_str()))
+            }
+            (Inline::Embedded { .. } | Inline::Attached, _) => false,
+        });
+
     // The images the HTML shows, which alone keep their `Content-ID`: a draft sends no image
     // that has one the HTML does not name.
     let shown = match &draft.html {
         Some(html) => {
-            let checked = html::check(html, &draft, &parsed.attachments)?;
+            let checked = html::check(html, &draft, &attachments)?;
             inline_pgp(checked.lines.iter().map(String::as_str))?;
             checked.images
         }
@@ -193,23 +241,75 @@ pub fn read(
             Flowed::Flowed { delsp: Delsp::Yes } => plain_to_flowed(&unflow(&text, Delsp::Yes)),
             Flowed::Fixed => plain_to_flowed(&text),
         },
-        None if draft.html.is_some() => to_flowed(&doc_of(&draft, &parsed.attachments)),
+        None if draft.html.is_some() => to_flowed(&doc_of(&draft, &attachments)),
         None => String::new(),
     };
 
-    let files = parsed
-        .attachments
+    let files = attachments
         .into_iter()
         .map(|part| file(part, &shown))
         .collect();
+    let original = passed.map(|(text, html)| IncomingOriginal {
+        text,
+        html,
+        pictures: pictures
+            .into_iter()
+            .map(|part| IncomingFile {
+                cid: match &part.inline {
+                    Inline::Embedded { cid } => Some(cid.clone()),
+                    Inline::Attached => None,
+                },
+                name: part.name,
+                mime: part.mime,
+                bytes: part.bytes,
+            })
+            .collect(),
+    });
     Ok(Incoming {
         draft,
         files,
+        original,
         message_id: parsed.rfc_message_id,
         in_reply_to: parsed.in_reply_to,
         references: parsed.references,
         forward_of: headers.forward_of,
         order: headers.order,
+    })
+}
+
+/// A copy's two bodies, parted where a message passed on starts.
+struct Split {
+    above_text: String,
+    above_html: String,
+    text: String,
+    html: String,
+}
+
+/// `text` and `html`, their lines ended by line feeds, parted as `marked` says, when both still
+/// hold the message where it says: the HTML ends with the marked block, byte for byte, and the
+/// text's last lines start with the line a forwarded message starts with.
+fn split(
+    marked: MarkedOriginal,
+    text: &str,
+    html: &str,
+    hash: impl Fn(&[u8]) -> BlobHash,
+) -> Option<Split> {
+    let (above_html, block) = html.trim_end().split_once(ORIGINAL_OPEN)?;
+    let passed = block.strip_suffix(ORIGINAL_CLOSE)?;
+    if hash(passed.as_bytes()) != marked.html {
+        return None;
+    }
+    let lines: Vec<&str> = text.trim_end().split('\n').collect();
+    let at = lines.len().checked_sub(marked.lines)?;
+    let (above, own) = lines.split_at(at);
+    if own.first().map(|line| line.trim_end()) != Some(FORWARDED) {
+        return None;
+    }
+    Some(Split {
+        above_text: above.join("\n").trim_end().to_owned(),
+        above_html: above_html.to_owned(),
+        text: format!("{}\n", own.join("\n")),
+        html: passed.to_owned(),
     })
 }
 

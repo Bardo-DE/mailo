@@ -25,6 +25,7 @@ pub mod items;
 pub mod later;
 pub mod life;
 pub mod page;
+mod passed;
 pub mod pill;
 pub mod props;
 pub mod protection;
@@ -60,6 +61,7 @@ use attached::Attached;
 use foot::SendButton;
 use life::{Anyway, Claim, Sent};
 use page::{Fold, Guard, Lacking, Notice, Phase, Saved};
+use passed::PassedBlock;
 use props::Props;
 use seal::{BarAct, SealBar, SealWarn, Sealed, seal_and_queue};
 
@@ -423,7 +425,13 @@ fn PageView(
     let anyway_label = copy::controls::SEND_ANYWAY;
     // The plain text is written out only while it is shown: not on every key.
     let flowed = match read.plain {
-        Fold::Open => Some(mail_logic::editor::to_flowed(&read.session.doc)),
+        Fold::Open => {
+            let words = mail_logic::editor::to_flowed(&read.session.doc);
+            Some(match &read.original {
+                None => words,
+                Some(original) => format!("{}\r\n\r\n{}", words.trim_end(), original.text),
+            })
+        }
         Fold::Folded => None,
     };
     drop(read);
@@ -522,6 +530,7 @@ fn PageView(
                     if let Some(flowed) = flowed {
                         div { class: css::plain, "{flowed}" }
                     }
+                    PassedBlock { page }
                     Attached { page }
                 }
             }

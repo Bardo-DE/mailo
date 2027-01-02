@@ -288,6 +288,18 @@ pub enum ReplyScope {
 }
 
 impl Draft {
+    /// [`Draft::text`] with the text of the message it passes on under it, a blank line between:
+    /// all the draft says in plain text, and the text it is sent with.
+    pub fn text_with_original(&self) -> String {
+        match &self.original {
+            None => self.text.clone(),
+            Some(original) => match self.text.trim_end() {
+                "" => original.text.clone(),
+                written => format!("{written}\r\n\r\n{}", original.text),
+            },
+        }
+    }
+
     /// Every blob the draft keeps: its attachments', and its [`Original`]'s.
     pub fn blobs(&self) -> impl Iterator<Item = BlobHash> + '_ {
         let original = self.original.iter().flat_map(|original| {
